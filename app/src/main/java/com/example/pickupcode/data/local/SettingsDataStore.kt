@@ -187,7 +187,7 @@ class SettingsDataStore(private val context: Context) {
 
         private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         private val KEY_USE_TAOBAO_EXIT_CODE = booleanPreferencesKey("use_taobao_exit_code_v2")
-        private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json")
+        private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v2")
 
         private val CHINESE_NUMERALS = mapOf(
             1 to "一",
@@ -219,10 +219,18 @@ class SettingsDataStore(private val context: Context) {
         }
 
         fun defaultStationRules(): List<StationRule> {
-            return (1..7).map { num ->
+            val defaultStations = listOf(
+                1 to "西区1号 京东",
+                2 to "西区2号",
+                3 to "西区3号",
+                5 to "东区5号 顺丰",
+                6 to "东区6号 极兔",
+                7 to "东区7号 中通"
+            )
+            return defaultStations.map { (num, name) ->
                 StationRule(
                     stationNumber = num,
-                    displayName = "${num}号快递房",
+                    displayName = name,
                     keywords = defaultKeywordsForNumber(num)
                 )
             }
