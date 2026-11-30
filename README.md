@@ -24,7 +24,7 @@
 
 - **身份码与桌面小组件**
 
-  支持按 **菜鸟APP / 菜鸟身份码 / 淘宝身份码 / 拼多多取件码 / 京东身份码** 顺序自由开启快捷入口（开启 2～5 个自动切换为「身份码/取件码」无框对称 Apple 连续圆角图标排布）；提供 4×4 液态玻璃桌面小组件一键核销，顶栏直达图标实时跟随设置页「身份码跳转链路」开关动态显隐
+  支持按 **菜鸟APP / 菜鸟身份码 / 淘宝身份码 / 拼多多取件码 / 京东身份码 / 抖音订单** 顺序自由开启快捷入口（开启 2～6 个自动切换为「身份码/取件码」无框对称 Apple 连续圆角图标排布）；提供 4×4 液态玻璃桌面小组件一键核销，顶栏直达图标实时跟随设置页「身份码跳转链路」开关动态显隐，点击小组件空白区域可直接进入应用
 
 - **图片清单分享**
 
@@ -38,15 +38,29 @@
 
 <p>
   <a href="https://github.com/MashiroJKB/pickupcode/releases">
-    <img src="https://img.shields.io/github/v/release/MashiroJKB/pickupcode?label=GitHub%20Release&style=for-the-badge&color=007AFF" alt="GitHub Release" />
-  </a>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg" />
+      <img src="docs/btn-github-light.svg" alt="GitHub Release" height="42" />
+    </picture>
+  </a>&nbsp;&nbsp;
   <a href="https://mashirojk.lanzoub.com/b00ctlhpta">
-    <img src="https://img.shields.io/badge/%E8%93%9D%E5%A5%8F%E4%BA%91-%E5%AF%86%E7%A0%81%2043tf-34C759?style=for-the-badge" alt="蓝奏云" />
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg" />
+      <img src="docs/btn-lanzou-light.svg" alt="蓝奏云下载" height="42" />
+    </picture>
   </a>
 </p>
 
+蓝奏云提取码（点击右上角一键复制）：
+
+```text
+43tf
+```
+
 - 系统要求：Android 10（API 29）及以上
-- 检查更新 / 下载渠道：[GitHub Release](https://github.com/MashiroJKB/pickupcode/releases) ｜ [蓝奏云](https://mashirojk.lanzoub.com/b00ctlhpta)（密码：`43tf`）
+- 检查更新 / 下载渠道：[GitHub Release](https://github.com/MashiroJKB/pickupcode/releases) ｜ [蓝奏云](https://mashirojk.lanzoub.com/b00ctlhpta)（提取码：`43tf`）
 - 权限说明：仅申请本地短信读取权限（`READ_SMS` / `RECEIVE_SMS`），无联网、通知或桌面角标权限；Android 15/16 侧载安装首次打开时会自动识别当前系统 ROM 并引导解除「设置限制 / 受限设置」后完成短信授权
 - 设置页内支持直接访问「关于」、「检查更新」（GitHub Release / 蓝奏云）与「支持」
 
