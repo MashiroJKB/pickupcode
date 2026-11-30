@@ -62,4 +62,34 @@ class IdentityCodeConfigTest {
         assertEquals(0, flags and Intent.FLAG_ACTIVITY_SINGLE_TOP)
         assertEquals(0, flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
     }
+
+    @Test
+    fun `parses and normalizes home section layout ordering`() {
+        val defaultOrder = com.example.pickupcode.data.local.HomeSectionType.DEFAULT_ORDER
+        assertEquals(
+            listOf(
+                com.example.pickupcode.data.local.HomeSectionType.IDENTITY_CODES,
+                com.example.pickupcode.data.local.HomeSectionType.PICKUP_LIST,
+                com.example.pickupcode.data.local.HomeSectionType.HISTORY_PACKAGES
+            ),
+            defaultOrder
+        )
+        assertEquals(
+            listOf(
+                com.example.pickupcode.data.local.HomeSectionType.HISTORY_PACKAGES,
+                com.example.pickupcode.data.local.HomeSectionType.PICKUP_LIST,
+                com.example.pickupcode.data.local.HomeSectionType.IDENTITY_CODES
+            ),
+            com.example.pickupcode.data.local.HomeSectionType.parseOrder("history_packages,pickup_list,identity_codes")
+        )
+        // 残缺或重复键自动补齐且去重
+        assertEquals(
+            listOf(
+                com.example.pickupcode.data.local.HomeSectionType.PICKUP_LIST,
+                com.example.pickupcode.data.local.HomeSectionType.IDENTITY_CODES,
+                com.example.pickupcode.data.local.HomeSectionType.HISTORY_PACKAGES
+            ),
+            com.example.pickupcode.data.local.HomeSectionType.parseOrder("pickup_list,pickup_list,unknown")
+        )
+    }
 }

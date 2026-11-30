@@ -45,13 +45,17 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +71,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pickupcode.data.local.HomeSectionType
 import com.example.pickupcode.data.local.PickupItemEntity
 import com.example.pickupcode.data.local.StationRule
 import com.example.pickupcode.ui.components.IdentityCodeBannersSection
@@ -91,6 +96,7 @@ data class StationGroupSection(
 fun HomeScreen(
     items: List<PickupItemEntity>,
     stationRules: List<StationRule>,
+    homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     isDataReady: Boolean = true,
     selectedItemIds: Set<Long>,
     isShareSelectionMode: Boolean,
@@ -185,6 +191,13 @@ fun HomeScreen(
             }
     }
 
+    val allStationNumbers = remember(groupedSections) {
+        groupedSections.map { it.stationNumber }.toSet()
+    }
+    var collapsedStationNumbers by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    val areAllStationsCollapsed = allStationNumbers.isNotEmpty() &&
+        allStationNumbers.all { it in collapsedStationNumbers }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -211,6 +224,15 @@ fun HomeScreen(
                 totalPending = pendingCount,
                 activeStationCount = activeStationCount,
                 hasSmsPermission = hasSmsPermission,
+                hasStationGroups = isDataReady && allStationNumbers.isNotEmpty(),
+                areAllStationsCollapsed = areAllStationsCollapsed,
+                onToggleCollapseAllStations = {
+                    collapsedStationNumbers = if (areAllStationsCollapsed) {
+                        emptySet()
+                    } else {
+                        allStationNumbers
+                    }
+                },
                 pickupSelectedCount = activePickupSelectedCount,
                 allSelectedForPickup = pendingCount > 0 && activePickupSelectedCount == pendingCount,
                 isShareSelectionMode = isShareSelectionMode,
@@ -229,65 +251,84 @@ fun HomeScreen(
         }
 
         if (isDataReady) {
-            // 身份码入口：开启 1 个时显示完整 Banner；开启 2～6 个时平滑切换为对称图标模式
-            if (enabledIdentityTypes.isNotEmpty()) {
-                item(key = "identity_code_section", contentType = "banner") {
-                    IdentityCodeBannersSection(
-                        enabledTypes = enabledIdentityTypes,
-                        onFeedbackMessage = onFeedbackMessage
-                    )
-                }
-            }
+            for (sectionType in homeSectionOrder) {
+                when (sectionType) {
+                    HomeSectionType.IDENTITY_CODES -> {
+                        // 身份码入口：开启 1 个时显示完整 Banner；开启 2～6 个时平滑切换为对称图标模式
+                        if (enabledIdentityTypes.isNotEmpty()) {
+                            item(key = "identity_code_section", contentType = "banner") {
+                                IdentityCodeBannersSection(
+                                    enabledTypes = enabledIdentityTypes,
+                                    onFeedbackMessage = onFeedbackMessage
+                                )
+                            }
+                        }
+                    }
 
-            if (groupedSections.isEmpty()) {
-                item(key = "empty_state", contentType = "empty") {
-                    EmptyPickupStateCard(
-                        hasSmsPermission = hasSmsPermission,
-                        onRequestSmsPermission = onRequestSmsPermission,
-                        onQuickAddClick = onQuickAddClick
-                    )
-                }
-            } else {
-                items(
-                    items = groupedSections,
-                    key = { section -> "station_group_${section.stationNumber}" },
-                    contentType = { "station_group" }
-                ) { section ->
-                    StationGroupCard(
-                        stationNumber = section.stationNumber,
-                        badgeNumber = section.badgeNumber,
-                        stationDisplayName = section.displayName,
-                        items = section.items,
-                        selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
-                        isShareSelectionMode = isShareSelectionMode,
-                        onToggleSelectItem = if (isShareSelectionMode) onToggleShareItem else onToggleSelectItem,
-                        onLongPressItem = onLongPressItem,
-                        onClickMoreActions = onClickMoreActions,
-                        onClickProductRemark = onClickProductRemark,
-                        onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
-                        modifier = Modifier.animateItem(
-                            placementSpec = spring(
-                                dampingRatio = 0.86f,
-                                stiffness = 400f
+                    HomeSectionType.PICKUP_LIST -> {
+                        if (groupedSections.isEmpty()) {
+                            item(key = "empty_state", contentType = "empty") {
+                                EmptyPickupStateCard(
+                                    hasSmsPermission = hasSmsPermission,
+                                    onRequestSmsPermission = onRequestSmsPermission,
+                                    onQuickAddClick = onQuickAddClick
+                                )
+                            }
+                        } else {
+                            items(
+                                items = groupedSections,
+                                key = { section -> "station_group_${section.stationNumber}" },
+                                contentType = { "station_group" }
+                            ) { section ->
+                                val isExpanded = section.stationNumber !in collapsedStationNumbers
+                                StationGroupCard(
+                                    stationNumber = section.stationNumber,
+                                    badgeNumber = section.badgeNumber,
+                                    stationDisplayName = section.displayName,
+                                    items = section.items,
+                                    selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
+                                    isShareSelectionMode = isShareSelectionMode,
+                                    isExpanded = isExpanded,
+                                    onToggleExpand = {
+                                        collapsedStationNumbers = if (isExpanded) {
+                                            collapsedStationNumbers + section.stationNumber
+                                        } else {
+                                            collapsedStationNumbers - section.stationNumber
+                                        }
+                                    },
+                                    onToggleSelectItem = if (isShareSelectionMode) onToggleShareItem else onToggleSelectItem,
+                                    onLongPressItem = onLongPressItem,
+                                    onClickMoreActions = onClickMoreActions,
+                                    onClickProductRemark = onClickProductRemark,
+                                    onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
+                                    modifier = Modifier.animateItem(
+                                        placementSpec = spring(
+                                            dampingRatio = 0.86f,
+                                            stiffness = 400f
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    HomeSectionType.HISTORY_PACKAGES -> {
+                        // 历史包裹入口卡片（永久保存取件记录，点击弹窗查看或恢复）
+                        item(key = "history_packages_card", contentType = "history_banner") {
+                            HistoryPackagesBannerCard(
+                                pickedUpCount = pickedUpCount,
+                                isDark = isDark,
+                                onClick = onOpenHistoryPackages,
+                                modifier = Modifier.animateItem(
+                                    placementSpec = spring(
+                                        dampingRatio = 0.86f,
+                                        stiffness = 400f
+                                    )
+                                )
                             )
-                        )
-                    )
+                        }
+                    }
                 }
-            }
-
-            // 首页最底部：历史包裹入口卡片（永久保存取件记录，点击弹窗查看或恢复）
-            item(key = "history_packages_card", contentType = "history_banner") {
-                HistoryPackagesBannerCard(
-                    pickedUpCount = pickedUpCount,
-                    isDark = isDark,
-                    onClick = onOpenHistoryPackages,
-                    modifier = Modifier.animateItem(
-                        placementSpec = spring(
-                            dampingRatio = 0.86f,
-                            stiffness = 400f
-                        )
-                    )
-                )
             }
         }
     }
@@ -304,6 +345,9 @@ private fun HomeTopHeader(
     totalPending: Int,
     activeStationCount: Int,
     hasSmsPermission: Boolean,
+    hasStationGroups: Boolean,
+    areAllStationsCollapsed: Boolean,
+    onToggleCollapseAllStations: () -> Unit,
     pickupSelectedCount: Int,
     allSelectedForPickup: Boolean,
     isShareSelectionMode: Boolean,
@@ -459,6 +503,86 @@ private fun HomeTopHeader(
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // 正常模式且存在快递房分组时，在「分享取件码」左侧展示一键收起/一键展开按钮（与顶栏同色同高）
+                AnimatedVisibility(
+                    visible = headerMode == HomeHeaderMode.NORMAL && hasStationGroups,
+                    enter = fadeIn(
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                    ) + expandHorizontally(
+                        expandFrom = Alignment.End,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                    ),
+                    exit = fadeOut(
+                        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing)
+                    ) + shrinkHorizontally(
+                        shrinkTowards = Alignment.End,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                    )
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (hasSmsPermission) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(AppleCorners.PillShape)
+                                    .background(primaryColor.copy(alpha = 0.14f))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleCollapseAllStations()
+                                    }
+                                    .padding(horizontal = 11.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (areAllStationsCollapsed) {
+                                        Icons.Rounded.UnfoldMore
+                                    } else {
+                                        Icons.Rounded.UnfoldLess
+                                    },
+                                    contentDescription = if (areAllStationsCollapsed) "一键展开" else "一键收起",
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = if (areAllStationsCollapsed) "展开" else "收起",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = primaryColor,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(primaryColor.copy(alpha = 0.14f))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleCollapseAllStations()
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = if (areAllStationsCollapsed) {
+                                        Icons.Rounded.UnfoldMore
+                                    } else {
+                                        Icons.Rounded.UnfoldLess
+                                    },
+                                    contentDescription = if (areAllStationsCollapsed) "一键展开" else "一键收起",
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                }
+
                 // 正常模式展示「分享取件码」；任意勾选模式（普通勾选或分享勾选>=1项）均在「取消」左侧统一展示「分享已选」
                 val showShareActionButton = headerMode != HomeHeaderMode.SHARE_SELECT || shareSelectedCount > 0
                 val lastShareLabelHolder = remember { object { var label = "分享取件码" } }

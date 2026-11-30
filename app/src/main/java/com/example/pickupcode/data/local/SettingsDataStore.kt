@@ -34,6 +34,54 @@ data class StationRule(
 }
 
 /**
+ * 首页三大核心模块的展示顺序枚举（支持设置页长按拖动排序）
+ */
+enum class HomeSectionType(
+    val key: String,
+    val displayName: String,
+    val subtitle: String
+) {
+    IDENTITY_CODES(
+        key = "identity_codes",
+        displayName = "身份码/取件码",
+        subtitle = "快捷直达菜鸟/淘宝/拼多多/京东/抖音"
+    ),
+    PICKUP_LIST(
+        key = "pickup_list",
+        displayName = "取件码区域",
+        subtitle = "按快递房分组的待取包裹列表"
+    ),
+    HISTORY_PACKAGES(
+        key = "history_packages",
+        displayName = "历史包裹",
+        subtitle = "永久保存的已取件记录入口"
+    );
+
+    companion object {
+        val DEFAULT_ORDER: List<HomeSectionType> = listOf(
+            IDENTITY_CODES,
+            PICKUP_LIST,
+            HISTORY_PACKAGES
+        )
+
+        fun parseOrder(raw: String?): List<HomeSectionType> {
+            if (raw.isNullOrBlank()) return DEFAULT_ORDER
+            val byKey = entries.associateBy { it.key }
+            val parsed = raw.split(",")
+                .mapNotNull { byKey[it.trim()] }
+                .distinct()
+            val missing = DEFAULT_ORDER.filterNot { it in parsed }
+            return parsed + missing
+        }
+
+        fun serializeOrder(order: List<HomeSectionType>): String {
+            val normalized = order.distinct() + DEFAULT_ORDER.filterNot { it in order }
+            return normalized.joinToString(",") { it.key }
+        }
+    }
+}
+
+/**
  * 应用全局设置快照
  * - stationCountPrompted: 新安装时是否已询问过学校快递房数量
  * - showCainiaoAppIdentityBanner: 是否开启「菜鸟APP」快捷入口
@@ -41,6 +89,8 @@ data class StationRule(
  * - showTaobaoIdentityBanner: 是否开启「淘宝身份码」Banner（默认开启）
  * - showPinduoduoIdentityBanner: 是否开启「拼多多取件码」Banner
  * - showJdIdentityBanner: 是否开启「京东身份码」Banner
+ * - showDouyinIdentityBanner: 是否开启「抖音订单」Banner
+ * - homeSectionOrder: 首页「身份码/取件码」「取件码区域」「历史包裹」模块展示顺序
  */
 data class AppSettings(
     val stationCountPrompted: Boolean = false,
@@ -50,6 +100,7 @@ data class AppSettings(
     val showPinduoduoIdentityBanner: Boolean = false,
     val showJdIdentityBanner: Boolean = false,
     val showDouyinIdentityBanner: Boolean = false,
+    val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
 )
 
@@ -64,6 +115,7 @@ class SettingsDataStore(private val context: Context) {
         val showPinduoduo = prefs[KEY_SHOW_PINDUODUO_IDENTITY] ?: false
         val showJd = prefs[KEY_SHOW_JD_IDENTITY] ?: false
         val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: false
+        val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
         } else {
@@ -78,6 +130,7 @@ class SettingsDataStore(private val context: Context) {
             showPinduoduoIdentityBanner = showPinduoduo,
             showJdIdentityBanner = showJd,
             showDouyinIdentityBanner = showDouyin,
+            homeSectionOrder = homeSectionOrder,
             stationRules = stationRules
         )
     }
@@ -133,6 +186,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setShowDouyinIdentityBanner(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SHOW_DOUYIN_IDENTITY] = enabled
+        }
+    }
+
+    suspend fun setHomeSectionOrder(order: List<HomeSectionType>) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_HOME_SECTION_ORDER] = HomeSectionType.serializeOrder(order)
         }
     }
 
@@ -311,6 +370,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_PINDUODUO_IDENTITY = booleanPreferencesKey("show_pinduoduo_identity_banner")
         private val KEY_SHOW_JD_IDENTITY = booleanPreferencesKey("show_jd_identity_banner")
         private val KEY_SHOW_DOUYIN_IDENTITY = booleanPreferencesKey("show_douyin_identity_banner")
+        private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
 
         private val CHINESE_NUMERALS = mapOf(

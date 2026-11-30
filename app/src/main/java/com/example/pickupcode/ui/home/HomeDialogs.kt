@@ -1633,7 +1633,8 @@ fun SharePickupMethodDialog(
     onShareAsImage: (includeRemarks: Boolean) -> Unit
 ) {
     val imageAccent = MaterialTheme.colorScheme.primary
-    var includeRemarks by remember { mutableStateOf(false) }
+    // 勾选表示「不分享包裹名称」（默认勾选以保护隐私；取消勾选则附带包裹名称）
+    var excludeProductName by remember { mutableStateOf(true) }
 
     SpringGlassDialog(onDismissRequest = { if (!isGeneratingImage) onDismiss() }) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1695,7 +1696,7 @@ fun SharePickupMethodDialog(
                 title = if (isGeneratingImage) "正在准备清单图片..." else "以图片分享",
                 accent = imageAccent,
                 enabled = !isGeneratingImage,
-                onClick = { onShareAsImage(includeRemarks) }
+                onClick = { onShareAsImage(!excludeProductName) }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -1706,20 +1707,20 @@ fun SharePickupMethodDialog(
                     .fillMaxWidth()
                     .liquidGlassInnerCard(
                         cornerRadius = AppleCorners.InnerCard,
-                        accentTint = if (includeRemarks) imageAccent else Color.Transparent
+                        accentTint = if (excludeProductName) imageAccent else Color.Transparent
                     )
                     .clickable(enabled = !isGeneratingImage) {
-                        includeRemarks = !includeRemarks
+                        excludeProductName = !excludeProductName
                     }
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 val remarkCheckFill by animateColorAsState(
-                    targetValue = if (includeRemarks) imageAccent else Color.Transparent,
+                    targetValue = if (excludeProductName) imageAccent else Color.Transparent,
                     animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
                     label = "remark_check_fill"
                 )
                 val remarkCheckBorder by animateColorAsState(
-                    targetValue = if (includeRemarks) imageAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    targetValue = if (excludeProductName) imageAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
                     label = "remark_check_border"
                 )
@@ -1735,7 +1736,7 @@ fun SharePickupMethodDialog(
                         )
                 ) {
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = includeRemarks,
+                        visible = excludeProductName,
                         enter = scaleIn(
                             initialScale = 0.55f,
                             animationSpec = spring(
@@ -1760,23 +1761,11 @@ fun SharePickupMethodDialog(
                 Spacer(modifier = Modifier.width(10.dp))
 
                 Text(
-                    text = if (includeRemarks) "分享备注" else "不分享备注",
+                    text = "不分享包裹名称",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     softWrap = false,
                     maxLines = 1
-                )
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                Text(
-                    text = if (includeRemarks) "附带商品备注" else "不附带商品备注",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    softWrap = false,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 10.dp)
                 )
             }
 
