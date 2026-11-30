@@ -2071,7 +2071,7 @@ fun PickedUpHistoryDialog(
                         } else {
                             "待分类快递房"
                         }
-                        val timestamp = item.pickedUpAt ?: item.updatedAt
+                        val timestamp = item.createdAt
                         val timeText = remember(timestamp, currentYear) {
                             val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
                             if (cal.get(Calendar.YEAR) == currentYear) {
@@ -2096,7 +2096,7 @@ fun PickedUpHistoryDialog(
                                 )
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            // 第一行：快递房徽章与名称 + 完整取件时间，确保互不挤压
+                            // 第一行：快递房徽章与名称 + 短信收到时间，确保互不挤压
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,

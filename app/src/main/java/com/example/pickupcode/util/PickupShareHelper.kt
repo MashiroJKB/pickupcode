@@ -23,9 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 data class ShareStationGroup(
     val stationNumber: Int,
@@ -162,16 +159,13 @@ object PickupShareHelper {
         val cardWidth = width - outerPad * 2f
         val cardInnerPad = 14f * dp
         val headerHorizontalInset = 4f * dp
-        val headerHeight = 62f * dp
+        val headerHeight = 40f * dp
         val headerGap = 14f * dp
         val groupGap = 14f * dp
         val groupHeaderH = 36f * dp
         val groupHeaderBottomGap = 10f * dp
         val itemRowSpacing = 9f * dp
-        val footerHeight = 36f * dp
 
-        val nowMs = System.currentTimeMillis()
-        val timeText = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(nowMs))
         val totalCount = groups.sumOf { it.items.size }
 
         fun rowHeightFor(item: PickupItemEntity): Float {
@@ -185,9 +179,9 @@ object PickupShareHelper {
                 (group.items.size - 1).coerceAtLeast(0) * itemRowSpacing
             contentHeight += cardInnerPad * 2f + groupHeaderH + groupHeaderBottomGap + itemsHeight
         }
-        contentHeight += footerHeight + 10f * dp
+        contentHeight += outerPad
 
-        val height = contentHeight.toInt().coerceAtLeast((180f * dp).toInt())
+        val height = contentHeight.toInt().coerceAtLeast((150f * dp).toInt())
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
@@ -213,16 +207,11 @@ object PickupShareHelper {
         }
         canvas.drawCircle(width * 0.16f, height * 0.12f, width * 0.85f, glowPaint1)
 
-        // 标题与件数汇总（对齐首页 HomeTopHeader 视觉比例）
+        // 标题与件数汇总（对齐首页 HomeTopHeader 单行视觉比例）
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF0F172A.toInt()
             textSize = 26f * dp
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF64748B.toInt()
-            textSize = 13f * dp
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
         val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val pillTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -232,12 +221,9 @@ object PickupShareHelper {
 
         val headerLeft = outerPad + 2f * dp
         val headerRight = width - outerPad - 2f * dp
-        val titleCenterY = outerPad + 20f * dp
+        val titleCenterY = outerPad + headerHeight / 2f
         val titleBaseY = titleCenterY - (titlePaint.descent() + titlePaint.ascent()) / 2f
         canvas.drawText("待取快递清单", headerLeft, titleBaseY, titlePaint)
-        val subtitleCenterY = outerPad + 48f * dp
-        val subtitleBaseY = subtitleCenterY - (subtitlePaint.descent() + subtitlePaint.ascent()) / 2f
-        canvas.drawText("生成时间 $timeText", headerLeft, subtitleBaseY, subtitlePaint)
 
         val countLabel = "共 $totalCount 件"
         val countTextW = pillTextPaint.measureText(countLabel)
@@ -444,19 +430,6 @@ object PickupShareHelper {
 
             cursorY += cardH + groupGap
         }
-
-        // 底部水印
-        val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF64748B.toInt()
-            textSize = 11f * dp
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText(
-            "取件码 · 纯本地离线生成",
-            width / 2f,
-            height - 16f * dp,
-            footerPaint
-        )
 
         return bitmap
     }

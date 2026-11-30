@@ -780,11 +780,11 @@ fun PickupMainApp(viewModel: PickupViewModel) {
         )
     }
 
-    // 8. 历史包裹记录弹窗（首页最底部「历史包裹」入口触发）
+    // 8. 历史包裹记录弹窗（首页最底部「历史包裹」入口触发，按短信收到时间倒序）
     if (showPickedUpHistoryDialog) {
         val pickedUpItems = remember(items) {
             items.filter { it.isPickedUp }
-                .sortedByDescending { it.pickedUpAt ?: it.updatedAt }
+                .sortedByDescending { it.createdAt }
         }
         PickedUpHistoryDialog(
             pickedUpItems = pickedUpItems,
