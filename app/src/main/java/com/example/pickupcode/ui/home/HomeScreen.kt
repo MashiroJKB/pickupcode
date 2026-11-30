@@ -104,6 +104,7 @@ fun HomeScreen(
     hasSmsPermission: Boolean,
     onOpenSettings: () -> Unit,
     onEnterShareMode: () -> Unit,
+    onConfirmShare: () -> Unit,
     onExitShareMode: () -> Unit,
     onToggleSelectAllForShare: () -> Unit,
     onToggleSelectAllForPickup: () -> Unit,
@@ -217,6 +218,7 @@ fun HomeScreen(
                 allSelectedForShare = pendingCount > 0 && activeShareSelectedCount == pendingCount,
                 onOpenSettings = onOpenSettings,
                 onEnterShareMode = onEnterShareMode,
+                onConfirmShare = onConfirmShare,
                 onExitShareMode = onExitShareMode,
                 onToggleSelectAllForShare = onToggleSelectAllForShare,
                 onToggleSelectAllForPickup = onToggleSelectAllForPickup,
@@ -309,6 +311,7 @@ private fun HomeTopHeader(
     allSelectedForShare: Boolean,
     onOpenSettings: () -> Unit,
     onEnterShareMode: () -> Unit,
+    onConfirmShare: () -> Unit,
     onExitShareMode: () -> Unit,
     onToggleSelectAllForShare: () -> Unit,
     onToggleSelectAllForPickup: () -> Unit,
@@ -456,9 +459,19 @@ private fun HomeTopHeader(
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 正常与普通勾选状态下均保留「分享取件码」入口；进入专用分享选择模式后同步收起避免与「取消」碰撞抖动
+                // 正常模式展示「分享取件码」；任意勾选模式（普通勾选或分享勾选>=1项）均在「取消」左侧统一展示「分享已选」
+                val showShareActionButton = headerMode != HomeHeaderMode.SHARE_SELECT || shareSelectedCount > 0
+                val lastShareLabelHolder = remember { object { var label = "分享取件码" } }
+                if (showShareActionButton) {
+                    lastShareLabelHolder.label = if (headerMode == HomeHeaderMode.NORMAL) "分享取件码" else "分享已选"
+                }
+                val shareActionLabel = if (showShareActionButton) {
+                    if (headerMode == HomeHeaderMode.NORMAL) "分享取件码" else "分享已选"
+                } else {
+                    lastShareLabelHolder.label
+                }
                 AnimatedVisibility(
-                    visible = headerMode != HomeHeaderMode.SHARE_SELECT,
+                    visible = showShareActionButton,
                     enter = fadeIn(
                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
                     ) + expandHorizontally(
@@ -481,7 +494,11 @@ private fun HomeTopHeader(
                                 .background(primaryColor.copy(alpha = 0.14f))
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onEnterShareMode()
+                                    if (headerMode == HomeHeaderMode.SHARE_SELECT) {
+                                        onConfirmShare()
+                                    } else {
+                                        onEnterShareMode()
+                                    }
                                 }
                                 .padding(horizontal = 12.dp)
                         ) {
@@ -491,7 +508,7 @@ private fun HomeTopHeader(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "分享取件码",
+                                text = shareActionLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp

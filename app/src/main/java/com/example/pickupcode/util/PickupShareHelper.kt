@@ -79,6 +79,15 @@ object PickupShareHelper {
             }
     }
 
+    internal fun resolveShareDpScale(bitmapWidthPx: Int, screenWidthDp: Float): Float {
+        val safeScreenWidthDp = if (screenWidthDp.isFinite() && screenWidthDp > 0f) {
+            screenWidthDp.coerceIn(340f, 430f)
+        } else {
+            360f
+        }
+        return bitmapWidthPx.toFloat() / safeScreenWidthDp
+    }
+
     suspend fun launchImageShare(
         context: Context,
         items: List<PickupItemEntity>,
@@ -88,8 +97,19 @@ object PickupShareHelper {
         val groups = groupItemsForShare(items, stationRules)
         if (groups.isEmpty()) return@withContext false
 
+        val metrics = context.resources.displayMetrics
+        val screenWidthDp = if (metrics.density > 0f) {
+            metrics.widthPixels / metrics.density
+        } else {
+            360f
+        }
+
         val uri = try {
-            val bitmap = renderShareBitmap(groups, includeRemarks = includeRemarks)
+            val bitmap = renderShareBitmap(
+                groups = groups,
+                includeRemarks = includeRemarks,
+                screenWidthDp = screenWidthDp
+            )
             try {
                 val cacheDir = File(context.cacheDir, "shared_images").apply {
                     mkdirs()
@@ -131,37 +151,43 @@ object PickupShareHelper {
 
     private fun renderShareBitmap(
         groups: List<ShareStationGroup>,
-        includeRemarks: Boolean
+        includeRemarks: Boolean,
+        screenWidthDp: Float = 360f
     ): Bitmap {
+        // 严格按当前设备屏幕宽度的 dp 比例（HomeScreen outerPad=16dp, StationGroupCard innerPad=14dp,
+        // OuterCard=24dp, InnerCard=16dp）1:1 映射，使分享图中卡片与子控件宽度、圆角和字号与 App 界面完全一致
         val width = 1080
-        val outerPad = 56f
+        val dp = resolveShareDpScale(width, screenWidthDp)
+        val outerPad = 16f * dp
         val cardWidth = width - outerPad * 2f
-        val cardInnerPadX = 36f
-        val cardInnerPadY = 30f
-        val headerHeight = 148f
-        val groupGap = 28f
-        val groupHeaderH = 68f
-        val itemRowSpacing = 18f
-        val footerHeight = 96f
+        val cardInnerPad = 14f * dp
+        val headerHorizontalInset = 4f * dp
+        val headerHeight = 62f * dp
+        val headerGap = 14f * dp
+        val groupGap = 14f * dp
+        val groupHeaderH = 36f * dp
+        val groupHeaderBottomGap = 10f * dp
+        val itemRowSpacing = 9f * dp
+        val footerHeight = 36f * dp
 
         val nowMs = System.currentTimeMillis()
         val timeText = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(nowMs))
         val totalCount = groups.sumOf { it.items.size }
 
         fun rowHeightFor(item: PickupItemEntity): Float {
-            return if (includeRemarks && item.productName.isNotBlank()) 114f else 76f
+            return if (includeRemarks && item.productName.isNotBlank()) 66f * dp else 48f * dp
         }
 
-        var contentHeight = outerPad + headerHeight
+        var contentHeight = outerPad + headerHeight + headerGap
         groups.forEachIndexed { idx, group ->
             if (idx > 0) contentHeight += groupGap
             val itemsHeight = group.items.sumOf { rowHeightFor(it).toDouble() }.toFloat() +
                 (group.items.size - 1).coerceAtLeast(0) * itemRowSpacing
-            contentHeight += cardInnerPadY * 2f + groupHeaderH + 16f + itemsHeight
+            contentHeight += cardInnerPad * 2f + groupHeaderH + groupHeaderBottomGap + itemsHeight
         }
-        contentHeight += footerHeight + 24f
+        contentHeight += footerHeight + 10f * dp
 
-        val height = contentHeight.toInt().coerceAtLeast(480)
+        val height = contentHeight.toInt().coerceAtLeast((180f * dp).toInt())
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
@@ -187,124 +213,157 @@ object PickupShareHelper {
         }
         canvas.drawCircle(width * 0.16f, height * 0.12f, width * 0.85f, glowPaint1)
 
-        // 标题与件数汇总
+        // 标题与件数汇总（对齐首页 HomeTopHeader 视觉比例）
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF0F172A.toInt()
-            textSize = 54f
+            textSize = 26f * dp
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF64748B.toInt()
-            textSize = 28f
+            textSize = 13f * dp
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
         val pillBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val pillTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 28f
+            textSize = 13f * dp
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        val titleY = outerPad + 56f
-        canvas.drawText("待取快递清单", outerPad, titleY, titlePaint)
-        canvas.drawText("生成时间 $timeText", outerPad, titleY + 46f, subtitlePaint)
+        val headerLeft = outerPad + 2f * dp
+        val headerRight = width - outerPad - 2f * dp
+        val titleCenterY = outerPad + 20f * dp
+        val titleBaseY = titleCenterY - (titlePaint.descent() + titlePaint.ascent()) / 2f
+        canvas.drawText("待取快递清单", headerLeft, titleBaseY, titlePaint)
+        val subtitleCenterY = outerPad + 48f * dp
+        val subtitleBaseY = subtitleCenterY - (subtitlePaint.descent() + subtitlePaint.ascent()) / 2f
+        canvas.drawText("生成时间 $timeText", headerLeft, subtitleBaseY, subtitlePaint)
 
         val countLabel = "共 $totalCount 件"
         val countTextW = pillTextPaint.measureText(countLabel)
-        val countPillW = countTextW + 44f
-        val countPillH = 56f
+        val countPillPadX = 14f * dp
+        val countPillW = countTextW + countPillPadX * 2f
+        val countPillH = 32f * dp
         val countPillRect = RectF(
-            width - outerPad - countPillW,
-            outerPad + 14f,
-            width - outerPad,
-            outerPad + 14f + countPillH
+            headerRight - countPillW,
+            titleCenterY - countPillH / 2f,
+            headerRight,
+            titleCenterY + countPillH / 2f
         )
         pillBgPaint.color = 0xFF007AFF.toInt()
         canvas.drawRoundRect(countPillRect, countPillH / 2f, countPillH / 2f, pillBgPaint)
         pillTextPaint.color = 0xFFFFFFFF.toInt()
         val pillBaseY = countPillRect.centerY() - (pillTextPaint.descent() + pillTextPaint.ascent()) / 2f
-        canvas.drawText(countLabel, countPillRect.left + 22f, pillBaseY, pillTextPaint)
+        canvas.drawText(countLabel, countPillRect.left + countPillPadX, pillBaseY, pillTextPaint)
 
-        val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFAFFFFFF.toInt()
-        }
+        val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color = 0xFFD6E0ED.toInt()
+            strokeWidth = 0.85f * dp
         }
-        val rowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFF8FAFC.toInt()
-        }
+        val rowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val rowBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 1.5f
-            color = 0xFFE2E8F0.toInt()
+            strokeWidth = 0.75f * dp
+            color = 0xD9E2E8F0.toInt()
         }
         val stationTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF0F172A.toInt()
-            textSize = 36f
+            textSize = 16f * dp
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val symbolPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 38f
+            textSize = 21f * dp
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val codePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF0F172A.toInt()
-            textSize = 44f
+            textSize = 22f * dp
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             letterSpacing = 0.04f
         }
         val remarkPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF475569.toInt()
-            textSize = 27f
+            textSize = 12f * dp
         }
 
-        var cursorY = outerPad + headerHeight
+        var cursorY = outerPad + headerHeight + headerGap
         groups.forEach { group ->
-            val accentColor = stationAccentColor(group.badgeNumber ?: group.stationNumber, isDark = false).toArgb()
+            val accentComposeColor = stationAccentColor(group.badgeNumber ?: group.stationNumber, isDark = false)
+            val accentColor = accentComposeColor.toArgb()
             val itemsHeight = group.items.sumOf { rowHeightFor(it).toDouble() }.toFloat() +
                 (group.items.size - 1).coerceAtLeast(0) * itemRowSpacing
-            val cardH = cardInnerPadY * 2f + groupHeaderH + 16f + itemsHeight
+            val cardH = cardInnerPad * 2f + groupHeaderH + groupHeaderBottomGap + itemsHeight
+            val outerCornerPx = 24f * dp
 
             val cardPath = buildAndroidAppleContinuousRectPath(
                 left = outerPad,
                 top = cursorY,
                 right = outerPad + cardWidth,
                 bottom = cursorY + cardH,
-                cornerRadiusPx = 36f
+                cornerRadiusPx = outerCornerPx
+            )
+            cardFillPaint.shader = LinearGradient(
+                outerPad,
+                cursorY,
+                outerPad,
+                cursorY + cardH,
+                intArrayOf(
+                    accentComposeColor.copy(alpha = 0.12f).toArgb(),
+                    0xE8FFFFFF.toInt(),
+                    0xDDF6F9FF.toInt()
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            cardBorderPaint.shader = LinearGradient(
+                outerPad,
+                cursorY,
+                outerPad,
+                cursorY + cardH,
+                intArrayOf(
+                    accentComposeColor.copy(alpha = 0.16f).toArgb(),
+                    0x6BCBD5E1
+                ),
+                null,
+                Shader.TileMode.CLAMP
             )
             canvas.drawPath(cardPath, cardFillPaint)
             canvas.drawPath(cardPath, cardBorderPaint)
 
-            // 快递房标题行
-            val headerCenterY = cursorY + cardInnerPadY + groupHeaderH / 2f
-            val badgeStartX = outerPad + cardInnerPadX
+            // 快递房标题行（与 StationGroupCard 水平缩进与徽章比例一致）
+            val headerCenterY = cursorY + cardInnerPad + groupHeaderH / 2f
+            val badgeStartX = outerPad + cardInnerPad + headerHorizontalInset
+            val badgeBoxW = 22f * dp
             if (group.stationNumber == 0 || (group.badgeNumber != null && group.badgeNumber in 1..20)) {
                 symbolPaint.color = accentColor
                 val baseY = headerCenterY - (symbolPaint.descent() + symbolPaint.ascent()) / 2f
                 canvas.drawText(group.circleSymbol, badgeStartX, baseY, symbolPaint)
             } else {
                 pillBgPaint.color = accentColor
-                canvas.drawCircle(badgeStartX + 16f, headerCenterY, 15f, pillBgPaint)
+                canvas.drawCircle(badgeStartX + badgeBoxW / 2f, headerCenterY, 8.5f * dp, pillBgPaint)
             }
 
             val countText = "${group.items.size} 件"
-            pillTextPaint.textSize = 25f
-            val groupPillW = pillTextPaint.measureText(countText) + 34f
+            pillTextPaint.textSize = 12f * dp
+            val groupPillPadX = 11f * dp
+            val groupPillW = pillTextPaint.measureText(countText) + groupPillPadX * 2f
+            val groupPillH = 24f * dp
+            val groupPillRight = outerPad + cardWidth - cardInnerPad - headerHorizontalInset
             val groupPillRect = RectF(
-                outerPad + cardWidth - cardInnerPadX - groupPillW,
-                headerCenterY - 22f,
-                outerPad + cardWidth - cardInnerPadX,
-                headerCenterY + 22f
+                groupPillRight - groupPillW,
+                headerCenterY - groupPillH / 2f,
+                groupPillRight,
+                headerCenterY + groupPillH / 2f
             )
             pillBgPaint.color = accentColor
-            canvas.drawRoundRect(groupPillRect, 22f, 22f, pillBgPaint)
+            canvas.drawRoundRect(groupPillRect, groupPillH / 2f, groupPillH / 2f, pillBgPaint)
             pillTextPaint.color = 0xFFFFFFFF.toInt()
             val gpBaseY = groupPillRect.centerY() - (pillTextPaint.descent() + pillTextPaint.ascent()) / 2f
-            canvas.drawText(countText, groupPillRect.left + 17f, gpBaseY, pillTextPaint)
+            canvas.drawText(countText, groupPillRect.left + groupPillPadX, gpBaseY, pillTextPaint)
 
-            val maxTitleW = (groupPillRect.left - (badgeStartX + 48f) - 18f).coerceAtLeast(100f)
+            val titleStartX = badgeStartX + badgeBoxW + 10f * dp
+            val maxTitleW = (groupPillRect.left - titleStartX - 8f * dp).coerceAtLeast(80f * dp)
             val ellipsizedStation = TextUtils.ellipsize(
                 group.displayName,
                 stationTitlePaint,
@@ -312,15 +371,16 @@ object PickupShareHelper {
                 TextUtils.TruncateAt.END
             ).toString()
             val stBaseY = headerCenterY - (stationTitlePaint.descent() + stationTitlePaint.ascent()) / 2f
-            canvas.drawText(ellipsizedStation, badgeStartX + 46f, stBaseY, stationTitlePaint)
+            canvas.drawText(ellipsizedStation, titleStartX, stBaseY, stationTitlePaint)
 
-            var rowY = cursorY + cardInnerPadY + groupHeaderH + 16f
+            var rowY = cursorY + cardInnerPad + groupHeaderH + groupHeaderBottomGap
+            val innerCornerPx = 16f * dp
             group.items.forEach { item ->
                 val rh = rowHeightFor(item)
                 val rowRect = RectF(
-                    outerPad + cardInnerPadX,
+                    outerPad + cardInnerPad,
                     rowY,
-                    outerPad + cardWidth - cardInnerPadX,
+                    outerPad + cardWidth - cardInnerPad,
                     rowY + rh
                 )
                 val rowPath = buildAndroidAppleContinuousRectPath(
@@ -328,16 +388,34 @@ object PickupShareHelper {
                     top = rowRect.top,
                     right = rowRect.right,
                     bottom = rowRect.bottom,
-                    cornerRadiusPx = 24f
+                    cornerRadiusPx = innerCornerPx
+                )
+                rowFillPaint.shader = LinearGradient(
+                    rowRect.left,
+                    rowRect.top,
+                    rowRect.right,
+                    rowRect.top,
+                    intArrayOf(
+                        accentComposeColor.copy(alpha = 0.08f).toArgb(),
+                        0xEBFFFFFF.toInt(),
+                        0xD9F8FAFC.toInt()
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
                 )
                 canvas.drawPath(rowPath, rowFillPaint)
                 canvas.drawPath(rowPath, rowBorderPaint)
 
-                val rowLeft = rowRect.left + 26f
-                val rowRight = rowRect.right - 26f
+                val rowLeft = rowRect.left + 16f * dp
+                val rowRight = rowRect.right - 16f * dp
                 val showRemark = includeRemarks && item.productName.isNotBlank()
 
-                val maxCodeWidth = (rowRight - rowLeft).coerceAtLeast(180f)
+                codePaint.textSize = when {
+                    item.code.length >= 14 -> 18f * dp
+                    item.code.length >= 11 -> 20f * dp
+                    else -> 22f * dp
+                }
+                val maxCodeWidth = (rowRight - rowLeft).coerceAtLeast(120f * dp)
                 val codeText = TextUtils.ellipsize(
                     item.code,
                     codePaint,
@@ -345,7 +423,7 @@ object PickupShareHelper {
                     TextUtils.TruncateAt.END
                 ).toString()
 
-                val codeCenterY = if (showRemark) rowRect.top + 42f else rowRect.centerY()
+                val codeCenterY = if (showRemark) rowRect.top + 24f * dp else rowRect.centerY()
                 val codeBaseY = codeCenterY - (codePaint.descent() + codePaint.ascent()) / 2f
                 canvas.drawText(codeText, rowLeft, codeBaseY, codePaint)
 
@@ -356,7 +434,7 @@ object PickupShareHelper {
                         rowRight - rowLeft,
                         TextUtils.TruncateAt.END
                     ).toString()
-                    val remarkCenterY = rowRect.top + 84f
+                    val remarkCenterY = rowRect.top + 47f * dp
                     val remarkBaseY = remarkCenterY - (remarkPaint.descent() + remarkPaint.ascent()) / 2f
                     canvas.drawText(ellipsizedRemark, rowLeft, remarkBaseY, remarkPaint)
                 }
@@ -370,13 +448,13 @@ object PickupShareHelper {
         // 底部水印
         val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF64748B.toInt()
-            textSize = 24f
+            textSize = 11f * dp
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
             "取件码 · 纯本地离线生成",
             width / 2f,
-            height - 46f,
+            height - 16f * dp,
             footerPaint
         )
 
