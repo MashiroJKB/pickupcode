@@ -64,6 +64,7 @@ import com.example.pickupcode.ui.home.AddOrPastePickupDialog
 import com.example.pickupcode.ui.home.EditProductRemarkDialog
 import com.example.pickupcode.ui.home.HomeScreen
 import com.example.pickupcode.ui.home.LongPressQuickActionDialog
+import com.example.pickupcode.ui.home.PickedUpHistoryDialog
 import com.example.pickupcode.ui.home.RawMessageDetailDialog
 import com.example.pickupcode.ui.home.SharePickupMethodDialog
 import com.example.pickupcode.ui.home.SmsOnboardingPermissionDialog
@@ -203,6 +204,7 @@ fun PickupMainApp(viewModel: PickupViewModel) {
     var showAddOrPasteDialog by remember { mutableStateOf(false) }
     var quickAddTargetStation by remember { mutableStateOf<Int?>(null) }
     var showStationCountSetupDialog by remember { mutableStateOf(false) }
+    var showPickedUpHistoryDialog by remember { mutableStateOf(false) }
 
     // 首次打开与按需触发的短信权限引导状态（适配 Android 15/16 受限设置与各 ROM 指引）
     val romGuide = remember { RestrictedSettingsHelper.detectRomGuide() }
@@ -477,6 +479,7 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                     HomeScreen(
                         items = items,
                         stationRules = settings.stationRules,
+                        isDataReady = isItemsLoaded && isSettingsLoaded,
                         selectedItemIds = selectedItemIds,
                         isShareSelectionMode = isShareSelectionMode,
                         shareSelectedIds = shareSelectedIds,
@@ -534,6 +537,7 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                         onLongPressItem = { activeLongPressItem = it },
                         onClickMoreActions = { activeDetailItem = it },
                         onClickProductRemark = { activeEditProductItem = it },
+                        onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
                         onFeedbackMessage = viewModel::showCapsuleToast,
                         listState = homeListState
                     )
@@ -588,7 +592,6 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                         )
                 ) {
                     SettingsScreen(
-                        items = items,
                         settings = settings,
                         hasSmsPermission = hasSmsPermission,
                         onBack = {
@@ -610,8 +613,6 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                         onResetStationRules = viewModel::resetStationRules,
                         onExportStationRules = { viewModel.exportStationRulesToClipboard(context) },
                         onImportStationRules = viewModel::importStationRulesFromText,
-                        onRestorePickedUpItem = viewModel::restorePickedUpItem,
-                        onDeletePickedUpItem = viewModel::deleteItem,
                         onFeedbackMessage = viewModel::showCapsuleToast,
                         listState = settingsListState
                     )
@@ -776,6 +777,21 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                     }
                 }
             }
+        )
+    }
+
+    // 8. 历史包裹记录弹窗（首页最底部「历史包裹」入口触发）
+    if (showPickedUpHistoryDialog) {
+        val pickedUpItems = remember(items) {
+            items.filter { it.isPickedUp }
+                .sortedByDescending { it.pickedUpAt ?: it.updatedAt }
+        }
+        PickedUpHistoryDialog(
+            pickedUpItems = pickedUpItems,
+            stationRules = settings.stationRules,
+            onDismiss = { showPickedUpHistoryDialog = false },
+            onRestoreItem = viewModel::restorePickedUpItem,
+            onDeleteItem = viewModel::deleteItem
         )
     }
 }

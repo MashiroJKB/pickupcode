@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,7 +55,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -114,7 +112,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.pickupcode.R
 import com.example.pickupcode.data.local.AppSettings
-import com.example.pickupcode.data.local.PickupItemEntity
 import com.example.pickupcode.data.local.StationRule
 import com.example.pickupcode.ui.components.AppBrandIcon
 import com.example.pickupcode.ui.components.IdentityCodeType
@@ -127,7 +124,6 @@ import com.example.pickupcode.ui.theme.AppleOrangeDark
 import com.example.pickupcode.ui.theme.AppleOrangeLight
 import com.example.pickupcode.ui.theme.AppleRedDark
 import com.example.pickupcode.ui.theme.AppleRedLight
-import com.example.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import com.example.pickupcode.ui.theme.clipAppleContinuous
 import com.example.pickupcode.ui.theme.liquidGlass
 import com.example.pickupcode.ui.theme.liquidGlassInnerCard
@@ -135,10 +131,6 @@ import com.example.pickupcode.ui.theme.stationAccentColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 private const val GITHUB_REPO_URL = "https://github.com/MashiroJKB/pickupcode"
 private const val GITHUB_RELEASES_URL = "https://github.com/MashiroJKB/pickupcode/releases"
@@ -147,7 +139,6 @@ private const val LANZOU_PASSWORD = "43tf"
 
 @Composable
 fun SettingsScreen(
-    items: List<PickupItemEntity>,
     settings: AppSettings,
     hasSmsPermission: Boolean,
     onBack: () -> Unit,
@@ -167,8 +158,6 @@ fun SettingsScreen(
     onResetStationRules: () -> Unit,
     onExportStationRules: () -> Unit,
     onImportStationRules: (String) -> Unit,
-    onRestorePickedUpItem: (PickupItemEntity) -> Unit,
-    onDeletePickedUpItem: (PickupItemEntity) -> Unit,
     onFeedbackMessage: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
@@ -193,9 +182,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "2.7.0" }
+            info.versionName.orEmpty().ifBlank { "2.7.1" }
         } catch (_: Exception) {
-            "2.7.0"
+            "2.7.1"
         }
     }
 
@@ -203,7 +192,6 @@ fun SettingsScreen(
     var showAddStationDialog by remember { mutableStateOf(false) }
     var showImportRulesDialog by remember { mutableStateOf(false) }
     var showResetRulesConfirmDialog by remember { mutableStateOf(false) }
-    var showPickedUpHistoryDialog by remember { mutableStateOf(false) }
     var showSupportPosterDialog by remember { mutableStateOf(false) }
 
     // 支持按住拖动排序的本地规则列表状态
@@ -220,12 +208,6 @@ fun SettingsScreen(
             localRules = settings.stationRules
         }
     }
-
-    val pickedUpItems = remember(items) {
-        items.filter { it.isPickedUp }
-            .sortedByDescending { it.pickedUpAt ?: it.updatedAt }
-    }
-    val pickedUpCount = pickedUpItems.size
 
     LazyColumn(
         state = listState,
@@ -301,78 +283,7 @@ fun SettingsScreen(
             }
         }
 
-        // 1. 历史包裹入口卡片（永久保存取件记录，大标题无前置图标）
-        item(key = "history_packages_card") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .animateItem()
-                    .fillMaxWidth()
-                    .liquidGlass(
-                        cornerRadius = AppleCorners.OuterCard,
-                        tintColor = statusGreen
-                    )
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        showPickedUpHistoryDialog = true
-                    }
-                    .padding(horizontal = 18.dp, vertical = 16.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "历史包裹",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "取件记录永久保存 · 点击查看",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "$pickedUpCount",
-                            style = MaterialTheme.typography.headlineLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 24.sp
-                            ),
-                            color = statusGreen,
-                            softWrap = false,
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "件",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            softWrap = false,
-                            maxLines = 1,
-                            modifier = Modifier.padding(bottom = 3.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                        contentDescription = "查看历史包裹",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-
-        // 2. 仅当未开启短信读取权限时展示授权卡片
+        // 1. 仅当未开启短信读取权限时展示授权卡片
         if (!hasSmsPermission) {
             item(key = "sms_permission_card") {
                 PermissionStatusCard(
@@ -960,17 +871,6 @@ fun SettingsScreen(
                 showImportRulesDialog = false
             },
             onFeedbackMessage = onFeedbackMessage
-        )
-    }
-
-    // 历史包裹记录弹窗
-    if (showPickedUpHistoryDialog) {
-        PickedUpHistoryDialog(
-            pickedUpItems = pickedUpItems,
-            stationRules = settings.stationRules,
-            onDismiss = { showPickedUpHistoryDialog = false },
-            onRestoreItem = onRestorePickedUpItem,
-            onDeleteItem = onDeletePickedUpItem
         )
     }
 
@@ -1667,256 +1567,6 @@ private fun ImportStationRulesDialog(
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("导入规则", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PickedUpHistoryDialog(
-    pickedUpItems: List<PickupItemEntity>,
-    stationRules: List<StationRule>,
-    onDismiss: () -> Unit,
-    onRestoreItem: (PickupItemEntity) -> Unit,
-    onDeleteItem: (PickupItemEntity) -> Unit
-) {
-    val isDark = isSystemInDarkTheme()
-    val haptic = LocalHapticFeedback.current
-    val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
-    val sameYearFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
-    val fullDateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
-    val rulesByNum = remember(stationRules) { stationRules.associateBy { it.stationNumber } }
-    val deleteRed = if (isDark) AppleRedDark else AppleRedLight
-
-    SpringGlassDialog(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "历史包裹",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "共 ${pickedUpItems.size} 件 · 永久保存",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "关闭",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (pickedUpItems.isEmpty()) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 36.dp)
-                ) {
-                    Text(
-                        text = "暂无历史包裹记录",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(
-                        items = pickedUpItems,
-                        key = { it.id }
-                    ) { item ->
-                        val rule = rulesByNum[item.stationNumber]
-                        val badgeNum = if (item.stationNumber > 0) {
-                            if (rule != null) rule.badgeNumber else item.stationNumber
-                        } else {
-                            null
-                        }
-                        val accent = stationAccentColor(badgeNum ?: item.stationNumber, isDark)
-                        val stationName = if (item.stationNumber > 0) {
-                            rule?.displayName ?: "${item.stationNumber}号快递房"
-                        } else {
-                            "待分类快递房"
-                        }
-                        val timestamp = item.pickedUpAt ?: item.updatedAt
-                        val timeText = remember(timestamp, currentYear) {
-                            val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
-                            if (cal.get(Calendar.YEAR) == currentYear) {
-                                sameYearFormat.format(Date(timestamp))
-                            } else {
-                                fullDateFormat.format(Date(timestamp))
-                            }
-                        }
-                        val codeFontSize = when {
-                            item.code.length >= 14 -> 15.sp
-                            item.code.length >= 11 -> 17.sp
-                            else -> 19.sp
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .animateItem()
-                                .fillMaxWidth()
-                                .liquidGlassInnerCard(
-                                    cornerRadius = AppleCorners.InnerCard,
-                                    accentTint = accent
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            // 第一行：快递房徽章与名称 + 完整取件时间，确保互不挤压
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    StationBadgeSymbol(
-                                        badgeNumber = badgeNum,
-                                        accentColor = accent,
-                                        isUnclassified = item.stationNumber == 0
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stationName,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        ),
-                                        color = accent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                Text(
-                                    text = timeText,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    softWrap = false,
-                                    maxLines = 1
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            // 第二行：完整取件码 + 恢复/删除操作按钮
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = item.code,
-                                    style = PickupCodeMonospaceStyle.copy(
-                                        fontSize = codeFontSize,
-                                        lineHeight = 22.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    softWrap = false,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clip(AppleCorners.PillShape)
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                            .clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onRestoreItem(item)
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Undo,
-                                            contentDescription = "恢复待取",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text(
-                                            text = "恢复",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            softWrap = false,
-                                            maxLines = 1
-                                        )
-                                    }
-
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(deleteRed.copy(alpha = 0.12f))
-                                            .clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onDeleteItem(item)
-                                            }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "删除记录",
-                                            tint = deleteRed,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            // 第三行（可选）：独立全宽商品备注，避免与右侧按钮互相挤压截断
-                            if (item.productName.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = item.productName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
