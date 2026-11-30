@@ -145,9 +145,9 @@ fun StationGroupCard(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val accentColor = stationAccentColor(badgeNumber ?: stationNumber, isDark)
-    // 展开时倒三角（180° 尖朝下），收起时正三角（0° 尖朝上）
+    // 展开时正三角（0° 尖朝上），收起时左三角（-90° 尖朝左）
     val triangleRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
+        targetValue = if (isExpanded) 0f else -90f,
         animationSpec = spring(
             dampingRatio = 0.84f,
             stiffness = 460f
@@ -277,7 +277,7 @@ fun StationGroupCard(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                // 右上角展开/收起小三角：展开时倒三角（▼），收起时正三角（▲）
+                // 右上角展开/收起小三角：展开时正三角（▲），收起时左三角（◀，尖朝左）
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -291,18 +291,19 @@ fun StationGroupCard(
                 ) {
                     Canvas(
                         modifier = Modifier
-                            .size(width = 10.dp, height = 8.dp)
+                            .size(10.dp)
                             .graphicsLayer {
                                 rotationZ = triangleRotation
                             }
                     ) {
-                        val w = size.width
-                        val h = size.height
-                        val inset = 1.dp.toPx()
+                        val cx = size.width * 0.5f
+                        val cy = size.height * 0.5f
+                        val radius = size.minDimension * 0.42f
+                        val halfBase = radius * 0.8660254f
                         val path = Path().apply {
-                            moveTo(w * 0.5f, inset)
-                            lineTo(w - inset, h - inset)
-                            lineTo(inset, h - inset)
+                            moveTo(cx, cy - radius)
+                            lineTo(cx + halfBase, cy + radius * 0.5f)
+                            lineTo(cx - halfBase, cy + radius * 0.5f)
                             close()
                         }
                         drawPath(path = path, color = accentColor, style = Fill)
