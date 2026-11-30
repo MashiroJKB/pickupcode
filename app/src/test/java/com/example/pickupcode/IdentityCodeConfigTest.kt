@@ -11,14 +11,15 @@ import org.junit.Test
 class IdentityCodeConfigTest {
 
     @Test
-    fun `maintains exact five-brand identity code ordering`() {
+    fun `maintains exact six-brand identity code ordering`() {
         assertEquals(
             listOf(
                 IdentityCodeType.CAINIAO_APP,
                 IdentityCodeType.CAINIAO,
                 IdentityCodeType.TAOBAO,
                 IdentityCodeType.PINDUODUO,
-                IdentityCodeType.JD
+                IdentityCodeType.JD,
+                IdentityCodeType.DOUYIN
             ),
             IdentityCodeType.entries
         )
@@ -27,17 +28,20 @@ class IdentityCodeConfigTest {
         assertEquals("淘宝身份码", IdentityCodeType.TAOBAO.title)
         assertEquals("拼多多取件码", IdentityCodeType.PINDUODUO.title)
         assertEquals("京东身份码", IdentityCodeType.JD.title)
+        assertEquals("抖音订单", IdentityCodeType.DOUYIN.title)
         assertEquals("com.cainiao.wireless", TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE)
     }
 
     @Test
-    fun `exposes exact JD identity code deeplink and package`() {
+    fun `exposes exact JD and Douyin deeplinks and packages`() {
         assertEquals("com.jingdong.app.mall", TaobaoDeepLinkLauncher.JD_PACKAGE)
         assertEquals(
             "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22m%22%2C%22url%22%3A%22https%3A%2F%2Fconvenient-h5.jd.com%2FidentityCode%3Fchannel%3Dxueshengjirukou%22%7D",
             TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK
         )
         assertTrue(TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK.startsWith("openapp.jdmobile://virtual?"))
+        assertEquals("com.ss.android.ugc.aweme", TaobaoDeepLinkLauncher.DOUYIN_PACKAGE)
+        assertEquals("snssdk1128://ecom_order_list", TaobaoDeepLinkLauncher.DOUYIN_ORDER_DEEPLINK)
     }
 
     @Test
@@ -47,6 +51,7 @@ class IdentityCodeConfigTest {
         assertEquals(Triple(36f, 12f, 8f), PickupWidgetProvider.resolveWidgetShortcutLayout(3))
         assertEquals(Triple(32f, 9f, 8f), PickupWidgetProvider.resolveWidgetShortcutLayout(4))
         assertEquals(Triple(28f, 6f, 6f), PickupWidgetProvider.resolveWidgetShortcutLayout(5))
+        assertEquals(Triple(25f, 4f, 6f), PickupWidgetProvider.resolveWidgetShortcutLayout(6))
     }
 
     @Test

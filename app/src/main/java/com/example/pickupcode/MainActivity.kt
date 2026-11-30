@@ -485,6 +485,7 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                         showTaobaoIdentityBanner = settings.showTaobaoIdentityBanner,
                         showPinduoduoIdentityBanner = settings.showPinduoduoIdentityBanner,
                         showJdIdentityBanner = settings.showJdIdentityBanner,
+                        showDouyinIdentityBanner = settings.showDouyinIdentityBanner,
                         hasSmsPermission = hasSmsPermission,
                         onOpenSettings = {
                             if (!showSettingsScreen) showSettingsScreen = true
@@ -599,6 +600,7 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                         onToggleTaobaoBanner = viewModel::setShowTaobaoIdentityBanner,
                         onTogglePinduoduoBanner = viewModel::setShowPinduoduoIdentityBanner,
                         onToggleJdBanner = viewModel::setShowJdIdentityBanner,
+                        onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
                         onAddStation = viewModel::addStationRule,
                         onDeleteStation = viewModel::deleteStationRule,
                         onReorderStations = viewModel::reorderStationRules,

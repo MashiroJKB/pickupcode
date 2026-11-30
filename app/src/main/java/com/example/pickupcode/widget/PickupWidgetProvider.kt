@@ -156,6 +156,19 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 if (!hadFallbackToast) notifyWidgetDataChanged(context)
             }
 
+            ACTION_LAUNCH_DOUYIN -> {
+                var hadFallbackToast = false
+                TaobaoDeepLinkLauncher.launchIdentityCode(
+                    context = context,
+                    type = IdentityCodeType.DOUYIN,
+                    onFeedbackMessage = { msg ->
+                        hadFallbackToast = true
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                )
+                if (!hadFallbackToast) notifyWidgetDataChanged(context)
+            }
+
             ACTION_ITEM_CLICK -> {
                 val itemId = intent.getLongExtra(EXTRA_ITEM_ID, -1L)
                 val isMarkDone = intent.getBooleanExtra(EXTRA_MARK_DONE, false)
@@ -190,6 +203,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
         const val ACTION_LAUNCH_TAOBAO = "com.example.pickupcode.widget.ACTION_LAUNCH_TAOBAO"
         const val ACTION_LAUNCH_PINDUODUO = "com.example.pickupcode.widget.ACTION_LAUNCH_PINDUODUO"
         const val ACTION_LAUNCH_JD = "com.example.pickupcode.widget.ACTION_LAUNCH_JD"
+        const val ACTION_LAUNCH_DOUYIN = "com.example.pickupcode.widget.ACTION_LAUNCH_DOUYIN"
         const val ACTION_ITEM_CLICK = "com.example.pickupcode.widget.ACTION_ITEM_CLICK"
         const val EXTRA_ITEM_ID = "extra_item_id"
         const val EXTRA_MARK_DONE = "extra_mark_done"
@@ -199,14 +213,16 @@ class PickupWidgetProvider : AppWidgetProvider() {
             val cainiao: Bitmap,
             val taobao: Bitmap,
             val pinduoduo: Bitmap,
-            val jd: Bitmap
+            val jd: Bitmap,
+            val douyin: Bitmap
         ) {
             fun isValid(): Boolean =
                 !cainiaoApp.isRecycled &&
                     !cainiao.isRecycled &&
                     !taobao.isRecycled &&
                     !pinduoduo.isRecycled &&
-                    !jd.isRecycled
+                    !jd.isRecycled &&
+                    !douyin.isRecycled
         }
 
         private val widgetRefreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -231,7 +247,8 @@ class PickupWidgetProvider : AppWidgetProvider() {
                         cainiao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO, 144),
                         taobao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.TAOBAO, 144),
                         pinduoduo = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.PINDUODUO, 144),
-                        jd = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD, 144)
+                        jd = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD, 144),
+                        douyin = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.DOUYIN, 144)
                     ).also { cachedIcons = it }
                 }
             }
@@ -269,13 +286,14 @@ class PickupWidgetProvider : AppWidgetProvider() {
             val rows = snapshot.rows
             val views = RemoteViews(context.packageName, R.layout.widget_pickup_code)
 
-            // 按当前已开启数量自适应图标尺寸与间距：1~3 枚放大至 36dp + 12dp 宽间距防误触；4 枚 32dp + 9dp；5 枚 28dp + 6dp
+            // 按当前已开启数量自适应图标尺寸与间距：1~3 枚 36dp+12dp；4 枚 32dp+9dp；5 枚 28dp+6dp；6 枚 25dp+4dp
             val enabledShortcutCount =
                 (if (snapshot.showCainiaoApp) 1 else 0) +
                     (if (snapshot.showCainiao) 1 else 0) +
                     (if (snapshot.showTaobao) 1 else 0) +
                     (if (snapshot.showPinduoduo) 1 else 0) +
-                    (if (snapshot.showJd) 1 else 0)
+                    (if (snapshot.showJd) 1 else 0) +
+                    (if (snapshot.showDouyin) 1 else 0)
 
             views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_DIP, 17f)
             val pendingLabel = if (enabledShortcutCount >= 4) "$pendingCount 件" else "待取 $pendingCount 件"
@@ -420,6 +438,24 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_btn_jd, View.GONE)
             }
 
+            if (snapshot.showDouyin) {
+                bindVisibleShortcut(
+                    viewId = R.id.widget_btn_douyin,
+                    bitmap = brandIcons.douyin,
+                    pendingIntent = createDirectLaunchOrFallbackPendingIntent(
+                        context = context,
+                        primaryUri = TaobaoDeepLinkLauncher.DOUYIN_ORDER_DEEPLINK,
+                        fallbackUri = null,
+                        targetPackage = TaobaoDeepLinkLauncher.DOUYIN_PACKAGE,
+                        allowImplicitFallback = true,
+                        fallbackBroadcastAction = ACTION_LAUNCH_DOUYIN,
+                        requestCode = 305
+                    )
+                )
+            } else {
+                views.setViewVisibility(R.id.widget_btn_douyin, View.GONE)
+            }
+
             // 绑定列表数据：Android 12+ 使用原子 RemoteCollectionItems，避免改变高度时跨进程列表重载错位
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val itemsBuilder = RemoteViews.RemoteCollectionItems.Builder()
@@ -467,7 +503,8 @@ class PickupWidgetProvider : AppWidgetProvider() {
          */
         internal fun resolveWidgetShortcutLayout(enabledCount: Int): Triple<Float, Float, Float> =
             when {
-                enabledCount >= 5 -> Triple(28f, 6f, 6f)
+                enabledCount >= 6 -> Triple(25f, 4f, 6f)
+                enabledCount == 5 -> Triple(28f, 6f, 6f)
                 enabledCount == 4 -> Triple(32f, 9f, 8f)
                 else -> Triple(36f, 12f, 8f)
             }

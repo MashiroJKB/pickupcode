@@ -49,6 +49,7 @@ data class AppSettings(
     val showTaobaoIdentityBanner: Boolean = true,
     val showPinduoduoIdentityBanner: Boolean = false,
     val showJdIdentityBanner: Boolean = false,
+    val showDouyinIdentityBanner: Boolean = false,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
 )
 
@@ -62,6 +63,7 @@ class SettingsDataStore(private val context: Context) {
         val showTaobao = prefs[KEY_SHOW_TAOBAO_IDENTITY] ?: true
         val showPinduoduo = prefs[KEY_SHOW_PINDUODUO_IDENTITY] ?: false
         val showJd = prefs[KEY_SHOW_JD_IDENTITY] ?: false
+        val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: false
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
         } else {
@@ -75,6 +77,7 @@ class SettingsDataStore(private val context: Context) {
             showTaobaoIdentityBanner = showTaobao,
             showPinduoduoIdentityBanner = showPinduoduo,
             showJdIdentityBanner = showJd,
+            showDouyinIdentityBanner = showDouyin,
             stationRules = stationRules
         )
     }
@@ -124,6 +127,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setShowJdIdentityBanner(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SHOW_JD_IDENTITY] = enabled
+        }
+    }
+
+    suspend fun setShowDouyinIdentityBanner(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SHOW_DOUYIN_IDENTITY] = enabled
         }
     }
 
@@ -301,6 +310,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_TAOBAO_IDENTITY = booleanPreferencesKey("show_taobao_identity_banner")
         private val KEY_SHOW_PINDUODUO_IDENTITY = booleanPreferencesKey("show_pinduoduo_identity_banner")
         private val KEY_SHOW_JD_IDENTITY = booleanPreferencesKey("show_jd_identity_banner")
+        private val KEY_SHOW_DOUYIN_IDENTITY = booleanPreferencesKey("show_douyin_identity_banner")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
 
         private val CHINESE_NUMERALS = mapOf(

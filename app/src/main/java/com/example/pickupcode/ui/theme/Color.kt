@@ -28,6 +28,9 @@ val PinduoduoRedEnd = Color(0xFFC8161D)
 val JdRedStart = Color(0xFFFF301A)
 val JdRedEnd = Color(0xFFE01F14)
 
+val DouyinRedStart = Color(0xFFFE2C55)
+val DouyinRedEnd = Color(0xFFE01E48)
+
 // 快递房专属高辨识度 Apple 色彩（支持任意编号循环映射）
 fun stationAccentColor(stationNumber: Int, isDark: Boolean): Color {
     if (stationNumber <= 0) {
