@@ -1,12 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <corners android:radius="24dp" />
-    <gradient
-        android:angle="270"
-        android:startColor="@color/widget_glass_bg_start"
-        android:endColor="@color/widget_glass_bg_end" />
-    <stroke
-        android:width="1dp"
-        android:color="@color/widget_glass_border" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 1. 外层对角高光折射边缘（Liquid Glass Specular Rim） -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient
+                android:angle="315"
+                android:startColor="@color/widget_glass_rim_start"
+                android:centerColor="@color/widget_glass_rim_center"
+                android:endColor="@color/widget_glass_rim_end"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- 2. 主体半透明液态玻璃基底（保留壁纸通透感） -->
+    <item
+        android:bottom="1.2dp"
+        android:left="1.2dp"
+        android:right="1.2dp"
+        android:top="1.2dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="22.8dp" />
+            <gradient
+                android:angle="315"
+                android:startColor="@color/widget_glass_bg_start"
+                android:centerColor="@color/widget_glass_bg_center"
+                android:endColor="@color/widget_glass_bg_end"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- 3. 顶部漫反射液态光泽层（Top Caustic Sheen） -->
+    <item
+        android:bottom="1.2dp"
+        android:left="1.2dp"
+        android:right="1.2dp"
+        android:top="1.2dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="22.8dp" />
+            <gradient
+                android:angle="270"
+                android:centerY="0.30"
+                android:startColor="@color/widget_glass_sheen_top"
+                android:centerColor="@color/widget_glass_sheen_mid"
+                android:endColor="@color/widget_glass_sheen_end"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- 4. 内侧细微折射高光线，强化厚玻璃立体倒角 -->
+    <item
+        android:bottom="1.2dp"
+        android:left="1.2dp"
+        android:right="1.2dp"
+        android:top="1.2dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="22.8dp" />
+            <solid android:color="@android:color/transparent" />
+            <stroke
+                android:width="0.75dp"
+                android:color="@color/widget_glass_inner_stroke" />
+        </shape>
+    </item>
+</layer-list>
