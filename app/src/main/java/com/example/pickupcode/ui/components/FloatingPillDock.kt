@@ -29,7 +29,6 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,8 +62,7 @@ private enum class CenterActionMode {
     NONE,
     CONFIRM_PICKED_UP,
     UNDO_PICKED_UP,
-    SHARE_EMPTY,
-    SHARE_READY
+    SHARE_EMPTY
 }
 
 /**
@@ -72,7 +70,7 @@ private enum class CenterActionMode {
  * 1. 普通模式下，勾选待取件时呈现对称三按钮布局：
  *    左侧 60.dp 红色删除圆形按钮 · 中间「确认已取」胶囊 · 右侧 60.dp 蓝色「+」添加按钮；
  *    确认后中间原位置切换为 3 秒可点击的「撤销已取」。
- * 2. 分享选择模式下，中间展示「分享已选 (N)」胶囊入口。
+ * 2. 分享选择模式下，未勾选时底部提示「请勾选要分享的取件码」；勾选后操作收归顶栏「分享已选」，底部自动退场。
  */
 @Composable
 fun HomeBottomFloatingBar(
@@ -84,7 +82,6 @@ fun HomeBottomFloatingBar(
     onDeleteSelected: () -> Unit,
     onUndoPickedUp: () -> Unit,
     onQuickAddClick: () -> Unit,
-    onConfirmShareClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
@@ -94,7 +91,7 @@ fun HomeBottomFloatingBar(
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
 
     val actionMode = when {
-        isShareSelectionMode && shareSelectedCount > 0 -> CenterActionMode.SHARE_READY
+        isShareSelectionMode && shareSelectedCount > 0 -> CenterActionMode.NONE
         isShareSelectionMode -> CenterActionMode.SHARE_EMPTY
         selectedCount > 0 -> CenterActionMode.CONFIRM_PICKED_UP
         canUndo -> CenterActionMode.UNDO_PICKED_UP
@@ -108,7 +105,6 @@ fun HomeBottomFloatingBar(
         object {
             var mode: CenterActionMode = CenterActionMode.CONFIRM_PICKED_UP
             var selectedCount: Int = 1
-            var shareCount: Int = 1
         }
     }
     if (actionMode != CenterActionMode.NONE) {
@@ -117,14 +113,9 @@ fun HomeBottomFloatingBar(
     if (selectedCount > 0) {
         lastState.selectedCount = selectedCount
     }
-    if (shareSelectedCount > 0) {
-        lastState.shareCount = shareSelectedCount
-    }
     val displayedActionMode = if (actionMode != CenterActionMode.NONE) actionMode else lastState.mode
     val displayedSelectedCount = if (selectedCount > 0) selectedCount else lastState.selectedCount
-    val displayedShareCount = if (shareSelectedCount > 0) shareSelectedCount else lastState.shareCount
-    val isDisplayingSharePill = displayedActionMode == CenterActionMode.SHARE_EMPTY ||
-        displayedActionMode == CenterActionMode.SHARE_READY
+    val isDisplayingSharePill = displayedActionMode == CenterActionMode.SHARE_EMPTY
     val centerHorizontalPadding by animateDpAsState(
         targetValue = if (isDisplayingSharePill) 16.dp else 72.dp,
         animationSpec = spring(
@@ -225,18 +216,6 @@ fun HomeBottomFloatingBar(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onUndoPickedUp()
-                                }
-                            )
-                        }
-
-                        CenterActionMode.SHARE_READY -> {
-                            CenterActionPill(
-                                icon = Icons.Rounded.Share,
-                                text = "分享已选 ($displayedShareCount)",
-                                accentColor = MaterialTheme.colorScheme.primary,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onConfirmShareClick()
                                 }
                             )
                         }

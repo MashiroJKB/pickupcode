@@ -503,6 +503,11 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                                 isShareSelectionMode = true
                             }
                         },
+                        onConfirmShare = {
+                            if (activeShareSelectedItems.isNotEmpty()) {
+                                showShareMethodDialog = true
+                            }
+                        },
                         onExitShareMode = {
                             isShareSelectionMode = false
                             shareSelectedIds = emptySet()
@@ -553,11 +558,6 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                         onQuickAddClick = {
                             quickAddTargetStation = null
                             showAddOrPasteDialog = true
-                        },
-                        onConfirmShareClick = {
-                            if (activeShareSelectedItems.isNotEmpty()) {
-                                showShareMethodDialog = true
-                            }
                         },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

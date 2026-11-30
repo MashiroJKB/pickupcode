@@ -174,6 +174,8 @@ class PickupMessageParserTest {
         assertEquals("① 1号快递房", "${groups[0].circleSymbol} ${groups[0].displayName}")
         assertEquals(listOf("2-1-5", "10-1-2"), groups[0].items.map { it.code })
         assertEquals("数据线", groups[0].items[1].productName)
+        assertEquals(3.0f, com.example.pickupcode.util.PickupShareHelper.resolveShareDpScale(1080, 360f), 0.001f)
+        assertEquals(1080f / 412f, com.example.pickupcode.util.PickupShareHelper.resolveShareDpScale(1080, 412f), 0.001f)
     }
 
     @Test
