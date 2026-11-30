@@ -186,7 +186,9 @@ class PickupWidgetProvider : AppWidgetProvider() {
                     }
                 } else {
                     val openIntent = Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
                     }
                     try {
                         context.startActivity(openIntent)
@@ -310,8 +312,11 @@ class PickupWidgetProvider : AppWidgetProvider() {
             views.setTextViewTextSize(R.id.widget_empty_view, TypedValue.COMPLEX_UNIT_DIP, 13f)
 
             // 点击小组件空白区域（外边距、顶栏空隙、列表下方留白及空态）或左侧标题均可打开主应用
+            // 附加 FLAG_ACTIVITY_SINGLE_TOP 复用已有 MainActivity 实例，避免热启动重建导致首页卡片跳动
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
             val openAppPendingIntent = PendingIntent.getActivity(
                 context,

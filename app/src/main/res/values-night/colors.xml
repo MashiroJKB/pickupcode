@@ -3,38 +3,13 @@
     <color name="launcher_icon_bg">#FF000000</color>
     <color name="launcher_icon_fg">#FFFFFFFF</color>
     <color name="app_window_bg">#FF0B0D13</color>
-
-    <!-- 4x4 桌面液态玻璃小组件（深色：暗夜烟熏透光 + 银白高光折射边） -->
-    <color name="widget_glass_rim_start">#7AFFFFFF</color>
-    <color name="widget_glass_rim_center">#1CFFFFFF</color>
-    <color name="widget_glass_rim_end">#42A6CEFF</color>
-
-    <color name="widget_glass_bg_start">#9E252C3E</color>
-    <color name="widget_glass_bg_center">#75151A26</color>
-    <color name="widget_glass_bg_end">#941B2131</color>
-
-    <color name="widget_glass_sheen_top">#29FFFFFF</color>
-    <color name="widget_glass_sheen_mid">#08FFFFFF</color>
-    <color name="widget_glass_sheen_end">#00FFFFFF</color>
-    <color name="widget_glass_inner_stroke">#22FFFFFF</color>
-
-    <!-- 列表卡片悬浮液态玻璃胶囊 -->
-    <color name="widget_row_rim_start">#54FFFFFF</color>
-    <color name="widget_row_rim_center">#14FFFFFF</color>
-    <color name="widget_row_rim_end">#3092BCFF</color>
-    <color name="widget_row_bg_start">#AD31394D</color>
-    <color name="widget_row_bg_end">#87202636</color>
-    <color name="widget_row_sheen_top">#1EFFFFFF</color>
-    <color name="widget_row_sheen_end">#00FFFFFF</color>
-
-    <!-- 「已取」液态玻璃绿胶囊 -->
-    <color name="widget_btn_done_rim_top">#73FFFFFF</color>
-    <color name="widget_btn_done_rim_bottom">#261F9E42</color>
-    <color name="widget_btn_done_start">#E634D960</color>
-    <color name="widget_btn_done_end">#D924B248</color>
-
-    <color name="widget_text_primary">#FFFFFFFF</color>
-    <color name="widget_text_secondary">#FFC2CEE0</color>
+    <color name="widget_glass_bg_start">#E61E222E</color>
+    <color name="widget_glass_bg_end">#D9151821</color>
+    <color name="widget_glass_border">#33FFFFFF</color>
+    <color name="widget_row_bg">#CC2A2E3D</color>
+    <color name="widget_row_border">#22FFFFFF</color>
+    <color name="widget_text_primary">#FFF8FAFC</color>
+    <color name="widget_text_secondary">#FF94A3B8</color>
     <color name="widget_accent_blue">#FF0A84FF</color>
     <color name="widget_accent_green">#FF30D158</color>
 </resources>

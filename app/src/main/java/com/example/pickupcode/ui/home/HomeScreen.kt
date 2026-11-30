@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Security
@@ -72,6 +73,8 @@ import com.example.pickupcode.ui.components.IdentityCodeBannersSection
 import com.example.pickupcode.ui.components.IdentityCodeType
 import com.example.pickupcode.ui.components.StationGroupCard
 import com.example.pickupcode.ui.theme.AppleCorners
+import com.example.pickupcode.ui.theme.AppleGreenDark
+import com.example.pickupcode.ui.theme.AppleGreenLight
 import com.example.pickupcode.ui.theme.AppleOrangeDark
 import com.example.pickupcode.ui.theme.AppleOrangeLight
 import com.example.pickupcode.ui.theme.liquidGlass
@@ -88,6 +91,7 @@ data class StationGroupSection(
 fun HomeScreen(
     items: List<PickupItemEntity>,
     stationRules: List<StationRule>,
+    isDataReady: Boolean = true,
     selectedItemIds: Set<Long>,
     isShareSelectionMode: Boolean,
     shareSelectedIds: Set<Long>,
@@ -112,6 +116,7 @@ fun HomeScreen(
     onLongPressItem: (PickupItemEntity) -> Unit,
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
+    onOpenHistoryPackages: () -> Unit,
     onFeedbackMessage: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
@@ -121,6 +126,9 @@ fun HomeScreen(
 
     val pendingItems = remember(items) {
         items.filter { !it.isPickedUp }
+    }
+    val pickedUpCount = remember(items) {
+        items.count { it.isPickedUp }
     }
 
     val activeStationCount = remember(pendingItems) {
@@ -218,42 +226,59 @@ fun HomeScreen(
             )
         }
 
-        // 身份码入口：开启 1 个时显示完整 Banner；开启 2～5 个时平滑切换为对称图标模式
-        if (enabledIdentityTypes.isNotEmpty()) {
-            item(key = "identity_code_section", contentType = "banner") {
-                IdentityCodeBannersSection(
-                    enabledTypes = enabledIdentityTypes,
-                    onFeedbackMessage = onFeedbackMessage
-                )
+        if (isDataReady) {
+            // 身份码入口：开启 1 个时显示完整 Banner；开启 2～6 个时平滑切换为对称图标模式
+            if (enabledIdentityTypes.isNotEmpty()) {
+                item(key = "identity_code_section", contentType = "banner") {
+                    IdentityCodeBannersSection(
+                        enabledTypes = enabledIdentityTypes,
+                        onFeedbackMessage = onFeedbackMessage
+                    )
+                }
             }
-        }
 
-        if (groupedSections.isEmpty()) {
-            item(key = "empty_state", contentType = "empty") {
-                EmptyPickupStateCard(
-                    hasSmsPermission = hasSmsPermission,
-                    onRequestSmsPermission = onRequestSmsPermission,
-                    onQuickAddClick = onQuickAddClick
-                )
+            if (groupedSections.isEmpty()) {
+                item(key = "empty_state", contentType = "empty") {
+                    EmptyPickupStateCard(
+                        hasSmsPermission = hasSmsPermission,
+                        onRequestSmsPermission = onRequestSmsPermission,
+                        onQuickAddClick = onQuickAddClick
+                    )
+                }
+            } else {
+                items(
+                    items = groupedSections,
+                    key = { section -> "station_group_${section.stationNumber}" },
+                    contentType = { "station_group" }
+                ) { section ->
+                    StationGroupCard(
+                        stationNumber = section.stationNumber,
+                        badgeNumber = section.badgeNumber,
+                        stationDisplayName = section.displayName,
+                        items = section.items,
+                        selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
+                        isShareSelectionMode = isShareSelectionMode,
+                        onToggleSelectItem = if (isShareSelectionMode) onToggleShareItem else onToggleSelectItem,
+                        onLongPressItem = onLongPressItem,
+                        onClickMoreActions = onClickMoreActions,
+                        onClickProductRemark = onClickProductRemark,
+                        onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
+                        modifier = Modifier.animateItem(
+                            placementSpec = spring(
+                                dampingRatio = 0.86f,
+                                stiffness = 400f
+                            )
+                        )
+                    )
+                }
             }
-        } else {
-            items(
-                items = groupedSections,
-                key = { section -> "station_group_${section.stationNumber}" },
-                contentType = { "station_group" }
-            ) { section ->
-                StationGroupCard(
-                    stationNumber = section.stationNumber,
-                    badgeNumber = section.badgeNumber,
-                    stationDisplayName = section.displayName,
-                    items = section.items,
-                    selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
-                    isShareSelectionMode = isShareSelectionMode,
-                    onToggleSelectItem = if (isShareSelectionMode) onToggleShareItem else onToggleSelectItem,
-                    onLongPressItem = onLongPressItem,
-                    onClickMoreActions = onClickMoreActions,
-                    onClickProductRemark = onClickProductRemark,
-                    onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
+
+            // 首页最底部：历史包裹入口卡片（永久保存取件记录，点击弹窗查看或恢复）
+            item(key = "history_packages_card", contentType = "history_banner") {
+                HistoryPackagesBannerCard(
+                    pickedUpCount = pickedUpCount,
+                    isDark = isDark,
+                    onClick = onOpenHistoryPackages,
                     modifier = Modifier.animateItem(
                         placementSpec = spring(
                             dampingRatio = 0.86f,
@@ -686,6 +711,84 @@ private fun EmptyPickupStateCard(
                 fontWeight = FontWeight.Bold,
                 softWrap = false,
                 maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryPackagesBannerCard(
+    pickedUpCount: Int,
+    isDark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .fillMaxWidth()
+            .liquidGlass(
+                cornerRadius = AppleCorners.OuterCard,
+                tintColor = statusGreen
+            )
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "历史包裹",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                softWrap = false,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "取件记录永久保存 · 点击查看",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = "$pickedUpCount",
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 24.sp
+                    ),
+                    color = statusGreen,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = "件",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    softWrap = false,
+                    maxLines = 1,
+                    modifier = Modifier.padding(bottom = 3.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                contentDescription = "查看历史包裹",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp)
             )
         }
     }
