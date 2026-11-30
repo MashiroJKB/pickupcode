@@ -187,9 +187,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "2.7.5" }
+            info.versionName.orEmpty().ifBlank { "2.7.6" }
         } catch (_: Exception) {
-            "2.7.5"
+            "2.7.6"
         }
     }
 
@@ -302,7 +302,171 @@ fun SettingsScreen(
             }
         }
 
-        // 1. 仅当未开启短信读取权限时展示授权卡片
+        // 1. 首页布局排序卡片（位于设置页最顶部，长按拖动调整身份码、取件码区域、历史包裹上下顺序）
+        item(key = "home_layout_order_card") {
+            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .padding(18.dp)
+            ) {
+                Text(
+                    text = "首页布局排序",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+
+                Text(
+                    text = "长按并拖动条目可调整首页各区域展示顺序",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp, bottom = 12.dp)
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    localHomeSections.forEach { sectionType ->
+                        key(sectionType.key) {
+                            val isDragging = draggingHomeSection == sectionType
+                            val sectionAccent = when (sectionType) {
+                                HomeSectionType.IDENTITY_CODES -> blueAccent
+                                HomeSectionType.PICKUP_LIST -> statusAmber
+                                HomeSectionType.HISTORY_PACKAGES -> statusGreen
+                            }
+                            val dragScale by animateFloatAsState(
+                                targetValue = if (isDragging) 1.03f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.85f,
+                                    stiffness = 500f
+                                ),
+                                label = "home_section_drag_scale"
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .onGloballyPositioned { coords ->
+                                        if (coords.size.height > 0) {
+                                            homeSectionRowHeightPx = coords.size.height
+                                        }
+                                    }
+                                    .graphicsLayer {
+                                        if (isDragging) {
+                                            translationY = homeSectionDragOffsetY
+                                        }
+                                        scaleX = dragScale
+                                        scaleY = dragScale
+                                    }
+                                    .liquidGlassInnerCard(
+                                        cornerRadius = AppleCorners.InnerCard,
+                                        accentTint = sectionAccent
+                                    )
+                                    .pointerInput(sectionType) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                draggingHomeSection = sectionType
+                                                homeSectionDragOffsetY = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                homeSectionDragOffsetY += dragAmount.y
+                                                val stepPx = homeSectionRowHeightPx + itemSpacingPx
+                                                if (stepPx > 0f) {
+                                                    while (homeSectionDragOffsetY > stepPx * 0.55f) {
+                                                        val idx = localHomeSections.indexOf(sectionType)
+                                                        if (idx == -1 || idx >= localHomeSections.lastIndex) break
+                                                        val mutable = localHomeSections.toMutableList()
+                                                        val moved = mutable.removeAt(idx)
+                                                        mutable.add(idx + 1, moved)
+                                                        localHomeSections = mutable
+                                                        homeSectionDragOffsetY -= stepPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    while (homeSectionDragOffsetY < -stepPx * 0.55f) {
+                                                        val idx = localHomeSections.indexOf(sectionType)
+                                                        if (idx <= 0) break
+                                                        val mutable = localHomeSections.toMutableList()
+                                                        val moved = mutable.removeAt(idx)
+                                                        mutable.add(idx - 1, moved)
+                                                        localHomeSections = mutable
+                                                        homeSectionDragOffsetY += stepPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                draggingHomeSection = null
+                                                homeSectionDragOffsetY = 0f
+                                                if (localHomeSections != latestPersistedHomeSections) {
+                                                    latestOnReorderHomeSections(localHomeSections)
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                draggingHomeSection = null
+                                                homeSectionDragOffsetY = 0f
+                                                if (localHomeSections != latestPersistedHomeSections) {
+                                                    latestOnReorderHomeSections(localHomeSections)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(sectionAccent)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = sectionType.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = sectionType.subtitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Icon(
+                                    imageVector = Icons.Rounded.DragHandle,
+                                    contentDescription = "长按拖动排序",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. 仅当未开启短信读取权限时展示授权卡片
         if (!hasSmsPermission) {
             item(key = "sms_permission_card") {
                 PermissionStatusCard(
@@ -726,170 +890,6 @@ fun SettingsScreen(
                             onToggleDouyinBanner(it)
                         }
                     )
-                }
-            }
-        }
-
-        // 4.5 首页布局排序卡片（长按拖动调整身份码、取件码区域、历史包裹的上下顺序）
-        item(key = "home_layout_order_card") {
-            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-            Column(
-                modifier = Modifier
-                    .animateItem()
-                    .fillMaxWidth()
-                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
-                    .padding(18.dp)
-            ) {
-                Text(
-                    text = "首页布局排序",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    softWrap = false,
-                    maxLines = 1
-                )
-
-                Text(
-                    text = "长按并拖动条目可调整首页各区域展示顺序",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp, bottom = 12.dp)
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    localHomeSections.forEach { sectionType ->
-                        key(sectionType.key) {
-                            val isDragging = draggingHomeSection == sectionType
-                            val sectionAccent = when (sectionType) {
-                                HomeSectionType.IDENTITY_CODES -> blueAccent
-                                HomeSectionType.PICKUP_LIST -> statusAmber
-                                HomeSectionType.HISTORY_PACKAGES -> statusGreen
-                            }
-                            val dragScale by animateFloatAsState(
-                                targetValue = if (isDragging) 1.03f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.85f,
-                                    stiffness = 500f
-                                ),
-                                label = "home_section_drag_scale"
-                            )
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .zIndex(if (isDragging) 1f else 0f)
-                                    .onGloballyPositioned { coords ->
-                                        if (coords.size.height > 0) {
-                                            homeSectionRowHeightPx = coords.size.height
-                                        }
-                                    }
-                                    .graphicsLayer {
-                                        if (isDragging) {
-                                            translationY = homeSectionDragOffsetY
-                                        }
-                                        scaleX = dragScale
-                                        scaleY = dragScale
-                                    }
-                                    .liquidGlassInnerCard(
-                                        cornerRadius = AppleCorners.InnerCard,
-                                        accentTint = sectionAccent
-                                    )
-                                    .pointerInput(sectionType) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                draggingHomeSection = sectionType
-                                                homeSectionDragOffsetY = 0f
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                homeSectionDragOffsetY += dragAmount.y
-                                                val stepPx = homeSectionRowHeightPx + itemSpacingPx
-                                                if (stepPx > 0f) {
-                                                    while (homeSectionDragOffsetY > stepPx * 0.55f) {
-                                                        val idx = localHomeSections.indexOf(sectionType)
-                                                        if (idx == -1 || idx >= localHomeSections.lastIndex) break
-                                                        val mutable = localHomeSections.toMutableList()
-                                                        val moved = mutable.removeAt(idx)
-                                                        mutable.add(idx + 1, moved)
-                                                        localHomeSections = mutable
-                                                        homeSectionDragOffsetY -= stepPx
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                    while (homeSectionDragOffsetY < -stepPx * 0.55f) {
-                                                        val idx = localHomeSections.indexOf(sectionType)
-                                                        if (idx <= 0) break
-                                                        val mutable = localHomeSections.toMutableList()
-                                                        val moved = mutable.removeAt(idx)
-                                                        mutable.add(idx - 1, moved)
-                                                        localHomeSections = mutable
-                                                        homeSectionDragOffsetY += stepPx
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                draggingHomeSection = null
-                                                homeSectionDragOffsetY = 0f
-                                                if (localHomeSections != latestPersistedHomeSections) {
-                                                    latestOnReorderHomeSections(localHomeSections)
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                draggingHomeSection = null
-                                                homeSectionDragOffsetY = 0f
-                                                if (localHomeSections != latestPersistedHomeSections) {
-                                                    latestOnReorderHomeSections(localHomeSections)
-                                                }
-                                            }
-                                        )
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(sectionAccent)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = sectionType.displayName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            softWrap = false,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = sectionType.subtitle,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                Icon(
-                                    imageVector = Icons.Rounded.DragHandle,
-                                    contentDescription = "长按拖动排序",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
