@@ -281,8 +281,11 @@ fun Modifier.liquidGlass(
         Brush.verticalGradient(colors = colors)
     }
 
-    val borderBrush = remember(isDark) {
-        val topSpecularBorder = if (isDark) {
+    val borderBrush = remember(isDark, tintColor) {
+        val topSpecularBorder = if (tintColor != Color.Unspecified) {
+            // 有色渐变卡片顶部边框与主题色融合，避免高不透明白线在彩色渐变顶部形成明显白条
+            tintColor.copy(alpha = if (isDark) 0.28f else 0.16f)
+        } else if (isDark) {
             Color.White.copy(alpha = 0.20f)
         } else {
             Color.White.copy(alpha = 0.92f)
