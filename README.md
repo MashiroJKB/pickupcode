@@ -37,20 +37,7 @@
 ## 安装
 
 <p>
-  <a href="https://github.com/MashiroJKB/pickupcode/releases">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg" />
-      <source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg" />
-      <img src="docs/btn-github-light.svg" alt="GitHub Release" height="42" />
-    </picture>
-  </a>&nbsp;&nbsp;
-  <a href="https://mashirojk.lanzoub.com/b00ctlhpta">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg" />
-      <source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg" />
-      <img src="docs/btn-lanzou-light.svg" alt="蓝奏云下载" height="42" />
-    </picture>
-  </a>
+  <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg" /><img src="docs/btn-github-light.svg" alt="GitHub Release" height="42" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg" /><img src="docs/btn-lanzou-light.svg" alt="蓝奏云下载" height="42" /></picture></a>
 </p>
 
 蓝奏云提取码（点击右上角一键复制）：
@@ -60,7 +47,6 @@
 ```
 
 - 系统要求：Android 10（API 29）及以上
-- 检查更新 / 下载渠道：[GitHub Release](https://github.com/MashiroJKB/pickupcode/releases) ｜ [蓝奏云](https://mashirojk.lanzoub.com/b00ctlhpta)（提取码：`43tf`）
 - 权限说明：仅申请本地短信读取权限（`READ_SMS` / `RECEIVE_SMS`），无联网、通知或桌面角标权限；Android 15/16 侧载安装首次打开时会自动识别当前系统 ROM 并引导解除「设置限制 / 受限设置」后完成短信授权
 - 设置页内支持直接访问「关于」、「检查更新」（GitHub Release / 蓝奏云）与「支持」
 
