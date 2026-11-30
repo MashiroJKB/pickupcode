@@ -324,10 +324,11 @@ fun PickupItemCard(
             )
             .combinedClickable(
                 onClick = {
-                    if (isShareSelectionMode) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleSelect()
-                    }
+                    haptic.performHapticFeedback(
+                        if (isShareSelectionMode) HapticFeedbackType.TextHandleMove
+                        else HapticFeedbackType.LongPress
+                    )
+                    onToggleSelect()
                 },
                 onLongClick = {
                     if (isShareSelectionMode) {
