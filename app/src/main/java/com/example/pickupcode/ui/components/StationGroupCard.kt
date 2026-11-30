@@ -145,9 +145,9 @@ fun StationGroupCard(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val accentColor = stationAccentColor(badgeNumber ?: stationNumber, isDark)
-    // 展开时正三角（0° 尖朝上），收起时左三角（-90° 尖朝左）
+    // 利用等边三角形 120° 旋转对称：展开为正三角（0° ▲），收起时顺时针旋转 30° 即为左三角（+30° ◀），展开时逆时针回转
     val triangleRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 0f else -90f,
+        targetValue = if (isExpanded) 0f else 30f,
         animationSpec = spring(
             dampingRatio = 0.84f,
             stiffness = 460f
