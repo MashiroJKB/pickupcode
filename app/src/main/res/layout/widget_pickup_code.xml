@@ -94,6 +94,15 @@
             android:contentDescription="京东身份码"
             android:scaleType="fitCenter"
             android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/widget_btn_douyin"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="12dp"
+            android:contentDescription="抖音订单"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- 列表容器：拉伸组件高度时仅扩展可视列表行区域，绝不缩放单条卡片与字号 -->

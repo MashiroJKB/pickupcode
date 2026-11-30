@@ -71,6 +71,7 @@ private fun brandDrawableRes(type: IdentityCodeType): Int = when (type) {
     IdentityCodeType.TAOBAO -> R.drawable.ic_brand_taobao
     IdentityCodeType.PINDUODUO -> R.drawable.ic_brand_pinduoduo
     IdentityCodeType.JD -> R.drawable.ic_brand_jd
+    IdentityCodeType.DOUYIN -> R.drawable.ic_brand_douyin
 }
 
 /**

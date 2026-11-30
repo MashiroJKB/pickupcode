@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import com.example.pickupcode.ui.theme.AppleCorners
 import com.example.pickupcode.ui.theme.CainiaoBlueEnd
 import com.example.pickupcode.ui.theme.CainiaoBlueStart
+import com.example.pickupcode.ui.theme.DouyinRedEnd
+import com.example.pickupcode.ui.theme.DouyinRedStart
 import com.example.pickupcode.ui.theme.JdRedEnd
 import com.example.pickupcode.ui.theme.JdRedStart
 import com.example.pickupcode.ui.theme.PinduoduoRedEnd
@@ -105,6 +107,13 @@ enum class IdentityCodeType(
         badgeLabel = "扫码出库",
         primaryColor = JdRedStart,
         secondaryColor = JdRedEnd
+    ),
+    DOUYIN(
+        title = "抖音订单",
+        subtitle = "一键直达抖音商城我的订单",
+        badgeLabel = "快捷直达",
+        primaryColor = DouyinRedStart,
+        secondaryColor = DouyinRedEnd
     )
 }
 
@@ -113,6 +122,7 @@ object TaobaoDeepLinkLauncher {
     const val TAOBAO_PACKAGE = "com.taobao.taobao"
     const val PINDUODUO_PACKAGE = "com.xunmeng.pinduoduo"
     const val JD_PACKAGE = "com.jingdong.app.mall"
+    const val DOUYIN_PACKAGE = "com.ss.android.ugc.aweme"
 
     // 菜鸟身份码 DeepLink
     const val CAINIAO_IDENTITY_DEEPLINK =
@@ -129,6 +139,10 @@ object TaobaoDeepLinkLauncher {
     // 京东身份码 DeepLink
     const val JD_IDENTITY_DEEPLINK =
         "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22m%22%2C%22url%22%3A%22https%3A%2F%2Fconvenient-h5.jd.com%2FidentityCode%3Fchannel%3Dxueshengjirukou%22%7D"
+
+    // 抖音商城我的订单 DeepLink
+    const val DOUYIN_ORDER_DEEPLINK =
+        "snssdk1128://ecom_order_list"
 
     /**
      * DeepLink 跨应用跳转标准 Flag：
@@ -182,6 +196,12 @@ object TaobaoDeepLinkLauncher {
                 if (tryStartAppUri(context, JD_IDENTITY_DEEPLINK, JD_PACKAGE)) return
                 if (tryStartAppUri(context, JD_IDENTITY_DEEPLINK, null)) return
                 onFeedbackMessage("未检测到京东客户端，请先安装后再试")
+            }
+
+            IdentityCodeType.DOUYIN -> {
+                if (tryStartAppUri(context, DOUYIN_ORDER_DEEPLINK, DOUYIN_PACKAGE)) return
+                if (tryStartAppUri(context, DOUYIN_ORDER_DEEPLINK, null)) return
+                onFeedbackMessage("未检测到抖音客户端，请先安装后再试")
             }
         }
     }
@@ -280,12 +300,14 @@ fun CompactIdentityCodeBar(
     val haptic = LocalHapticFeedback.current
     val latestFeedback by rememberUpdatedState(onFeedbackMessage)
     val iconSize = when {
-        enabledTypes.size >= 5 -> 46.dp
+        enabledTypes.size >= 6 -> 42.dp
+        enabledTypes.size == 5 -> 46.dp
         enabledTypes.size == 4 -> 50.dp
         else -> 54.dp
     }
     val iconHorizontalPad = when {
-        enabledTypes.size >= 5 -> 2.dp
+        enabledTypes.size >= 6 -> 1.dp
+        enabledTypes.size == 5 -> 2.dp
         enabledTypes.size == 4 -> 4.dp
         else -> 8.dp
     }

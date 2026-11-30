@@ -157,6 +157,7 @@ fun SettingsScreen(
     onToggleTaobaoBanner: (Boolean) -> Unit,
     onTogglePinduoduoBanner: (Boolean) -> Unit,
     onToggleJdBanner: (Boolean) -> Unit,
+    onToggleDouyinBanner: (Boolean) -> Unit,
     onAddStation: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
     onDeleteStation: (stationNumber: Int) -> Unit,
     onReorderStations: (List<StationRule>) -> Unit,
@@ -192,9 +193,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "2.6.3" }
+            info.versionName.orEmpty().ifBlank { "2.6.4" }
         } catch (_: Exception) {
-            "2.6.3"
+            "2.6.4"
         }
     }
 
@@ -784,6 +785,15 @@ fun SettingsScreen(
                         onCheckedChange = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggleJdBanner(it)
+                        }
+                    )
+
+                    IdentitySwitchRow(
+                        type = IdentityCodeType.DOUYIN,
+                        checked = settings.showDouyinIdentityBanner,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleDouyinBanner(it)
                         }
                     )
                 }

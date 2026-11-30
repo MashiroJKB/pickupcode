@@ -96,6 +96,7 @@ fun HomeScreen(
     showTaobaoIdentityBanner: Boolean,
     showPinduoduoIdentityBanner: Boolean,
     showJdIdentityBanner: Boolean,
+    showDouyinIdentityBanner: Boolean,
     hasSmsPermission: Boolean,
     onOpenSettings: () -> Unit,
     onEnterShareMode: () -> Unit,
@@ -131,7 +132,8 @@ fun HomeScreen(
         showCainiaoIdentityBanner,
         showTaobaoIdentityBanner,
         showPinduoduoIdentityBanner,
-        showJdIdentityBanner
+        showJdIdentityBanner,
+        showDouyinIdentityBanner
     ) {
         buildList {
             if (showCainiaoAppIdentityBanner) add(IdentityCodeType.CAINIAO_APP)
@@ -139,6 +141,7 @@ fun HomeScreen(
             if (showTaobaoIdentityBanner) add(IdentityCodeType.TAOBAO)
             if (showPinduoduoIdentityBanner) add(IdentityCodeType.PINDUODUO)
             if (showJdIdentityBanner) add(IdentityCodeType.JD)
+            if (showDouyinIdentityBanner) add(IdentityCodeType.DOUYIN)
         }
     }
 

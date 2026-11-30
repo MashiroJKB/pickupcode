@@ -344,6 +344,15 @@ class PickupViewModel(
         }
     }
 
+    fun setShowDouyinIdentityBanner(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setShowDouyinIdentityBanner(enabled)
+            showCapsuleToast(
+                if (enabled) "已开启：抖音订单" else "已关闭：抖音订单"
+            )
+        }
+    }
+
     fun exportStationRulesToClipboard(context: Context) {
         val rules = settingsState.value.stationRules
         val token = settingsDataStore.exportStationRulesToken(rules)

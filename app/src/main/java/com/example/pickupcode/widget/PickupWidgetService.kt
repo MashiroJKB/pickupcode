@@ -28,7 +28,8 @@ internal data class WidgetSnapshot(
     val showCainiao: Boolean = false,
     val showTaobao: Boolean = true,
     val showPinduoduo: Boolean = false,
-    val showJd: Boolean = false
+    val showJd: Boolean = false,
+    val showDouyin: Boolean = false
 )
 
 private const val MAX_WIDGET_ROWS = 100
@@ -81,7 +82,8 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                             showCainiao = settings.showCainiaoIdentityBanner,
                             showTaobao = settings.showTaobaoIdentityBanner,
                             showPinduoduo = settings.showPinduoduoIdentityBanner,
-                            showJd = settings.showJdIdentityBanner
+                            showJd = settings.showJdIdentityBanner,
+                            showDouyin = settings.showDouyinIdentityBanner
                         )
                     }
                 }
@@ -93,7 +95,8 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 showCainiao = settings.showCainiaoIdentityBanner,
                 showTaobao = settings.showTaobaoIdentityBanner,
                 showPinduoduo = settings.showPinduoduoIdentityBanner,
-                showJd = settings.showJdIdentityBanner
+                showJd = settings.showJdIdentityBanner,
+                showDouyin = settings.showDouyinIdentityBanner
             )
         } catch (_: Exception) {
             WidgetSnapshot(0, emptyList())
