@@ -479,6 +479,7 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                     HomeScreen(
                         items = items,
                         stationRules = settings.stationRules,
+                        homeSectionOrder = settings.homeSectionOrder,
                         isDataReady = isItemsLoaded && isSettingsLoaded,
                         selectedItemIds = selectedItemIds,
                         isShareSelectionMode = isShareSelectionMode,
@@ -604,6 +605,7 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                         onTogglePinduoduoBanner = viewModel::setShowPinduoduoIdentityBanner,
                         onToggleJdBanner = viewModel::setShowJdIdentityBanner,
                         onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
+                        onReorderHomeSections = viewModel::reorderHomeSections,
                         onAddStation = viewModel::addStationRule,
                         onDeleteStation = viewModel::deleteStationRule,
                         onReorderStations = viewModel::reorderStationRules,

@@ -353,6 +353,12 @@ class PickupViewModel(
         }
     }
 
+    fun reorderHomeSections(orderedSections: List<com.example.pickupcode.data.local.HomeSectionType>) {
+        viewModelScope.launch {
+            settingsDataStore.setHomeSectionOrder(orderedSections)
+        }
+    }
+
     fun exportStationRulesToClipboard(context: Context) {
         val rules = settingsState.value.stationRules
         val token = settingsDataStore.exportStationRulesToken(rules)

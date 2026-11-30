@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
@@ -112,11 +113,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.pickupcode.R
 import com.example.pickupcode.data.local.AppSettings
+import com.example.pickupcode.data.local.HomeSectionType
 import com.example.pickupcode.data.local.StationRule
 import com.example.pickupcode.ui.components.AppBrandIcon
 import com.example.pickupcode.ui.components.IdentityCodeType
 import com.example.pickupcode.ui.components.StationBadgeSymbol
 import com.example.pickupcode.ui.home.SpringGlassDialog
+import com.example.pickupcode.ui.theme.AppleBlueDark
+import com.example.pickupcode.ui.theme.AppleBlueLight
 import com.example.pickupcode.ui.theme.AppleCorners
 import com.example.pickupcode.ui.theme.AppleGreenDark
 import com.example.pickupcode.ui.theme.AppleGreenLight
@@ -149,6 +153,7 @@ fun SettingsScreen(
     onTogglePinduoduoBanner: (Boolean) -> Unit,
     onToggleJdBanner: (Boolean) -> Unit,
     onToggleDouyinBanner: (Boolean) -> Unit,
+    onReorderHomeSections: (List<HomeSectionType>) -> Unit,
     onAddStation: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
     onDeleteStation: (stationNumber: Int) -> Unit,
     onReorderStations: (List<StationRule>) -> Unit,
@@ -182,9 +187,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "2.7.4" }
+            info.versionName.orEmpty().ifBlank { "2.7.5" }
         } catch (_: Exception) {
-            "2.7.4"
+            "2.7.5"
         }
     }
 
@@ -206,6 +211,20 @@ fun SettingsScreen(
     LaunchedEffect(settings.stationRules) {
         if (draggingStationNumber == null) {
             localRules = settings.stationRules
+        }
+    }
+
+    // 支持按住拖动排序的首页模块顺序状态（身份码/取件码、取件码区域、历史包裹）
+    var localHomeSections by remember { mutableStateOf(settings.homeSectionOrder) }
+    var draggingHomeSection by remember { mutableStateOf<HomeSectionType?>(null) }
+    var homeSectionDragOffsetY by remember { mutableFloatStateOf(0f) }
+    var homeSectionRowHeightPx by remember { mutableIntStateOf(with(density) { 58.dp.roundToPx() }) }
+    val latestOnReorderHomeSections by rememberUpdatedState(onReorderHomeSections)
+    val latestPersistedHomeSections by rememberUpdatedState(settings.homeSectionOrder)
+
+    LaunchedEffect(settings.homeSectionOrder) {
+        if (draggingHomeSection == null) {
+            localHomeSections = settings.homeSectionOrder
         }
     }
 
@@ -707,6 +726,170 @@ fun SettingsScreen(
                             onToggleDouyinBanner(it)
                         }
                     )
+                }
+            }
+        }
+
+        // 4.5 首页布局排序卡片（长按拖动调整身份码、取件码区域、历史包裹的上下顺序）
+        item(key = "home_layout_order_card") {
+            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .padding(18.dp)
+            ) {
+                Text(
+                    text = "首页布局排序",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+
+                Text(
+                    text = "长按并拖动条目可调整首页各区域展示顺序",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp, bottom = 12.dp)
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    localHomeSections.forEach { sectionType ->
+                        key(sectionType.key) {
+                            val isDragging = draggingHomeSection == sectionType
+                            val sectionAccent = when (sectionType) {
+                                HomeSectionType.IDENTITY_CODES -> blueAccent
+                                HomeSectionType.PICKUP_LIST -> statusAmber
+                                HomeSectionType.HISTORY_PACKAGES -> statusGreen
+                            }
+                            val dragScale by animateFloatAsState(
+                                targetValue = if (isDragging) 1.03f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.85f,
+                                    stiffness = 500f
+                                ),
+                                label = "home_section_drag_scale"
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .onGloballyPositioned { coords ->
+                                        if (coords.size.height > 0) {
+                                            homeSectionRowHeightPx = coords.size.height
+                                        }
+                                    }
+                                    .graphicsLayer {
+                                        if (isDragging) {
+                                            translationY = homeSectionDragOffsetY
+                                        }
+                                        scaleX = dragScale
+                                        scaleY = dragScale
+                                    }
+                                    .liquidGlassInnerCard(
+                                        cornerRadius = AppleCorners.InnerCard,
+                                        accentTint = sectionAccent
+                                    )
+                                    .pointerInput(sectionType) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                draggingHomeSection = sectionType
+                                                homeSectionDragOffsetY = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                homeSectionDragOffsetY += dragAmount.y
+                                                val stepPx = homeSectionRowHeightPx + itemSpacingPx
+                                                if (stepPx > 0f) {
+                                                    while (homeSectionDragOffsetY > stepPx * 0.55f) {
+                                                        val idx = localHomeSections.indexOf(sectionType)
+                                                        if (idx == -1 || idx >= localHomeSections.lastIndex) break
+                                                        val mutable = localHomeSections.toMutableList()
+                                                        val moved = mutable.removeAt(idx)
+                                                        mutable.add(idx + 1, moved)
+                                                        localHomeSections = mutable
+                                                        homeSectionDragOffsetY -= stepPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    while (homeSectionDragOffsetY < -stepPx * 0.55f) {
+                                                        val idx = localHomeSections.indexOf(sectionType)
+                                                        if (idx <= 0) break
+                                                        val mutable = localHomeSections.toMutableList()
+                                                        val moved = mutable.removeAt(idx)
+                                                        mutable.add(idx - 1, moved)
+                                                        localHomeSections = mutable
+                                                        homeSectionDragOffsetY += stepPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                draggingHomeSection = null
+                                                homeSectionDragOffsetY = 0f
+                                                if (localHomeSections != latestPersistedHomeSections) {
+                                                    latestOnReorderHomeSections(localHomeSections)
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                draggingHomeSection = null
+                                                homeSectionDragOffsetY = 0f
+                                                if (localHomeSections != latestPersistedHomeSections) {
+                                                    latestOnReorderHomeSections(localHomeSections)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(sectionAccent)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = sectionType.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = sectionType.subtitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Icon(
+                                    imageVector = Icons.Rounded.DragHandle,
+                                    contentDescription = "长按拖动排序",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

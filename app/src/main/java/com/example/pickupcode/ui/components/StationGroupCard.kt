@@ -9,11 +9,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -125,6 +133,8 @@ fun StationGroupCard(
     items: List<PickupItemEntity>,
     selectedItemIds: Set<Long>,
     isShareSelectionMode: Boolean = false,
+    isExpanded: Boolean = true,
+    onToggleExpand: () -> Unit = {},
     onToggleSelectItem: (PickupItemEntity) -> Unit,
     onLongPressItem: (PickupItemEntity) -> Unit,
     onClickMoreActions: (PickupItemEntity) -> Unit,
@@ -135,6 +145,15 @@ fun StationGroupCard(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val accentColor = stationAccentColor(badgeNumber ?: stationNumber, isDark)
+    // 展开时倒三角（180° 尖朝下），收起时正三角（0° 尖朝上）
+    val triangleRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.84f,
+            stiffness = 460f
+        ),
+        label = "station_expand_triangle_rotation"
+    )
 
     Column(
         modifier = modifier
@@ -156,6 +175,11 @@ fun StationGroupCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(AppleCorners.SmallElementShape)
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleExpand()
+                }
                 .padding(horizontal = 4.dp, vertical = 4.dp)
                 .heightIn(min = 28.dp)
         ) {
@@ -250,27 +274,88 @@ fun StationGroupCard(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                // 右上角展开/收起小三角：展开时倒三角（▼），收起时正三角（▲）
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.14f))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleExpand()
+                        }
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .size(width = 10.dp, height = 8.dp)
+                            .graphicsLayer {
+                                rotationZ = triangleRotation
+                            }
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val inset = 1.dp.toPx()
+                        val path = Path().apply {
+                            moveTo(w * 0.5f, inset)
+                            lineTo(w - inset, h - inset)
+                            lineTo(inset, h - inset)
+                            close()
+                        }
+                        drawPath(path = path, color = accentColor, style = Fill)
+                        drawPath(
+                            path = path,
+                            color = accentColor,
+                            style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round)
+                        )
+                    }
+                }
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = fadeIn(
+                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+            ) + expandVertically(
+                expandFrom = Alignment.Top,
+                animationSpec = spring(
+                    dampingRatio = 0.88f,
+                    stiffness = 440f
+                )
+            ),
+            exit = fadeOut(
+                animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
+            ) + shrinkVertically(
+                shrinkTowards = Alignment.Top,
+                animationSpec = spring(
+                    dampingRatio = 0.92f,
+                    stiffness = 480f
+                )
+            )
         ) {
-            for (item in items) {
-                key(item.id) {
-                    PickupItemCard(
-                        item = item,
-                        isSelected = item.id in selectedItemIds,
-                        isShareSelectionMode = isShareSelectionMode,
-                        accentColor = accentColor,
-                        onToggleSelect = { onToggleSelectItem(item) },
-                        onLongPress = { onLongPressItem(item) },
-                        onClickMoreActions = { onClickMoreActions(item) },
-                        onClickProductRemark = { onClickProductRemark(item) }
-                    )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                for (item in items) {
+                    key(item.id) {
+                        PickupItemCard(
+                            item = item,
+                            isSelected = item.id in selectedItemIds,
+                            isShareSelectionMode = isShareSelectionMode,
+                            accentColor = accentColor,
+                            onToggleSelect = { onToggleSelectItem(item) },
+                            onLongPress = { onLongPressItem(item) },
+                            onClickMoreActions = { onClickMoreActions(item) },
+                            onClickProductRemark = { onClickProductRemark(item) }
+                        )
+                    }
                 }
             }
         }
