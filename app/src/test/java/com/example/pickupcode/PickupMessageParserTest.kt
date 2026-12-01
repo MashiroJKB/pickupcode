@@ -304,4 +304,62 @@ class PickupMessageParserTest {
         assertTrue(com.example.pickupcode.data.repository.PickupRepository.shouldSkipPickedUpDuplicate(pickedUpAt + 30_000L, pickedUpAt))
         assertEquals(false, com.example.pickupcode.data.repository.PickupRepository.shouldSkipPickedUpDuplicate(pickedUpAt + 120_000L, pickedUpAt))
     }
+
+    @Test
+    fun `parses multi-parenthesized codes, full-width station names, and isolates old picked-up rescan from new pending parcel`() {
+        val multiParenSms = "【丰巢】请凭取件码(682914)、(682915)到２号快递房领取。"
+        val results = PickupMessageParser.parse(multiParenSms, defaultRules)
+        assertEquals(listOf("682914", "682915"), results.map { it.code })
+        assertEquals(2, results.first().stationNumber)
+
+        val fullWidthChineseParenSms = "【兔喜】凭取件码（520131）、（520132）到３号房取件。"
+        val r2 = PickupMessageParser.parse(fullWidthChineseParenSms, defaultRules)
+        assertEquals(listOf("520131", "520132"), r2.map { it.code })
+        assertEquals(3, r2.first().stationNumber)
+
+        // 当同取件码历史包裹已取，且后续又有同码新待取包裹时，重扫旧短信必须命中旧已取记录并跳过，不能污染新待取包裹
+        val day1Ts = 1_764_000_000_000L
+        val day1PickedAt = day1Ts + 3_600_000L
+        val day3Ts = day1Ts + 2 * 86_400_000L
+        val oldPickedUpRow = com.example.pickupcode.data.local.PickupItemEntity(
+            id = 10L,
+            code = "1-2-3045",
+            stationNumber = 1,
+            productName = "旧包裹",
+            rawMessage = "old",
+            isPickedUp = true,
+            pickedUpAt = day1PickedAt,
+            createdAt = day1Ts
+        )
+        val newPendingRow = com.example.pickupcode.data.local.PickupItemEntity(
+            id = 20L,
+            code = "1-2-3045",
+            stationNumber = 1,
+            productName = "",
+            rawMessage = "new",
+            isPickedUp = false,
+            pickedUpAt = null,
+            createdAt = day3Ts
+        )
+        // DAO 按 created_at DESC 返回：[newPendingRow, oldPickedUpRow]
+        val candidatesDesc = listOf(newPendingRow, oldPickedUpRow)
+
+        // 重扫 Day 1 旧短信 -> 必须优先命中 oldPickedUpRow（已取件跳过），绝不能匹配到 newPendingRow
+        val matchForOldSms = com.example.pickupcode.data.repository.PickupRepository.resolveDuplicateMatch(
+            recentCandidates = candidatesDesc,
+            parsedStationNumber = 1,
+            messageTimestamp = day1Ts
+        )
+        assertEquals(oldPickedUpRow.id, matchForOldSms?.id)
+        assertTrue(matchForOldSms?.isPickedUp == true)
+
+        // 重扫 Day 3 新短信 -> 必须命中 newPendingRow 用于合并更新
+        val matchForNewSms = com.example.pickupcode.data.repository.PickupRepository.resolveDuplicateMatch(
+            recentCandidates = candidatesDesc,
+            parsedStationNumber = 1,
+            messageTimestamp = day3Ts
+        )
+        assertEquals(newPendingRow.id, matchForNewSms?.id)
+        assertEquals(false, matchForNewSms?.isPickedUp)
+    }
 }

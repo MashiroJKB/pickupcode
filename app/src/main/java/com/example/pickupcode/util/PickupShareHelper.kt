@@ -122,7 +122,7 @@ object PickupShareHelper {
             } finally {
                 bitmap.recycle()
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         } ?: return@withContext false
 
