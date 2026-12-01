@@ -32,7 +32,14 @@ class PickupViewModel(
     val isSettingsLoaded: StateFlow<Boolean> = _isSettingsLoaded.asStateFlow()
 
     val itemsState: StateFlow<List<PickupItemEntity>> = repository.allItemsFlow
-        .onEach { _isItemsLoaded.value = true }
+        .onEach { list ->
+            _isItemsLoaded.value = true
+            val pendingIdSet = list.asSequence().filter { !it.isPickedUp }.map { it.id }.toSet()
+            val currentSelected = _selectedItemIds.value
+            if (currentSelected.any { it !in pendingIdSet }) {
+                _selectedItemIds.value = currentSelected.intersect(pendingIdSet)
+            }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -60,6 +67,7 @@ class PickupViewModel(
 
     private var toastJob: Job? = null
     private var undoTimerJob: Job? = null
+    private var undoGeneration: Long = 0L
     private var isSmsScanRunning: Boolean = false
     private var lastSmsScanCompletedAtMs: Long = 0L
 
@@ -142,15 +150,20 @@ class PickupViewModel(
         }
 
         _selectedItemIds.value = emptySet()
+        val generation = ++undoGeneration
         undoTimerJob?.cancel()
         _undoableItemIds.value = emptyList()
 
         viewModelScope.launch {
             repository.confirmPickedUpBatch(idsToConfirm)
+            if (undoGeneration != generation) return@launch
             _undoableItemIds.value = idsToConfirm
-            undoTimerJob = launch {
+            undoTimerJob?.cancel()
+            undoTimerJob = viewModelScope.launch {
                 delay(3000L)
-                _undoableItemIds.value = emptyList()
+                if (undoGeneration == generation) {
+                    _undoableItemIds.value = emptyList()
+                }
             }
         }
     }
@@ -160,15 +173,20 @@ class PickupViewModel(
      */
     fun markSingleItemPickedUp(item: PickupItemEntity) {
         _selectedItemIds.value = _selectedItemIds.value - item.id
+        val generation = ++undoGeneration
         undoTimerJob?.cancel()
         _undoableItemIds.value = emptyList()
 
         viewModelScope.launch {
             repository.confirmPickedUpBatch(listOf(item.id))
+            if (undoGeneration != generation) return@launch
             _undoableItemIds.value = listOf(item.id)
-            undoTimerJob = launch {
+            undoTimerJob?.cancel()
+            undoTimerJob = viewModelScope.launch {
                 delay(3000L)
-                _undoableItemIds.value = emptyList()
+                if (undoGeneration == generation) {
+                    _undoableItemIds.value = emptyList()
+                }
             }
         }
     }
@@ -180,6 +198,7 @@ class PickupViewModel(
         val idsToRestore = _undoableItemIds.value
         if (idsToRestore.isEmpty()) return
 
+        undoGeneration++
         undoTimerJob?.cancel()
         _undoableItemIds.value = emptyList()
 
@@ -448,8 +467,8 @@ class PickupViewModel(
     ) {
         viewModelScope.launch {
             val extra = pendingNewKeyword.trim()
-            val mergedKeywords = if (extra.isNotEmpty()) {
-                (keywords + extra).distinct()
+            val mergedKeywords = if (extra.isNotEmpty() && keywords.none { it.equals(extra, ignoreCase = true) }) {
+                keywords + extra
             } else {
                 keywords
             }

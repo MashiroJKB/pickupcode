@@ -187,9 +187,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "2.8.0" }
+            info.versionName.orEmpty().ifBlank { "2.8.1" }
         } catch (_: Exception) {
-            "2.8.0"
+            "2.8.1"
         }
     }
 
@@ -400,6 +400,12 @@ fun SettingsScreen(
                                                         localHomeSections = mutable
                                                         homeSectionDragOffsetY += stepPx
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    val currentIdx = localHomeSections.indexOf(sectionType)
+                                                    if (currentIdx == 0 && homeSectionDragOffsetY < -stepPx * 0.25f) {
+                                                        homeSectionDragOffsetY = -stepPx * 0.25f
+                                                    } else if (currentIdx == localHomeSections.lastIndex && homeSectionDragOffsetY > stepPx * 0.25f) {
+                                                        homeSectionDragOffsetY = stepPx * 0.25f
                                                     }
                                                 }
                                             },
@@ -724,6 +730,12 @@ fun SettingsScreen(
                                                         localRules = mutable
                                                         dragOffsetY += stepPx
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    val currentIdx = localRules.indexOfFirst { it.stationNumber == rule.stationNumber }
+                                                    if (currentIdx == 0 && dragOffsetY < -stepPx * 0.25f) {
+                                                        dragOffsetY = -stepPx * 0.25f
+                                                    } else if (currentIdx == localRules.lastIndex && dragOffsetY > stepPx * 0.25f) {
+                                                        dragOffsetY = stepPx * 0.25f
                                                     }
                                                 }
                                             },
@@ -1466,7 +1478,8 @@ private fun EditStationRuleDialog(
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Icon(
@@ -1898,8 +1911,9 @@ private suspend fun saveSupportPosterToGallery(context: Context): Boolean =
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: return@withContext false
+        var committed = false
         try {
-            resolver.openOutputStream(uri)?.use { out ->
+            val wrote = resolver.openOutputStream(uri)?.use { out ->
                 val rawCopied = runCatching {
                     context.resources.openRawResource(R.drawable.img_support_alipay).use { input ->
                         input.copyTo(out)
@@ -1908,14 +1922,17 @@ private suspend fun saveSupportPosterToGallery(context: Context): Boolean =
                 }.getOrDefault(false)
                 if (!rawCopied) {
                     val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.img_support_alipay)
-                        ?: return@withContext false
+                        ?: return@use false
                     try {
                         bitmap.compress(Bitmap.CompressFormat.JPEG, 96, out)
                     } finally {
                         bitmap.recycle()
                     }
+                } else {
+                    true
                 }
-            } ?: return@withContext false
+            } ?: false
+            if (!wrote) return@withContext false
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val doneValues = ContentValues().apply {
@@ -1923,9 +1940,13 @@ private suspend fun saveSupportPosterToGallery(context: Context): Boolean =
                 }
                 resolver.update(uri, doneValues, null, null)
             }
+            committed = true
             true
         } catch (_: Exception) {
-            runCatching { resolver.delete(uri, null, null) }
             false
+        } finally {
+            if (!committed) {
+                runCatching { resolver.delete(uri, null, null) }
+            }
         }
     }

@@ -17,7 +17,9 @@ import com.example.pickupcode.data.repository.PickupRepository
 import com.example.pickupcode.widget.PickupWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -87,7 +89,7 @@ class SmsContentObserver(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var isRegistered = false
-    private var lastTriggerTime = 0L
+    private var pendingScanJob: Job? = null
 
     fun register() {
         if (isRegistered) return
@@ -110,18 +112,17 @@ class SmsContentObserver(
 
     override fun onChange(selfChange: Boolean) {
         super.onChange(selfChange)
-        val now = System.currentTimeMillis()
-        // 800ms 防抖，避免单条短信状态变更触发多次查询
-        if (now - lastTriggerTime < 800L) return
-        lastTriggerTime = now
-
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.READ_SMS
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasPermission) return
 
-        scope.launch {
+        // 尾部防抖（600ms）：合并单条短信/彩信落库过程中的连续多次 onChange 通知，
+        // 避免前缘节流吞掉正文或 MMS part 真正提交后的最后一次变更通知
+        pendingScanJob?.cancel()
+        pendingScanJob = scope.launch {
+            delay(600L)
             val added = repository.scanRecentSmsInbox(context = context, daysOverride = 1)
             if (added > 0) {
                 PickupWidgetProvider.notifyWidgetDataChangedSync(context)

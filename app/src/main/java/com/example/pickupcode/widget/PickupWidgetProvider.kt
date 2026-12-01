@@ -23,9 +23,10 @@ import com.example.pickupcode.ui.components.loadAppleRoundedIconBitmapForWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 桌面液态玻璃小组件 Provider：
@@ -47,15 +48,17 @@ class PickupWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         widgetRefreshScope.launch {
             try {
-                val snapshot = loadWidgetSnapshot(appContext)
-                for (appWidgetId in appWidgetIds) {
-                    updateAppWidgetWithSnapshot(
-                        context = appContext,
-                        appWidgetManager = appWidgetManager,
-                        appWidgetId = appWidgetId,
-                        snapshot = snapshot,
-                        pendingCount = snapshot.totalPendingCount
-                    )
+                widgetUpdateMutex.withLock {
+                    val snapshot = loadWidgetSnapshot(appContext)
+                    for (appWidgetId in appWidgetIds) {
+                        updateAppWidgetWithSnapshot(
+                            context = appContext,
+                            appWidgetManager = appWidgetManager,
+                            appWidgetId = appWidgetId,
+                            snapshot = snapshot,
+                            pendingCount = snapshot.totalPendingCount
+                        )
+                    }
                 }
             } finally {
                 pendingResult.finish()
@@ -74,14 +77,16 @@ class PickupWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         widgetRefreshScope.launch {
             try {
-                val snapshot = loadWidgetSnapshot(appContext)
-                updateAppWidgetWithSnapshot(
-                    context = appContext,
-                    appWidgetManager = appWidgetManager,
-                    appWidgetId = appWidgetId,
-                    snapshot = snapshot,
-                    pendingCount = snapshot.totalPendingCount
-                )
+                widgetUpdateMutex.withLock {
+                    val snapshot = loadWidgetSnapshot(appContext)
+                    updateAppWidgetWithSnapshot(
+                        context = appContext,
+                        appWidgetManager = appWidgetManager,
+                        appWidgetId = appWidgetId,
+                        snapshot = snapshot,
+                        pendingCount = snapshot.totalPendingCount
+                    )
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -178,8 +183,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
                     widgetRefreshScope.launch {
                         try {
                             app.repository.confirmPickedUpBatch(listOf(itemId))
-                            val remaining = app.repository.allItemsFlow.first().count { !it.isPickedUp }
-                            notifyWidgetDataChangedSync(context, pendingCountOverride = remaining)
+                            notifyWidgetDataChangedSync(context)
                         } finally {
                             pendingResult.finish()
                         }
@@ -228,6 +232,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
         }
 
         private val widgetRefreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val widgetUpdateMutex = Mutex()
         private val iconCacheLock = Any()
 
         @Volatile
@@ -602,35 +607,37 @@ class PickupWidgetProvider : AppWidgetProvider() {
         /**
          * 当本地取件码数据发生变化时，异步刷新所有桌面小组件（避免在主线程阻塞 120Hz 渲染）
          */
-        fun notifyWidgetDataChanged(context: Context, pendingCountOverride: Int? = null) {
+        fun notifyWidgetDataChanged(context: Context) {
             val appContext = context.applicationContext
             widgetRefreshScope.launch {
-                notifyWidgetDataChangedSync(appContext, pendingCountOverride)
+                notifyWidgetDataChangedSync(appContext)
             }
         }
 
         /**
-         * 在后台线程同步刷新所有桌面小组件（供 BroadcastReceiver goAsync 等后台任务调用）
+         * 在后台线程同步刷新所有桌面小组件（串行化防乱序回写，且始终以最新快照计数为准保证顶栏与列表原子一致）
          */
-        fun notifyWidgetDataChangedSync(context: Context, pendingCountOverride: Int? = null) {
+        fun notifyWidgetDataChangedSync(context: Context) {
             try {
                 val appContext = context.applicationContext
                 val manager = AppWidgetManager.getInstance(appContext)
                 val componentName = ComponentName(appContext, PickupWidgetProvider::class.java)
                 val ids = manager.getAppWidgetIds(componentName)
                 if (ids != null && ids.isNotEmpty()) {
-                    val snapshot = runBlocking(Dispatchers.IO) {
-                        loadWidgetSnapshot(appContext)
-                    }
-                    val count = pendingCountOverride ?: snapshot.totalPendingCount
-                    for (id in ids) {
-                        updateAppWidgetWithSnapshot(
-                            context = appContext,
-                            appWidgetManager = manager,
-                            appWidgetId = id,
-                            snapshot = snapshot,
-                            pendingCount = count
-                        )
+                    runBlocking(Dispatchers.IO) {
+                        widgetUpdateMutex.withLock {
+                            val snapshot = loadWidgetSnapshot(appContext)
+                            val count = snapshot.totalPendingCount
+                            for (id in ids) {
+                                updateAppWidgetWithSnapshot(
+                                    context = appContext,
+                                    appWidgetManager = manager,
+                                    appWidgetId = id,
+                                    snapshot = snapshot,
+                                    pendingCount = count
+                                )
+                            }
+                        }
                     }
                 }
             } catch (_: Exception) {

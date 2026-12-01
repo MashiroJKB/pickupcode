@@ -167,7 +167,6 @@ fun PickupMainApp(viewModel: PickupViewModel) {
     val selectedItemIds by viewModel.selectedItemIds.collectAsState()
     val undoableItemIds by viewModel.undoableItemIds.collectAsState()
     val capsuleToast by viewModel.capsuleToastMessage.collectAsState()
-    val latestItems by rememberUpdatedState(items)
     val latestItemsLoaded by rememberUpdatedState(isItemsLoaded)
     val latestSettings by rememberUpdatedState(settings)
 
@@ -376,8 +375,7 @@ fun PickupMainApp(viewModel: PickupViewModel) {
                 }
 
                 if (latestItemsLoaded) {
-                    val count = latestItems.count { !it.isPickedUp }
-                    PickupWidgetProvider.notifyWidgetDataChanged(context, pendingCountOverride = count)
+                    PickupWidgetProvider.notifyWidgetDataChanged(context)
                 }
             }
         }
@@ -390,8 +388,7 @@ fun PickupMainApp(viewModel: PickupViewModel) {
     // 根据待取快递数量与设置页开关（识别规则、身份码跳转链路）实时更新桌面液态玻璃小组件
     LaunchedEffect(isItemsLoaded, isSettingsLoaded, items, settings) {
         if (!isItemsLoaded || !isSettingsLoaded) return@LaunchedEffect
-        val pendingCount = items.count { !it.isPickedUp }
-        PickupWidgetProvider.notifyWidgetDataChanged(context, pendingCountOverride = pendingCount)
+        PickupWidgetProvider.notifyWidgetDataChanged(context)
     }
 
     val pendingItems = remember(items) {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 /**
  * 核心数据仓库
@@ -82,16 +83,11 @@ class PickupRepository(
                     sinceTimestamp = windowStart
                 )
 
-                val matchedExisting = recentCandidates.firstOrNull { existing ->
-                    val stationMatches = existing.stationNumber == parsed.stationNumber ||
-                        existing.stationNumber == 0 ||
-                        parsed.stationNumber == 0
-                    if (!stationMatches) return@firstOrNull false
-                    if (existing.isPickedUp && !shouldSkipPickedUpDuplicate(messageTimestamp, existing.pickedUpAt)) {
-                        return@firstOrNull false
-                    }
-                    true
-                }
+                val matchedExisting = resolveDuplicateMatch(
+                    recentCandidates = recentCandidates,
+                    parsedStationNumber = parsed.stationNumber,
+                    messageTimestamp = messageTimestamp
+                )
 
                 if (matchedExisting != null) {
                     // 核心规则：若该取件码已被标记为「已取件」且本次短信并非取件后的新包裹，自动跳过排除，绝不重新恢复为待取
@@ -406,9 +402,17 @@ class PickupRepository(
         return try {
             val uri = Uri.parse("content://mms/part/$partId")
             context.contentResolver.openInputStream(uri)?.use { input ->
-                val buffer = ByteArray(MAX_MMS_TEXT_PART_BYTES)
-                val read = input.read(buffer)
-                if (read > 0) String(buffer, 0, read, Charsets.UTF_8).trim() else ""
+                val out = ByteArrayOutputStream()
+                val chunk = ByteArray(1024)
+                var totalRead = 0
+                while (totalRead < MAX_MMS_TEXT_PART_BYTES) {
+                    val toRead = minOf(chunk.size, MAX_MMS_TEXT_PART_BYTES - totalRead)
+                    val read = input.read(chunk, 0, toRead)
+                    if (read <= 0) break
+                    out.write(chunk, 0, read)
+                    totalRead += read
+                }
+                if (totalRead > 0) out.toString(Charsets.UTF_8.name()).trim() else ""
             }.orEmpty()
         } catch (_: Exception) {
             ""
@@ -592,6 +596,34 @@ class PickupRepository(
         private const val DEDUPE_BUFFER_MILLIS = 24L * 60L * 60L * 1000L
         private const val PICKED_UP_REUSE_GRACE_MILLIS = 60_000L
         private const val MAX_MMS_TEXT_PART_BYTES = 8 * 1024
+
+        /**
+         * 去重匹配策略：
+         * 1. 先检查同快递房（或任一方待分类）的已取件记录：若本次短信时间戳早于或等于该记录的取件时间+容差，
+         *    说明这是历史已取旧短信的重扫，优先命中该已取记录并直接跳过，避免污染后续复用同码的新待取包裹；
+         * 2. 否则再匹配同快递房的未取件记录用于原地合并更新；无匹配则返回 null 作为新包裹入库。
+         */
+        internal fun resolveDuplicateMatch(
+            recentCandidates: List<PickupItemEntity>,
+            parsedStationNumber: Int,
+            messageTimestamp: Long
+        ): PickupItemEntity? {
+            fun stationMatches(existing: PickupItemEntity): Boolean =
+                existing.stationNumber == parsedStationNumber ||
+                    existing.stationNumber == 0 ||
+                    parsedStationNumber == 0
+
+            val blockingPickedUp = recentCandidates.firstOrNull { existing ->
+                existing.isPickedUp &&
+                    stationMatches(existing) &&
+                    shouldSkipPickedUpDuplicate(messageTimestamp, existing.pickedUpAt)
+            }
+            if (blockingPickedUp != null) return blockingPickedUp
+
+            return recentCandidates.firstOrNull { existing ->
+                !existing.isPickedUp && stationMatches(existing)
+            }
+        }
 
         /**
          * 判断已取件记录是否应拦截本次入库：

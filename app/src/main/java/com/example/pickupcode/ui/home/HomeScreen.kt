@@ -52,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -195,6 +196,12 @@ fun HomeScreen(
         groupedSections.map { it.stationNumber }.toSet()
     }
     var collapsedStationNumbers by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    LaunchedEffect(isDataReady, allStationNumbers) {
+        if (!isDataReady) return@LaunchedEffect
+        if (collapsedStationNumbers.any { it !in allStationNumbers }) {
+            collapsedStationNumbers = collapsedStationNumbers.intersect(allStationNumbers)
+        }
+    }
     val areAllStationsCollapsed = allStationNumbers.isNotEmpty() &&
         allStationNumbers.all { it in collapsedStationNumbers }
 

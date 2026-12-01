@@ -59,11 +59,11 @@ object PickupMessageParser {
 
     // 紧跟在取件码/开箱密码关键词后的单码或多码片段（支持括号/引号包裹、分号/顿号多码并列及跨行排布）
     private val CONTEXTUAL_BLOCK_REGEX = Regex(
-        """(?:取件码|提货码|取货码|自提码|提取码|取件编号|取件号|货架号|包裹码|开箱码|取件密码|开箱密码|提货密码|取货密码|自提密码|凭密码|密码|凭码|凭)\s*(?:为|是)?\s*[:：]?\s*[【「『"“（(\[]?\s*([A-Za-z0-9\-、,，;；/或及和与【】「」『』"“”\[\] \t]{3,96})(?=[^A-Za-z0-9\-]|$)"""
+        """(?:取件码|提货码|取货码|自提码|提取码|取件编号|取件号|货架号|包裹码|开箱码|取件密码|开箱密码|提货密码|取货密码|自提密码|凭密码|密码|凭码|凭)\s*(?:为|是)?\s*[:：]?\s*[【「『"“（(\[]?\s*([A-Za-z0-9\-、,，;；/或及和与【】「」『』"“”（）()\[\] \t]{3,96})(?=[^A-Za-z0-9\-]|$)"""
     )
 
     // 拆分多码连接符与成对括号/引号分隔符
-    private val MULTI_CODE_SPLIT_REGEX = Regex("""(?:\s*[、,，;；/【】「」『』"“”\[\]]\s*|\s+(?:或|及|和|与)\s+|\s+)""")
+    private val MULTI_CODE_SPLIT_REGEX = Regex("""(?:\s*[、,，;；/【】「」『』"“”（）()\[\]]\s*|\s+(?:或|及|和|与)\s+|\s+)""")
 
     // 单个候选取件码合法性校验
     private val SINGLE_CODE_TOKEN_REGEX = Regex(
@@ -203,26 +203,27 @@ object PickupMessageParser {
         text: String,
         stationRules: List<StationRule>
     ): Pair<Int, String> {
+        val normalizedText = normalizeFullWidthCodeChars(text)
         val activeNumbers = stationRules.map { it.stationNumber }.toSet()
 
         val keywordPairs = stationRules
             .filter { it.stationNumber in 1..100 }
             .flatMap { rule ->
                 rule.keywords
-                    .map { it.trim() }
+                    .map { normalizeFullWidthCodeChars(it.trim()) }
                     .filter { it.isNotEmpty() }
                     .map { kw -> kw to rule.stationNumber }
             }
             .sortedByDescending { it.first.length }
 
         for ((keyword, stationNum) in keywordPairs) {
-            if (containsKeywordSafely(text, keyword)) {
+            if (containsKeywordSafely(normalizedText, keyword)) {
                 return stationNum to keyword
             }
         }
 
         for (regex in BUILTIN_STATION_REGEX_LIST) {
-            val match = regex.find(text)
+            val match = regex.find(normalizedText)
             if (match != null) {
                 val numToken = match.groupValues[1]
                 val parsedNum = parseStationDigit(numToken)
