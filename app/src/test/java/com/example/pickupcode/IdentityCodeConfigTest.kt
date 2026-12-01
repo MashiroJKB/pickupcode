@@ -2,8 +2,11 @@ package com.example.pickupcode
 
 import android.content.Intent
 import com.example.pickupcode.data.local.PickupItemEntity
+import com.example.pickupcode.ui.components.AppTab
 import com.example.pickupcode.ui.components.IdentityCodeType
 import com.example.pickupcode.ui.components.TaobaoDeepLinkLauncher
+import com.example.pickupcode.ui.components.computeLensJellyScale
+import com.example.pickupcode.ui.components.rubberBandDragOffset
 import com.example.pickupcode.widget.PickupWidgetProvider
 import com.example.pickupcode.widget.WidgetRowPosition
 import com.example.pickupcode.widget.buildGroupedWidgetRows
@@ -143,5 +146,33 @@ class IdentityCodeConfigTest {
         assertEquals(5, truncated5.size)
         assertEquals(WidgetRowPosition.GROUP_TOP, truncated5[3].position)
         assertEquals(WidgetRowPosition.GROUP_BOTTOM, truncated5[4].position)
+    }
+
+    @Test
+    fun `validates v3 floating liquid glass dock tabs and elastic lens physics`() {
+        assertEquals(listOf(AppTab.HOME, AppTab.SETTINGS), AppTab.entries)
+
+        // 静止在两端时无拉伸形变
+        val (restSx, restSy) = computeLensJellyScale(fraction = 0f, pressLift = 0f)
+        assertEquals(1f, restSx, 0.0001f)
+        assertEquals(1f, restSy, 0.0001f)
+
+        // 滑动中点横向拉伸、纵向微压（液态果冻物理）
+        val (midSx, midSy) = computeLensJellyScale(fraction = 0.5f, pressLift = 0f)
+        assertTrue(midSx > 1.05f)
+        assertTrue(midSy < 0.98f)
+
+        // 按压抬升微幅膨胀
+        val (liftSx, liftSy) = computeLensJellyScale(fraction = 1f, pressLift = 1f)
+        assertTrue(liftSx > 1.02f)
+        assertTrue(liftSy > 1.02f)
+
+        // 越界拖拽橡皮筋阻尼单调收敛且不越过上限
+        val limit = 18f
+        val small = rubberBandDragOffset(10f, limit)
+        val huge = rubberBandDragOffset(500f, limit)
+        assertTrue(small > 0f && small < huge && huge < limit)
+        assertEquals(-small, rubberBandDragOffset(-10f, limit), 0.0001f)
+        assertEquals(0f, rubberBandDragOffset(0f, limit), 0.0001f)
     }
 }

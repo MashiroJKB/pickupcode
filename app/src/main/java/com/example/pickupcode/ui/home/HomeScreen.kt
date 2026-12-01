@@ -44,7 +44,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
@@ -109,7 +108,6 @@ fun HomeScreen(
     showJdIdentityBanner: Boolean,
     showDouyinIdentityBanner: Boolean,
     hasSmsPermission: Boolean,
-    onOpenSettings: () -> Unit,
     onEnterShareMode: () -> Unit,
     onConfirmShare: () -> Unit,
     onExitShareMode: () -> Unit,
@@ -212,7 +210,7 @@ fun HomeScreen(
             start = 16.dp,
             end = 16.dp,
             top = 12.dp,
-            bottom = 104.dp + navBarBottom
+            bottom = 112.dp + navBarBottom
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -245,7 +243,6 @@ fun HomeScreen(
                 isShareSelectionMode = isShareSelectionMode,
                 shareSelectedCount = activeShareSelectedCount,
                 allSelectedForShare = pendingCount > 0 && activeShareSelectedCount == pendingCount,
-                onOpenSettings = onOpenSettings,
                 onEnterShareMode = onEnterShareMode,
                 onConfirmShare = onConfirmShare,
                 onExitShareMode = onExitShareMode,
@@ -360,7 +357,6 @@ private fun HomeTopHeader(
     isShareSelectionMode: Boolean,
     shareSelectedCount: Int,
     allSelectedForShare: Boolean,
-    onOpenSettings: () -> Unit,
     onEnterShareMode: () -> Unit,
     onConfirmShare: () -> Unit,
     onExitShareMode: () -> Unit,
@@ -616,89 +612,60 @@ private fun HomeTopHeader(
                         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                     )
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .height(36.dp)
-                                .clip(AppleCorners.PillShape)
-                                .background(primaryColor.copy(alpha = 0.14f))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (headerMode == HomeHeaderMode.SHARE_SELECT) {
-                                        onConfirmShare()
-                                    } else {
-                                        onEnterShareMode()
-                                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(AppleCorners.PillShape)
+                            .background(primaryColor.copy(alpha = 0.14f))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (headerMode == HomeHeaderMode.SHARE_SELECT) {
+                                    onConfirmShare()
+                                } else {
+                                    onEnterShareMode()
                                 }
-                                .padding(horizontal = 12.dp)
-                        ) {
-                            ForwardArrowIcon(
-                                tint = primaryColor,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = shareActionLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                ),
-                                color = primaryColor,
-                                softWrap = false,
-                                maxLines = 1
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        ForwardArrowIcon(
+                            tint = primaryColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = shareActionLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            ),
+                            color = primaryColor,
+                            softWrap = false,
+                            maxLines = 1
+                        )
                     }
                 }
 
-                // 最右侧：右边缘锚定，普通模式展示设置齿轮，勾选/分享选择状态下平滑过渡为「取消」
-                AnimatedContent(
-                    targetState = headerMode == HomeHeaderMode.NORMAL,
-                    transitionSpec = {
-                        (fadeIn(
-                            animationSpec = tween(
-                                durationMillis = 180,
-                                delayMillis = 20,
-                                easing = FastOutSlowInEasing
-                            )
-                        ) + scaleIn(
-                            initialScale = 0.88f,
-                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                        )) togetherWith
-                            (fadeOut(
-                                animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
-                            ) + scaleOut(
-                                targetScale = 0.88f,
-                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-                            )) using SizeTransform(clip = false) { _, _ ->
-                            tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                // 最右侧：仅在勾选/分享选择状态下平滑展开「取消」按钮（设置入口已迁移至底部悬浮液态玻璃底栏）
+                AnimatedVisibility(
+                    visible = headerMode != HomeHeaderMode.NORMAL,
+                    enter = fadeIn(
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                    ) + expandHorizontally(
+                        expandFrom = Alignment.End,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                    ),
+                    exit = fadeOut(
+                        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
+                    ) + shrinkHorizontally(
+                        shrinkTowards = Alignment.End,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                    )
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showShareActionButton) {
+                            Spacer(modifier = Modifier.width(8.dp))
                         }
-                    },
-                    contentAlignment = Alignment.CenterEnd,
-                    label = "home_header_trailing_transition"
-                ) { isNormalMode ->
-                    if (isNormalMode) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(primaryColor.copy(alpha = 0.14f))
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpenSettings()
-                                }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "设置",
-                                tint = primaryColor,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    } else {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -833,7 +800,7 @@ private fun EmptyPickupStateCard(
 
         Text(
             text = if (hasSmsPermission) {
-                "每次打开自动扫描最近 7 天取件短信\n也可点击右下角「+」手动添加"
+                "每次打开自动扫描最近 7 天取件短信\n也可点击底部「+」手动添加"
             } else {
                 "授予短信读取权限后\n每次打开将自动扫描最近 7 天取件短信"
             },
