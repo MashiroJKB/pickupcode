@@ -8,6 +8,8 @@
     <color name="widget_glass_border">#99FFFFFF</color>
     <color name="widget_row_bg">#E6FFFFFF</color>
     <color name="widget_row_border">#40CBD5E1</color>
+    <color name="widget_group_divider">#2694A3B8</color>
+    <color name="widget_count_pill_bg">#14007AFF</color>
     <color name="widget_text_primary">#FF0F172A</color>
     <color name="widget_text_secondary">#FF64748B</color>
     <color name="widget_accent_blue">#FF007AFF</color>

@@ -465,9 +465,9 @@ class PickupWidgetProvider : AppWidgetProvider() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val itemsBuilder = RemoteViews.RemoteCollectionItems.Builder()
                     .setHasStableIds(true)
-                    .setViewTypeCount(1)
+                    .setViewTypeCount(WidgetRowPosition.entries.size)
                 for (row in rows) {
-                    itemsBuilder.addItem(row.id, buildWidgetItemRemoteViews(context, row))
+                    itemsBuilder.addItem(row.stableCollectionId, buildWidgetItemRemoteViews(context, row))
                 }
                 views.setRemoteAdapter(R.id.widget_list_view, itemsBuilder.build())
                 views.setViewVisibility(
