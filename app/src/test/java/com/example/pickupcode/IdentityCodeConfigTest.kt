@@ -3,9 +3,13 @@ package com.example.pickupcode
 import android.content.Intent
 import com.example.pickupcode.data.local.PickupItemEntity
 import com.example.pickupcode.ui.components.AppTab
+import com.example.pickupcode.ui.components.DOCK_TRAVEL_SPRING
+import com.example.pickupcode.ui.components.DockPhysicsController
 import com.example.pickupcode.ui.components.IdentityCodeType
+import com.example.pickupcode.ui.components.PhysicsSpring
 import com.example.pickupcode.ui.components.TaobaoDeepLinkLauncher
-import com.example.pickupcode.ui.components.computeLensJellyScale
+import com.example.pickupcode.ui.components.computeLensRectPx
+import com.example.pickupcode.ui.components.computeWobbleTarget
 import com.example.pickupcode.ui.components.rubberBandDragOffset
 import com.example.pickupcode.widget.PickupWidgetProvider
 import com.example.pickupcode.widget.WidgetRowPosition
@@ -149,25 +153,60 @@ class IdentityCodeConfigTest {
     }
 
     @Test
-    fun `validates v3 floating liquid glass dock tabs and elastic lens physics`() {
+    fun `validates v3 floating liquid glass dock springs, velocity-wobble, and raised lens geometry`() {
         assertEquals(listOf(AppTab.HOME, AppTab.SETTINGS), AppTab.entries)
 
-        // 静止在两端时无拉伸形变
-        val (restSx, restSy) = computeLensJellyScale(fraction = 0f, pressLift = 0f)
-        assertEquals(1f, restSx, 0.0001f)
-        assertEquals(1f, restSy, 0.0001f)
+        // 1. 速度拉伸（正）与刹车挤压（负）物理方向正确
+        assertEquals(0f, computeWobbleTarget(velocity = 0f, acceleration = 0f), 0.0001f)
+        val fastStretch = computeWobbleTarget(velocity = 4.0f, acceleration = 5.0f)
+        assertTrue(fastStretch > 0.10f)
+        val brakeSquash = computeWobbleTarget(velocity = 0.2f, acceleration = -40.0f)
+        assertTrue(brakeSquash < -0.05f)
 
-        // 滑动中点横向拉伸、纵向微压（液态果冻物理）
-        val (midSx, midSy) = computeLensJellyScale(fraction = 0.5f, pressLift = 0f)
-        assertTrue(midSx > 1.05f)
-        assertTrue(midSy < 0.98f)
+        // 2. 水滴透镜抬起时四周向外膨胀且果冻形变保持 1.4x 纵向反变形
+        val restRect = computeLensRectPx(
+            position = 0f,
+            stretch = 0f,
+            lift = 0f,
+            tabWidthPx = 300f,
+            innerHeightPx = 150f,
+            maxLensOffsetPx = 500f,
+            lensGrowthPx = 24f
+        )
+        assertEquals(300f, restRect.width, 0.01f)
+        assertEquals(150f, restRect.height, 0.01f)
 
-        // 按压抬升微幅膨胀
-        val (liftSx, liftSy) = computeLensJellyScale(fraction = 1f, pressLift = 1f)
-        assertTrue(liftSx > 1.02f)
-        assertTrue(liftSy > 1.02f)
+        val liftedStretched = computeLensRectPx(
+            position = 0.5f,
+            stretch = 0.15f,
+            lift = 1f,
+            tabWidthPx = 300f,
+            innerHeightPx = 150f,
+            maxLensOffsetPx = 500f,
+            lensGrowthPx = 24f
+        )
+        // 抬起后基准宽 348 * 1.15 > 348，基准高 198 * (1 - 0.15*1.4) < 198
+        assertTrue(liftedStretched.width > 348f)
+        assertTrue(liftedStretched.height < 198f)
 
-        // 越界拖拽橡皮筋阻尼单调收敛且不越过上限
+        // 3. 精确阻尼弹簧稳定收敛，且 DockPhysicsController 在快点松手后维持抬起直到抵达目标再缓落
+        val spring = PhysicsSpring(0f)
+        spring.springTo(1f, DOCK_TRAVEL_SPRING)
+        repeat(180) { spring.step(1f / 120f) }
+        assertEquals(1f, spring.value, 0.005f)
+
+        val controller = DockPhysicsController(0f)
+        controller.onPointerDown(1f, androidx.compose.ui.geometry.Offset(50f, 50f))
+        controller.step(1f / 120f)
+        controller.onPointerRelease(1f)
+        // 刚松手时尚未升至 0.975 且未到站，lift 目标仍维持 1.0
+        assertEquals(1f, controller.lift.target, 0.001f)
+        repeat(240) { controller.step(1f / 120f) }
+        // 抵达目标后自动触发回落，最终稳定在 (lens=1, lift=0)
+        assertEquals(1f, controller.lens.value, 0.01f)
+        assertEquals(0f, controller.lift.value, 0.01f)
+
+        // 4. 越界拖拽橡皮筋阻尼单调收敛且不越过上限
         val limit = 18f
         val small = rubberBandDragOffset(10f, limit)
         val huge = rubberBandDragOffset(500f, limit)

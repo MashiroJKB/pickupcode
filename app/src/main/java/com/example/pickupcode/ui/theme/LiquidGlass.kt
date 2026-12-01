@@ -562,12 +562,14 @@ class LiquidGlassBackdropState(
 val LocalLiquidGlassBackdropState = staticCompositionLocalOf<LiquidGlassBackdropState?> { null }
 
 /**
- * 借鉴 FlClash（prism_ui/shaders/liquid_glass.frag）光学物理模型的 Android 13+ AGSL 实时液态玻璃着色器：
- * - 圆角胶囊 SDF 边缘斜角折射（circular-profile bevel refraction）
- * - 边缘微色散（chromatic dispersion along rim normal）
- * - 背景色彩饱和度增益与半透明玻璃着色融合
- * - 顶部/底部随圆角曲率衰减的镜面高光与极细外轮廓微描边
- * - 跟随触控位置的柔和玻璃内部光晕
+ * 完整复刻 FlClash（prism_ui/shaders/liquid_glass.frag）7 层光学物理模型的 Android 13+ AGSL 着色器：
+ * 1. 双向边缘折射：uRefraction > 0 为常规玻璃面板圆弧内折；uRefraction < 0 为抬起水滴透镜外拉放大；
+ * 2. 边缘色散（Chromatic Dispersion）：距边 10dp 内沿法线镜像 normal.yx 将 R/B 通道错位采样；
+ * 3. 背景自适应对比度增厚（Adaptive Clash Contrast）：5 点采样背景亮度，明暗反差过大时自动推厚玻璃底色；
+ * 4. 色彩饱和度与光学亮度增益 + 透镜两端微压暗（uEndShade）；
+ * 5. 非均匀边缘镜面高光：按 normal.y 高次幂向圆角两端衰减，采用 Screen + Add 混合防浅底死白环；
+ * 6. 极细背景压暗外描边（0.67dp，压暗真实背景而非贴死黑框）；
+ * 7. 触控指尖光晕：高斯衰减光斑 + uGlowWash 整片漫射，松手时半径扩大淡出。
  */
 private const val LIQUID_GLASS_AGSL_SOURCE = """
 uniform shader uContent;
@@ -579,13 +581,20 @@ uniform float uDispersion;
 uniform float uSaturation;
 uniform float uBrightness;
 uniform float4 uTint;
+uniform float uContrast;
 uniform float uRimStrength;
 uniform float uRimWidth;
+uniform float uRimTail;
+uniform float uRimFocus;
+uniform float uRimAdded;
+uniform float uEndShade;
 uniform float uLineWidth;
 uniform float uHairline;
+uniform float uHairlineSide;
 uniform float2 uGlowCenter;
 uniform float uGlowStrength;
 uniform float uGlowRadius;
+uniform float uGlowWash;
 
 float sdRoundedBox(float2 p, float2 halfSize, float r) {
     float2 q = abs(p) - halfSize + r;
@@ -601,8 +610,8 @@ float2 roundedBoxNormal(float2 p, float2 halfSize, float r) {
 }
 
 half4 sampleClamped(float2 pos) {
-    float2 safeMax = max(uSize - float2(1.0), float2(1.0));
-    return uContent.eval(clamp(pos, float2(1.0), safeMax));
+    float2 safeMax = max(uSize - float2(0.5), float2(0.5));
+    return uContent.eval(clamp(pos, float2(0.5), safeMax));
 }
 
 half4 main(float2 fragCoord) {
@@ -615,59 +624,100 @@ half4 main(float2 fragCoord) {
     float inset = max(-dist, 0.0);
     float2 normal = roundedBoxNormal(centered, halfSize, radius);
 
-    // 圆弧剖面边缘斜角折射（边缘陡峭弯曲，内部平滑过渡）
-    float bevel = max(min(uBevel, halfMinor * 0.58), 1.0);
+    // 1. 双向边缘折射（普通面板内折 vs 抬起水滴透镜外拉放大）
+    bool isLens = uRefraction < 0.0;
+    float bevel = max(min(uBevel, halfMinor * 0.55), 1.0);
     float rise = 1.0 - clamp(inset / bevel, 0.0, 1.0);
-    float depth = min(uRefraction, halfMinor * 0.70) * (1.0 - sqrt(max(1.0 - rise * rise, 0.0)));
-    float2 refractedPos = fragCoord - normal * depth;
+    float2 shift = float2(0.0);
+    if (isLens) {
+        shift = normal * (-uRefraction)
+            * smoothstep(0.0, bevel, inset)
+            * (1.0 - smoothstep(bevel, halfMinor, inset));
+    } else if (uRefraction > 0.001) {
+        float depth = min(uRefraction, halfMinor) * (1.0 - sqrt(max(1.0 - rise * rise, 0.0)));
+        shift = -normal * depth;
+    }
 
+    float2 refractedPos = fragCoord + shift;
     half4 base = sampleClamped(refractedPos);
 
-    // 边缘微色散（红蓝通道沿边缘切向轻微分离，增强真实玻璃质感）
-    float partReach = max(bevel * 0.72, 1.0);
+    // 2. 边缘色散（R/B 通道沿 normal.yx 错位采样，复刻 prism_ui 棱边彩边）
+    float partReach = max(uLineWidth * 14.5, bevel * 1.15);
+    float partHold = partReach * 0.70;
     if (uDispersion > 0.01 && inset < partReach) {
-        float falloff = 1.0 - smoothstep(partReach * 0.42, partReach, inset);
-        float2 part = normal.yx * (0.5 * uDispersion * falloff * (0.65 + 0.35 * abs(normal.y)));
+        float falloff = 1.0 - smoothstep(partHold, partReach, inset);
+        float2 part = normal.yx * (0.5 * uDispersion)
+            * (0.6 + 0.4 * abs(normal.y) * max(1.0 - inset / max(partHold, 1.0), 0.0))
+            * falloff;
         half4 rSample = sampleClamped(refractedPos + part);
         half4 bSample = sampleClamped(refractedPos - part);
         base = half4(rSample.r, base.g, bSample.b, max(base.a, max(rSample.a, bSample.a)));
     }
 
-    // 解除预乘后增强背景色彩饱和度，避免磨砂玻璃发灰发脏
+    // 3. 色彩饱和度与光学亮度增益 + 透镜圆端微压暗
     float alpha = max(float(base.a), 0.001);
-    float3 rgb = float3(base.rgb) / alpha;
-    float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-    rgb = mix(float3(luma), rgb, uSaturation) * uBrightness;
-
-    // 叠加液态玻璃透光基色
-    float cover = clamp(uTint.a, 0.0, 1.0);
-    float coverage = alpha * (1.0 - cover) + cover;
-    float3 glass = rgb * alpha * (1.0 - cover) + uTint.rgb * cover;
-
-    // 顶部/底部镜面高光，沿两侧圆弧平滑衰减
-    float kLine = max(uLineWidth, 1.0);
-    float within = max(inset - kLine, 0.0);
-    float rise2 = normal.y * normal.y;
-    float topBias = mix(0.60, 1.0, step(normal.y, 0.0));
-    float facing = rise2 * topBias;
-    float band = clamp(1.0 - within / max(uRimWidth, 1.0), 0.0, 1.0);
-    float tail = clamp(1.0 - within / max(uRimWidth * 3.5, 1.0), 0.0, 1.0);
-    float shine = clamp(uRimStrength * facing * mix(band, tail, 0.22), 0.0, 1.0);
-    glass += (float3(coverage) - 0.65 * glass) * shine;
-
-    // 极细外轮廓微压暗描边，确保浅/深色内容滚过时边界依然清晰立体
-    float lineMask = clamp(1.0 - inset / kLine, 0.0, 1.0);
-    if (uHairline > 0.001 && lineMask > 0.0) {
-        float3 edgeDark = glass * (1.0 - uHairline * (0.48 + 0.52 * abs(normal.x)));
-        glass = mix(glass, edgeDark, lineMask);
+    float3 color = float3(base.rgb) / alpha;
+    float3 kLuma = float3(0.2126, 0.7152, 0.0722);
+    color = mix(float3(dot(color, kLuma)), color, uSaturation) * uBrightness;
+    if (uEndShade > 0.001) {
+        float endDecay = max(uLineWidth * 4.5, 2.0);
+        color *= 1.0 - uEndShade * abs(normal.x) * exp(-inset / endDecay);
     }
 
-    // 触控按压交互光晕
+    // 4. 背景自适应对比度增厚（5 点采样背景亮度防明暗反差糊字）
+    float clash = 0.0;
+    if (abs(uContrast) > 0.001) {
+        half4 b0 = sampleClamped(halfSize);
+        half4 b1 = sampleClamped(halfSize * float2(0.4, 0.6));
+        half4 b2 = sampleClamped(halfSize * float2(1.6, 0.6));
+        half4 b3 = sampleClamped(halfSize * float2(0.4, 1.4));
+        half4 b4 = sampleClamped(halfSize * float2(1.6, 1.4));
+        float4 behind = (float4(b0) + float4(b1) + float4(b2) + float4(b3) + float4(b4)) * 0.2;
+        float behindLuma = dot(behind.rgb / max(behind.a, 0.001), kLuma);
+        float tintLuma = dot(uTint.rgb, kLuma);
+        clash = clamp((sign(uContrast) * (tintLuma - behindLuma) - 0.3) / 0.5, 0.0, 1.0);
+    }
+    float cover = clamp(uTint.a + (1.0 - uTint.a) * clash * abs(uContrast), 0.0, 1.0);
+    float coverage = alpha * (1.0 - cover) + cover;
+    float3 glass = color * alpha * (1.0 - cover) + uTint.rgb * cover;
+
+    // 5. 非均匀镜面高光（Screen + Add 混合，沿圆角两端按高次幂衰减）
+    float kLine = max(uLineWidth, 0.75);
+    if (uRimStrength > 0.001) {
+        float within = max(inset - kLine, 0.0);
+        float facing;
+        if (isLens) {
+            facing = smoothstep(0.65, 0.95, abs(normal.y));
+        } else {
+            float rise2 = normal.y * normal.y;
+            float rise4 = rise2 * rise2;
+            float rise16 = rise4 * rise4 * rise4 * rise4;
+            facing = mix(rise2, 0.5 * rise2 * abs(normal.y) * (1.0 + rise16), uRimFocus);
+        }
+        float band = clamp(1.0 - within / max(uRimWidth, 1.0), 0.0, 1.0);
+        float tail = clamp(1.0 - within / max(uRimWidth * 3.5, 1.0), 0.0, 1.0);
+        float shine = min(uRimStrength * facing * mix(band, tail, uRimTail), 1.0);
+        glass += (float3(coverage) - (1.0 - uRimAdded) * glass) * shine;
+    }
+
+    // 6. 极细背景压暗外描边（0.67dp，压暗真实底色而非死黑边框）
+    float line = clamp((kLine - inset) + 0.5, 0.0, 1.0);
+    float across = abs(normal.x);
+    float darken = mix(uHairline, uHairlineSide, across * across * across);
+    if ((uHairline > 0.001 || uHairlineSide > 0.001) && line > 0.0) {
+        half4 under = sampleClamped(fragCoord);
+        float3 underRgb = float3(under.rgb);
+        float underA = float(under.a);
+        float3 dark = max(underRgb - 0.298 * underA, 0.22 * underRgb);
+        glass = mix(glass, mix(underRgb, dark, darken), line);
+        coverage = mix(coverage, underA, line);
+    }
+
+    // 7. 触控指尖光晕 + 整片漫射
     if (uGlowStrength > 0.001) {
         float2 toGlow = fragCoord - uGlowCenter;
         float r2 = max(uGlowRadius * uGlowRadius, 1.0);
-        float g = exp(-dot(toGlow, toGlow) / r2);
-        glass += float3(uGlowStrength * coverage * mix(g, 0.25, 0.22));
+        glass += float3(uGlowStrength * coverage * mix(exp(-dot(toGlow, toGlow) / r2), 1.0, uGlowWash));
     }
 
     glass = clamp(glass, float3(0.0), float3(coverage));
@@ -676,8 +726,94 @@ half4 main(float2 fragCoord) {
 """
 
 /**
+ * 构建 Android 13+ AGSL 液态玻璃 RenderEffect（供悬浮底栏、抬起水滴透镜与透镜内放大内容共用）
+ */
+internal fun createLiquidGlassRenderEffect(
+    shader: RuntimeShader?,
+    blurEffect: AndroidRenderEffect?,
+    widthPx: Float,
+    heightPx: Float,
+    radiusPx: Float,
+    bevelPx: Float,
+    refractionPx: Float,
+    dispersionPx: Float,
+    saturation: Float,
+    brightness: Float,
+    tint: Color,
+    contrast: Float,
+    rimStrength: Float,
+    rimWidthPx: Float,
+    rimTail: Float,
+    rimFocus: Float,
+    rimAdded: Float,
+    endShade: Float,
+    lineWidthPx: Float,
+    hairline: Float,
+    hairlineSide: Float,
+    glowCenter: Offset = Offset.Unspecified,
+    glowStrength: Float = 0f,
+    glowRadiusPx: Float = 1f,
+    glowWash: Float = 0.7f
+): androidx.compose.ui.graphics.RenderEffect? {
+    if (widthPx <= 0f || heightPx <= 0f) return null
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
+        return runCatching {
+            val effRadius = minOf(radiusPx, minOf(widthPx, heightPx) * 0.5f)
+            shader.setFloatUniform("uSize", widthPx, heightPx)
+            shader.setFloatUniform("uRadius", effRadius)
+            shader.setFloatUniform("uBevel", bevelPx)
+            shader.setFloatUniform("uRefraction", refractionPx)
+            shader.setFloatUniform("uDispersion", dispersionPx)
+            shader.setFloatUniform("uSaturation", saturation)
+            shader.setFloatUniform("uBrightness", brightness)
+            shader.setFloatUniform("uTint", tint.red, tint.green, tint.blue, tint.alpha)
+            shader.setFloatUniform("uContrast", contrast)
+            shader.setFloatUniform("uRimStrength", rimStrength)
+            shader.setFloatUniform("uRimWidth", rimWidthPx)
+            shader.setFloatUniform("uRimTail", rimTail)
+            shader.setFloatUniform("uRimFocus", rimFocus)
+            shader.setFloatUniform("uRimAdded", rimAdded)
+            shader.setFloatUniform("uEndShade", endShade)
+            shader.setFloatUniform("uLineWidth", lineWidthPx)
+            shader.setFloatUniform("uHairline", hairline)
+            shader.setFloatUniform("uHairlineSide", hairlineSide)
+            val gx = if (glowCenter == Offset.Unspecified) widthPx * 0.5f else glowCenter.x
+            val gy = if (glowCenter == Offset.Unspecified) heightPx * 0.5f else glowCenter.y
+            shader.setFloatUniform("uGlowCenter", gx, gy)
+            shader.setFloatUniform("uGlowStrength", glowStrength.coerceIn(0f, 0.22f))
+            shader.setFloatUniform("uGlowRadius", glowRadiusPx.coerceAtLeast(1f))
+            shader.setFloatUniform("uGlowWash", glowWash.coerceIn(0f, 1f))
+
+            val shaderEffect = AndroidRenderEffect.createRuntimeShaderEffect(shader, "uContent")
+            val finalEffect = if (blurEffect != null) {
+                AndroidRenderEffect.createChainEffect(shaderEffect, blurEffect)
+            } else {
+                shaderEffect
+            }
+            finalEffect.asComposeRenderEffect()
+        }.getOrNull()
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurEffect != null) {
+        return runCatching { blurEffect.asComposeRenderEffect() }.getOrNull()
+    }
+    return null
+}
+
+/**
+ * 创建新的 AGSL RuntimeShader 实例（每个独立玻璃面板/透镜持有一个实例，避免 uniform 串扰）
+ */
+@Composable
+internal fun rememberLiquidGlassRuntimeShader(): RuntimeShader? = remember {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        runCatching { RuntimeShader(LIQUID_GLASS_AGSL_SOURCE) }.getOrNull()
+    } else {
+        null
+    }
+}
+
+/**
  * 悬浮实时光学液态玻璃容器（用于底部悬浮导航栏、操作胶囊与轻提示）：
- * - Android 13+：实时采集下方内容层 -> GPU 高斯磨砂 -> AGSL 斜角折射/微色散/镜面高光/触控光晕；
+ * - Android 13+：实时采集下方内容层 -> GPU 高斯雾面 -> 完整 7 层 AGSL 光学折射/色散/自适应对比度/镜面高光/触控光晕；
  * - Android 12：实时采集下方内容层 -> GPU 原生 RenderEffect 高斯磨砂 + 光学镜面描边；
  * - Android 10~11：高通透多段光学渐变磨砂 + 镜面高光描边，确保全版本 120Hz 流畅无崩溃。
  */
@@ -687,7 +823,11 @@ fun FloatingLiquidGlassSurface(
     cornerRadius: Dp = AppleCorners.Pill,
     glowCenter: Offset = Offset.Unspecified,
     glowStrength: Float = 0f,
+    glowRadius: Dp = 28.dp,
+    glowWash: Float = 0.7f,
     elevation: Dp = 14.dp,
+    clipContent: Boolean = true,
+    backdropRecorder: GraphicsLayer? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
@@ -698,28 +838,22 @@ fun FloatingLiquidGlassSurface(
     var surfaceRootOrigin by remember { mutableStateOf(Offset.Zero) }
     var surfaceSizePx by remember { mutableStateOf(IntSize.Zero) }
 
-    val agslShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { RuntimeShader(LIQUID_GLASS_AGSL_SOURCE) }.getOrNull()
-        } else {
-            null
-        }
-    }
+    val agslShader = rememberLiquidGlassRuntimeShader()
 
     val shadowColor = if (isDark) {
-        Color.Black.copy(alpha = 0.52f)
+        Color.Black.copy(alpha = 0.50f)
     } else {
-        Color(0xFF0F172A).copy(alpha = 0.16f)
+        Color(0xFF0F172A).copy(alpha = 0.14f)
     }
 
-    val blurPx = with(density) { (if (isDark) 13.dp else 11.dp).toPx() }
+    val blurPx = with(density) { 14.dp.toPx() }
     val cornerPx = with(density) { cornerRadius.toPx() }
-    val bevelPx = with(density) { 16.dp.toPx() }
-    val refractionPx = with(density) { 22.dp.toPx() }
-    val dispersionPx = with(density) { 2.4.dp.toPx() }
-    val rimWidthPx = with(density) { 1.35.dp.toPx() }
-    val lineWidthPx = with(density) { 0.72.dp.toPx() }
-    val glowRadiusPx = with(density) { 46.dp.toPx() }
+    val bevelPx = with(density) { 20.dp.toPx() }
+    val refractionPx = with(density) { 28.dp.toPx() }
+    val dispersionPx = with(density) { 1.6.dp.toPx() }
+    val rimWidthPx = with(density) { 1.3.dp.toPx() }
+    val lineWidthPx = with(density) { 0.67.dp.toPx() }
+    val glowRadiusPx = with(density) { glowRadius.toPx() }
 
     val hardwareBlurEffect = remember(blurPx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -742,55 +876,40 @@ fun FloatingLiquidGlassSurface(
         isDark,
         cornerPx,
         glowCenter,
-        glowStrength
+        glowStrength,
+        glowRadiusPx,
+        glowWash
     ) {
         if (backdropState == null || surfaceSizePx.width <= 0 || surfaceSizePx.height <= 0) {
             null
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            agslShader != null &&
-            hardwareBlurEffect != null
-        ) {
-            runCatching {
-                val w = surfaceSizePx.width.toFloat()
-                val h = surfaceSizePx.height.toFloat()
-                val effRadius = minOf(cornerPx, minOf(w, h) * 0.5f)
-                agslShader.setFloatUniform("uSize", w, h)
-                agslShader.setFloatUniform("uRadius", effRadius)
-                agslShader.setFloatUniform("uBevel", bevelPx)
-                agslShader.setFloatUniform("uRefraction", refractionPx)
-                agslShader.setFloatUniform("uDispersion", dispersionPx)
-                agslShader.setFloatUniform("uSaturation", if (isDark) 1.85f else 1.70f)
-                agslShader.setFloatUniform("uBrightness", if (isDark) 1.06f else 1.02f)
-                if (isDark) {
-                    // 深色液态玻璃：通透深灰蓝基调
-                    agslShader.setFloatUniform("uTint", 0.145f, 0.165f, 0.220f, 0.56f)
-                    agslShader.setFloatUniform("uRimStrength", 0.36f)
-                    agslShader.setFloatUniform("uHairline", 0.28f)
-                } else {
-                    // 浅色液态玻璃：高透亮白磨砂基调
-                    agslShader.setFloatUniform("uTint", 0.985f, 0.990f, 1.000f, 0.58f)
-                    agslShader.setFloatUniform("uRimStrength", 0.54f)
-                    agslShader.setFloatUniform("uHairline", 0.10f)
-                }
-                agslShader.setFloatUniform("uRimWidth", rimWidthPx)
-                agslShader.setFloatUniform("uLineWidth", lineWidthPx)
-                val gx = if (glowCenter == Offset.Unspecified) w * 0.5f else glowCenter.x
-                val gy = if (glowCenter == Offset.Unspecified) h * 0.5f else glowCenter.y
-                agslShader.setFloatUniform("uGlowCenter", gx, gy)
-                agslShader.setFloatUniform("uGlowStrength", glowStrength.coerceIn(0f, 0.18f))
-                agslShader.setFloatUniform("uGlowRadius", glowRadiusPx)
-
-                val shaderEffect = AndroidRenderEffect.createRuntimeShaderEffect(
-                    agslShader,
-                    "uContent"
-                )
-                AndroidRenderEffect.createChainEffect(shaderEffect, hardwareBlurEffect)
-                    .asComposeRenderEffect()
-            }.getOrNull()
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hardwareBlurEffect != null) {
-            runCatching { hardwareBlurEffect.asComposeRenderEffect() }.getOrNull()
         } else {
-            null
+            createLiquidGlassRenderEffect(
+                shader = agslShader,
+                blurEffect = hardwareBlurEffect,
+                widthPx = surfaceSizePx.width.toFloat(),
+                heightPx = surfaceSizePx.height.toFloat(),
+                radiusPx = cornerPx,
+                bevelPx = bevelPx,
+                refractionPx = refractionPx,
+                dispersionPx = dispersionPx,
+                saturation = if (isDark) 1.925f else 2.08f,
+                brightness = if (isDark) 1.04f else 1.0f,
+                tint = if (isDark) Color(0x7A212533) else Color(0x93F4F4F4),
+                contrast = if (isDark) -0.4f else 0.4f,
+                rimStrength = if (isDark) 0.35f else 0.60f,
+                rimWidthPx = rimWidthPx,
+                rimTail = 0.17f,
+                rimFocus = 0f,
+                rimAdded = 0.38f,
+                endShade = 0f,
+                lineWidthPx = lineWidthPx,
+                hairline = if (isDark) 0.08f else 0.35f,
+                hairlineSide = if (isDark) 0.08f else 0.35f,
+                glowCenter = glowCenter,
+                glowStrength = glowStrength,
+                glowRadiusPx = glowRadiusPx,
+                glowWash = glowWash
+            )
         }
     }
 
@@ -821,17 +940,17 @@ fun FloatingLiquidGlassSurface(
         if (isDark) {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (usingAgsl) 0.22f else 0.30f),
-                    Color.White.copy(alpha = 0.06f),
-                    Color.White.copy(alpha = if (usingAgsl) 0.12f else 0.16f)
+                    Color.White.copy(alpha = if (usingAgsl) 0.18f else 0.30f),
+                    Color.White.copy(alpha = 0.05f),
+                    Color.White.copy(alpha = if (usingAgsl) 0.10f else 0.16f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (usingAgsl) 0.65f else 0.96f),
-                    Color(0xFFCBD5E1).copy(alpha = 0.24f),
-                    Color.White.copy(alpha = if (usingAgsl) 0.45f else 0.72f)
+                    Color.White.copy(alpha = if (usingAgsl) 0.55f else 0.96f),
+                    Color(0xFFCBD5E1).copy(alpha = 0.22f),
+                    Color.White.copy(alpha = if (usingAgsl) 0.36f else 0.72f)
                 )
             )
         }
@@ -859,74 +978,93 @@ fun FloatingLiquidGlassSurface(
                 spotColor = shadowColor
             )
     ) {
-        // 实时光学玻璃背景层（与前景图标/文字解耦，保证前景 100% 锐利无模糊）
+        // 玻璃底层（可选同步录制至 backdropRecorder，供上方抬起的水滴透镜二次折射）
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .then(
-                    if (hasLiveBlur) {
-                        Modifier
-                            .graphicsLayer {
-                                clip = true
-                                this.shape = shape
-                                renderEffect = composeRenderEffect
-                            }
-                            .drawBehind {
-                                // 在绘制阶段触发滚动同步重绘，避免任何重组开销与静止期空转
-                                backdropState.drawInvalidationProvider()
-                                val offsetX = surfaceRootOrigin.x - backdropState.hostRootOrigin.x
-                                val offsetY = surfaceRootOrigin.y - backdropState.hostRootOrigin.y
-                                translate(left = -offsetX, top = -offsetY) {
-                                    drawLayer(backdropState.layer)
+                    if (backdropRecorder != null) {
+                        Modifier.drawWithCache {
+                            onDrawWithContent {
+                                backdropRecorder.record {
+                                    this@onDrawWithContent.drawContent()
                                 }
+                                drawLayer(backdropRecorder)
                             }
+                        }
                     } else {
                         Modifier
-                            .clip(shape)
-                            .background(brush = fallbackSurfaceBrush, shape = shape)
                     }
                 )
-        )
+        ) {
+            // 实时光学玻璃背景层（与前景图标/文字解耦，保证前景 100% 锐利无模糊）
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .then(
+                        if (hasLiveBlur) {
+                            Modifier
+                                .graphicsLayer {
+                                    clip = true
+                                    this.shape = shape
+                                    renderEffect = composeRenderEffect
+                                }
+                                .drawBehind {
+                                    backdropState.drawInvalidationProvider()
+                                    val offsetX = surfaceRootOrigin.x - backdropState.hostRootOrigin.x
+                                    val offsetY = surfaceRootOrigin.y - backdropState.hostRootOrigin.y
+                                    translate(left = -offsetX, top = -offsetY) {
+                                        drawLayer(backdropState.layer)
+                                    }
+                                }
+                        } else {
+                            Modifier
+                                .clip(shape)
+                                .background(brush = fallbackSurfaceBrush, shape = shape)
+                        }
+                    )
+            )
 
-        // 精细光学镜面描边叠加层（Android 12 补齐透光基色与高光描边；Android 13+ 强化边缘通透立体感）
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .drawWithCache {
-                    val w = size.width
-                    val h = size.height
-                    val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
-                    val strokePx = (if (hasAgsl) 0.6.dp else 1.0.dp).toPx()
-                    val halfStroke = strokePx * 0.5f
-                    val borderPath = Path().apply {
-                        addAppleContinuousRectPath(
-                            w = (w - strokePx).coerceAtLeast(0f),
-                            h = (h - strokePx).coerceAtLeast(0f),
-                            cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
-                        )
-                    }
-                    onDrawBehind {
-                        if (hasLiveBlur && !hasAgsl) {
-                            drawRoundRect(
-                                color = blurTintOverlay,
-                                cornerRadius = CornerRadius(rPx, rPx)
+            // 精细光学镜面描边叠加层
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
+                        val strokePx = (if (hasAgsl) 0.55.dp else 1.0.dp).toPx()
+                        val halfStroke = strokePx * 0.5f
+                        val borderPath = Path().apply {
+                            addAppleContinuousRectPath(
+                                w = (w - strokePx).coerceAtLeast(0f),
+                                h = (h - strokePx).coerceAtLeast(0f),
+                                cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
                             )
                         }
-                        translate(left = halfStroke, top = halfStroke) {
-                            drawPath(
-                                path = borderPath,
-                                brush = outerSpecularBorderBrush,
-                                style = Stroke(width = strokePx)
-                            )
+                        onDrawBehind {
+                            if (hasLiveBlur && !hasAgsl) {
+                                drawRoundRect(
+                                    color = blurTintOverlay,
+                                    cornerRadius = CornerRadius(rPx, rPx)
+                                )
+                            }
+                            translate(left = halfStroke, top = halfStroke) {
+                                drawPath(
+                                    path = borderPath,
+                                    brush = outerSpecularBorderBrush,
+                                    style = Stroke(width = strokePx)
+                                )
+                            }
                         }
                     }
-                }
-                .clip(shape)
-        )
+                    .clip(shape)
+            )
+        }
 
-        // 锐利前景内容层（不强制 matchParentSize，支持固定尺寸与自适应宽度胶囊两种用法）
+        // 锐利前景内容层（底栏传 clipContent=false 允许抬起的水滴透镜自然溢出上下边缘）
         Box(
-            modifier = Modifier.clip(shape),
+            modifier = if (clipContent) Modifier.clip(shape) else Modifier,
             content = content
         )
     }

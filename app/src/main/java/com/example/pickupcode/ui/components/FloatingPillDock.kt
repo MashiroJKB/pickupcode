@@ -1,12 +1,10 @@
 package com.example.pickupcode.ui.components
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -23,7 +21,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,31 +44,42 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -89,12 +97,20 @@ import com.example.pickupcode.ui.theme.AppleOrangeLight
 import com.example.pickupcode.ui.theme.AppleRedDark
 import com.example.pickupcode.ui.theme.AppleRedLight
 import com.example.pickupcode.ui.theme.FloatingLiquidGlassSurface
-import kotlinx.coroutines.launch
+import com.example.pickupcode.ui.theme.LocalLiquidGlassBackdropState
+import com.example.pickupcode.ui.theme.createLiquidGlassRenderEffect
+import com.example.pickupcode.ui.theme.rememberLiquidGlassRuntimeShader
+import kotlinx.coroutines.channels.Channel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
@@ -119,23 +135,199 @@ private val TAB_SLOT_WIDTH = 107.dp
 private val CENTER_ADD_SIZE = 50.dp
 private val CENTER_ADD_GAP = 7.dp
 
+// 严格对齐 FlClash（prism_ui/lib/navigation_dock.dart）核心物理常量
+private const val LENS_GROWTH_DP = 8f
+private const val LENS_MAGNIFY = 0.16f
+private const val LIFT_SNAP = 0.975f
+private const val LIFT_RELEASE = 0.04f
+private const val JELLY_SPEED = 3.0f
+private const val JELLY_STRETCH = 0.20f
+private const val JELLY_BRAKE = 25.0f
+private const val JELLY_SQUASH = 0.15f
+private const val JELLY_ASPECT = 1.4f
+private const val JELLY_REST = 3e-3f
+private const val GLOW_REACH_DP = 28f
+private const val GLOW_GROWTH = 3.0f
+private const val GLOW_PEAK = 0.075f
+private const val GLOW_WASH = 0.7f
+private const val OVERDRAG_LIMIT = 0.35f
+private const val PULL_LIMIT_RATIO = 7f / 32f
+private const val PULL_STRETCH = 0.5f
+private const val PRESS_GROWTH_RATIO = 1f / 8f
+private const val MAX_PRESS_GROWTH_DP = 16f
+private const val FLING_PROJECTION_SEC = 0.10f
+
 /**
- * 计算导航底栏选中气泡的弹性果冻形变（参考 FlClash NavigationDock 物理曲线）
+ * 阻尼谐振弹簧参数（与 Flutter SpringDescription.withDurationAndBounce / withDampingRatio 完全同构）
  */
-internal fun computeLensJellyScale(
-    fraction: Float,
-    pressLift: Float
-): Pair<Float, Float> {
-    val clamped = fraction.coerceIn(0f, 1f)
-    val lift = pressLift.coerceIn(0f, 1f)
-    val travelArc = sin(clamped * PI).toFloat().coerceIn(0f, 1f)
-    val scaleX = 1f + 0.085f * travelArc + 0.035f * lift
-    val scaleY = 1f - 0.045f * travelArc + 0.035f * lift
-    return scaleX to scaleY
+internal data class DockSpringSpec(
+    val stiffness: Float,
+    val dampingRatio: Float
+) {
+    val damping: Float = 2f * dampingRatio * sqrt(stiffness)
+
+    companion object {
+        fun fromDurationAndBounce(durationSec: Float, bounce: Float = 0f): DockSpringSpec {
+            val omega = (2.0 * PI / durationSec.coerceAtLeast(0.01f)).toFloat()
+            val ratio = (1f - bounce).coerceIn(0.05f, 2f)
+            return DockSpringSpec(stiffness = omega * omega, dampingRatio = ratio)
+        }
+    }
+}
+
+internal val DOCK_TRAVEL_SPRING = DockSpringSpec.fromDurationAndBounce(0.40f, bounce = 0.15f)
+internal val DOCK_FOLLOW_SPRING = DockSpringSpec(stiffness = 1024f, dampingRatio = 0.90f)
+internal val DOCK_LIFT_SPRING = DockSpringSpec.fromDurationAndBounce(0.25f, bounce = 0f)
+internal val DOCK_JELLY_SPRING = DockSpringSpec(stiffness = 100f, dampingRatio = 0.40f)
+internal val DOCK_PRESS_SPRING = DockSpringSpec(stiffness = 311f, dampingRatio = 0.593f)
+internal val DOCK_TRACK_SPRING = DockSpringSpec.fromDurationAndBounce(0.12f, bounce = 0f)
+internal val DOCK_GLOW_IN_SPRING = DockSpringSpec.fromDurationAndBounce(0.10f, bounce = 0f)
+internal val DOCK_GLOW_OUT_SPRING = DockSpringSpec.fromDurationAndBounce(0.50f, bounce = 0f)
+
+/**
+ * 精确解析解阻尼谐振弹簧（支持实时读取精确速度 velocity 与加速度 acceleration，120Hz 任意帧长无条件稳定）
+ */
+internal class PhysicsSpring(
+    initialValue: Float,
+    private val restTolerance: Float = 0.001f
+) {
+    var value: Float = initialValue
+        private set
+    var velocity: Float = 0f
+        private set
+    var acceleration: Float = 0f
+        private set
+    var target: Float = initialValue
+        private set
+    var isSettled: Boolean = true
+        private set
+
+    private var spec: DockSpringSpec = DOCK_TRAVEL_SPRING
+
+    fun springTo(newTarget: Float, newSpec: DockSpringSpec) {
+        target = newTarget
+        spec = newSpec
+        if (abs(value - target) <= restTolerance && abs(velocity) <= restTolerance * 4f) {
+            value = target
+            velocity = 0f
+            acceleration = 0f
+            isSettled = true
+        } else {
+            acceleration = spec.stiffness * (target - value) - spec.damping * velocity
+            isSettled = false
+        }
+    }
+
+    fun jumpTo(newValue: Float) {
+        value = newValue
+        target = newValue
+        velocity = 0f
+        acceleration = 0f
+        isSettled = true
+    }
+
+    fun step(dtSec: Float): Boolean {
+        if (isSettled) return false
+        val dt = dtSec.coerceIn(0.0005f, 0.05f)
+        val x0 = value - target
+        val v0 = velocity
+        val k = spec.stiffness
+        val zeta = spec.dampingRatio
+        val omega = sqrt(k)
+
+        val nextX: Float
+        val nextV: Float
+        when {
+            zeta < 0.9999f -> {
+                val omegaD = omega * sqrt(1f - zeta * zeta)
+                val decay = exp(-zeta * omega * dt)
+                val c1 = x0
+                val c2 = (v0 + zeta * omega * x0) / omegaD
+                val cosT = cos(omegaD * dt)
+                val sinT = sin(omegaD * dt)
+                nextX = decay * (c1 * cosT + c2 * sinT)
+                nextV = decay * ((c2 * omegaD - c1 * zeta * omega) * cosT -
+                    (c1 * omegaD + c2 * zeta * omega) * sinT)
+            }
+
+            zeta > 1.0001f -> {
+                val root = omega * sqrt(zeta * zeta - 1f)
+                val r1 = -zeta * omega + root
+                val r2 = -zeta * omega - root
+                val c2 = (r1 * x0 - v0) / (r1 - r2)
+                val c1 = x0 - c2
+                val e1 = exp(r1 * dt)
+                val e2 = exp(r2 * dt)
+                nextX = c1 * e1 + c2 * e2
+                nextV = c1 * r1 * e1 + c2 * r2 * e2
+            }
+
+            else -> {
+                val decay = exp(-omega * dt)
+                val c1 = x0
+                val c2 = v0 + omega * x0
+                nextX = decay * (c1 + c2 * dt)
+                nextV = decay * (c2 - omega * (c1 + c2 * dt))
+            }
+        }
+
+        value = target + nextX
+        velocity = nextV
+        acceleration = k * (target - value) - spec.damping * velocity
+
+        if (abs(value - target) <= restTolerance && abs(velocity) <= restTolerance * 4f) {
+            value = target
+            velocity = 0f
+            acceleration = 0f
+            isSettled = true
+            return false
+        }
+        return true
+    }
+}
+
+internal fun dockSaturate(value: Float): Float = 1f - 2f / (exp(2f * value) + 1f)
+
+/**
+ * 完整复刻 FlClash _wobble 的速度拉伸 + 刹车挤压目标形变：
+ * - 高速移动时返回正值（横向拉伸、纵向按 1.4 比例压扁）；
+ * - 接近目标急停刹车（-acc * sign(v) > 0）时反转为负值（横向压扁、纵向微鼓），产生真实液滴惯性。
+ */
+internal fun computeWobbleTarget(velocity: Float, acceleration: Float): Float {
+    val braking = max(0f, -acceleration * sign(velocity))
+    return JELLY_STRETCH * dockSaturate(abs(velocity) / JELLY_SPEED) -
+        JELLY_SQUASH * dockSaturate(braking / JELLY_BRAKE)
 }
 
 /**
- * 参考 FlClash 的橡皮筋越界阻尼曲线，避免拖出底栏两端时生硬卡死
+ * 复刻 FlClash _DockLayout.lensRect：
+ * 抬起时四周各向外膨胀 8dp（总计 +16dp），同时叠加速度拉伸/刹车挤压果冻形变（1.4 倍纵向体积守恒反变形）。
+ */
+internal fun computeLensRectPx(
+    position: Float,
+    stretch: Float,
+    lift: Float,
+    tabWidthPx: Float,
+    innerHeightPx: Float,
+    maxLensOffsetPx: Float,
+    lensGrowthPx: Float
+): Rect {
+    val safeLift = lift.coerceIn(0f, 1.15f)
+    val growth = lensGrowthPx * 2f * safeLift
+    val width = ((tabWidthPx + growth) * (1f + stretch)).coerceAtLeast(tabWidthPx * 0.6f)
+    val height = ((innerHeightPx + growth) * (1f - stretch * JELLY_ASPECT)).coerceAtLeast(innerHeightPx * 0.6f)
+    val centerX = tabWidthPx * 0.5f + position * maxLensOffsetPx
+    val centerY = innerHeightPx * 0.5f
+    return Rect(
+        left = centerX - width * 0.5f,
+        top = centerY - height * 0.5f,
+        right = centerX + width * 0.5f,
+        bottom = centerY + height * 0.5f
+    )
+}
+
+/**
+ * 复刻 FlClash 橡皮筋越界阻尼曲线
  */
 internal fun rubberBandDragOffset(overshootPx: Float, limitPx: Float): Float {
     if (limitPx <= 0f || overshootPx == 0f) return 0f
@@ -145,9 +337,116 @@ internal fun rubberBandDragOffset(overshootPx: Float, limitPx: Float): Float {
 }
 
 /**
+ * 导航底栏 7 弹簧协同物理状态机（仅在运动期唤醒 120Hz 帧循环，静止后零帧耗电）
+ */
+@Stable
+internal class DockPhysicsController(initialPosition: Float) {
+    val lens = PhysicsSpring(initialPosition, restTolerance = 0.0008f)
+    val lift = PhysicsSpring(0f, restTolerance = 0.001f)
+    val jelly = PhysicsSpring(0f, restTolerance = JELLY_REST)
+    val swell = PhysicsSpring(0f, restTolerance = 0.001f)
+    val stretch = PhysicsSpring(0f, restTolerance = 0.05f)
+    val glow = PhysicsSpring(0f, restTolerance = 0.002f)
+    val glowSpread = PhysicsSpring(0f, restTolerance = 0.002f)
+
+    var pointerActive: Boolean = false
+    var dropping: Boolean = false
+    var glowCenter by mutableStateOf(Offset.Unspecified)
+    var frameTick by mutableLongStateOf(0L)
+        private set
+
+    private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
+
+    fun wake() {
+        wakeChannel.trySend(Unit)
+    }
+
+    suspend fun awaitWake() {
+        wakeChannel.receive()
+    }
+
+    fun hasActiveSprings(): Boolean =
+        !lens.isSettled ||
+            !lift.isSettled ||
+            !jelly.isSettled ||
+            !swell.isSettled ||
+            !stretch.isSettled ||
+            !glow.isSettled ||
+            !glowSpread.isSettled ||
+            dropping
+
+    fun onExternalTabChanged(targetPos: Float) {
+        if (!pointerActive && abs(lens.target - targetPos) > 0.001f) {
+            dropping = true
+            lift.springTo(1f, DOCK_LIFT_SPRING)
+            lens.springTo(targetPos, DOCK_TRAVEL_SPRING)
+            wake()
+        }
+    }
+
+    fun onPointerDown(targetPos: Float, localPos: Offset) {
+        pointerActive = true
+        dropping = false
+        glowCenter = localPos
+        glowSpread.jumpTo(0f)
+        glow.springTo(1f, DOCK_GLOW_IN_SPRING)
+        swell.springTo(1f, DOCK_PRESS_SPRING)
+        lift.springTo(1f, DOCK_LIFT_SPRING)
+        lens.springTo(targetPos, DOCK_TRAVEL_SPRING)
+        wake()
+    }
+
+    fun onPointerDrag(
+        dragPosition: Float,
+        localPos: Offset,
+        rubberStretchPx: Float
+    ) {
+        glowCenter = localPos
+        stretch.springTo(rubberStretchPx, DOCK_TRACK_SPRING)
+        lens.springTo(dragPosition, DOCK_FOLLOW_SPRING)
+        wake()
+    }
+
+    fun onPointerRelease(finalTargetPos: Float) {
+        pointerActive = false
+        dropping = true
+        lens.springTo(finalTargetPos, DOCK_TRAVEL_SPRING)
+        swell.springTo(0f, DOCK_PRESS_SPRING)
+        stretch.springTo(0f, DOCK_PRESS_SPRING)
+        glow.springTo(0f, DOCK_GLOW_OUT_SPRING)
+        glowSpread.springTo(1f, DOCK_GLOW_OUT_SPRING)
+        maybeDropLift()
+        wake()
+    }
+
+    internal fun maybeDropLift() {
+        if (!dropping || pointerActive || lift.value < LIFT_SNAP) return
+        if (abs(lens.target - lens.value) > LIFT_RELEASE) return
+        dropping = false
+        lift.springTo(0f, DOCK_LIFT_SPRING)
+    }
+
+    fun step(dtSec: Float) {
+        lens.step(dtSec)
+        val wobbleTarget = computeWobbleTarget(lens.velocity, lens.acceleration)
+        if (abs(wobbleTarget - jelly.target) > 0.0005f) {
+            jelly.springTo(wobbleTarget, DOCK_JELLY_SPRING)
+        }
+        jelly.step(dtSec)
+        lift.step(dtSec)
+        maybeDropLift()
+        swell.step(dtSec)
+        stretch.step(dtSec)
+        glow.step(dtSec)
+        glowSpread.step(dtSec)
+        frameTick++
+    }
+}
+
+/**
  * 全局底部液态玻璃悬浮交互中枢：
  * 1. 普通模式下展示三段式实时折射液态玻璃底栏（左「首页」· 中圆形「+」· 右「设置」齿轮），
- *    选中气泡支持弹簧果冻滑动、触控膨胀光晕与水平拖拽切换；
+ *    完整复刻 FlClash 7 弹簧液滴物理（抬起水滴透镜、速度拉伸/刹车挤压果冻惯性、双层 EvenOdd 剪裁放大、指尖漫射光晕与松手扩散）；
  * 2. 首页勾选待取件时，平滑变形为同高度液态玻璃批量操作胶囊（红删除圆钮 + 绿「确认已取 (N)」）；
  * 3. 标记已取后的 3 秒内，在底栏正上方浮现橙色「撤销已取」胶囊，不打断底部导航；
  * 4. 分享选择模式未勾选时提示「请勾选要分享的取件码」，勾选后操作收归顶栏「分享已选」，底栏平滑退场。
@@ -180,7 +479,6 @@ fun HomeBottomFloatingBar(
         else -> BottomDockMode.NAV_DOCK
     }
 
-    // 退场过渡期保留最后有效模式与勾选计数，避免胶囊闪现 (0) 或切换文案
     val lastState = remember {
         object {
             var mode: BottomDockMode = BottomDockMode.NAV_DOCK
@@ -332,11 +630,10 @@ fun HomeBottomFloatingBar(
 }
 
 /**
- * 借鉴 FlClash（prism_ui/lib/navigation_dock.dart）光学与动力学设计的三段式液态玻璃悬浮底栏：
- * - 左「首页」（实心圆角屋顶房形图标）
- * - 中「+」（独立高亮圆形液态玻璃按钮）
- * - 右「设置」（实心圆润齿轮图标，选中平滑旋转）
- * - 选中气泡采用弹性弹簧滑轨 + 果冻拉伸 + 触控光晕 + 边缘拖拽橡皮筋阻尼
+ * 完整复刻 FlClash（prism_ui/lib/navigation_dock.dart）液态动力学与双层透镜的三段式悬浮底栏：
+ * - 7 弹簧协同：lens（旅行/拖拽跟踪）+ lift（水滴抬起与到站缓落）+ jelly（速度拉伸/刹车挤压）+
+ *   swell（按压整栏微胀）+ stretch（越界橡皮筋拉动）+ glow/glowSpread（指尖漫射光晕与松手 4 倍扩散）；
+ * - 双层 EvenOdd 剪裁渲染：透镜外原色 1.0×，透镜内强调色 1.16× 实时放大 + AGSL 棱边色散外折水滴。
  */
 @Composable
 private fun LiquidGlassNavigationDock(
@@ -348,226 +645,297 @@ private fun LiquidGlassNavigationDock(
     val isDark = isSystemInDarkTheme()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
+    val backdropState = LocalLiquidGlassBackdropState.current
 
     val latestCurrentTab by rememberUpdatedState(currentTab)
     val latestOnSelectTab by rememberUpdatedState(onSelectTab)
     val latestOnReselectTab by rememberUpdatedState(onReselectTab)
 
     val dockWidthPx = with(density) { DOCK_WIDTH.toPx() }
+    val dockHeightPx = with(density) { DOCK_HEIGHT.toPx() }
     val innerPadPx = with(density) { DOCK_INNER_PADDING.toPx() }
     val tabWidthPx = with(density) { TAB_SLOT_WIDTH.toPx() }
     val innerWidthPx = dockWidthPx - innerPadPx * 2f
+    val innerHeightPx = dockHeightPx - innerPadPx * 2f
     val maxLensOffsetPx = (innerWidthPx - tabWidthPx).coerceAtLeast(1f)
-    val rubberLimitPx = with(density) { 6.dp.toPx() }
+    val lensGrowthPx = with(density) { LENS_GROWTH_DP.dp.toPx() }
+    val pullLimitPx = dockHeightPx * PULL_LIMIT_RATIO
     val dragSlopPx = with(density) { 10.dp.toPx() }
+    val maxPressGrowthPx = with(density) { MAX_PRESS_GROWTH_DP.dp.toPx() }
+    val dockMaxSwell = min(PRESS_GROWTH_RATIO * 2f, maxPressGrowthPx / dockWidthPx)
 
-    val lensFraction = remember { Animatable(if (currentTab == AppTab.HOME) 0f else 1f) }
-    var isDraggingLens by remember { mutableStateOf(false) }
-    var isDockPressed by remember { mutableStateOf(false) }
-    var rubberOffsetX by remember { mutableFloatStateOf(0f) }
-    var touchGlowPoint by remember { mutableStateOf(Offset.Unspecified) }
+    val physics = remember {
+        DockPhysicsController(initialPosition = if (currentTab == AppTab.HOME) 0f else 1f)
+    }
 
-    LaunchedEffect(currentTab, isDraggingLens) {
-        if (!isDraggingLens) {
-            val target = if (currentTab == AppTab.HOME) 0f else 1f
-            lensFraction.animateTo(
-                targetValue = target,
-                animationSpec = spring(
-                    dampingRatio = 0.76f,
-                    stiffness = 360f
-                )
-            )
+    LaunchedEffect(currentTab) {
+        physics.onExternalTabChanged(if (currentTab == AppTab.HOME) 0f else 1f)
+    }
+
+    // 120Hz 按需帧物理引擎（仅弹簧活跃期步进，静止自动挂起零耗电）
+    LaunchedEffect(physics) {
+        while (true) {
+            if (!physics.hasActiveSprings()) {
+                physics.awaitWake()
+            }
+            var lastNanos = 0L
+            while (physics.hasActiveSprings()) {
+                withFrameNanos { frameNanos ->
+                    val dt = if (lastNanos == 0L) {
+                        1f / 120f
+                    } else {
+                        ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.032f)
+                    }
+                    lastNanos = frameNanos
+                    physics.step(dt)
+                }
+            }
         }
     }
 
-    val dockSwell by animateFloatAsState(
-        targetValue = if (isDockPressed) 1.022f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = 380f
-        ),
-        label = "dock_elastic_swell"
-    )
-    val animatedRubberX by animateFloatAsState(
-        targetValue = if (isDraggingLens) rubberOffsetX else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.70f,
-            stiffness = 340f
-        ),
-        label = "dock_rubber_band_x"
-    )
-    val pressLift by animateFloatAsState(
-        targetValue = if (isDockPressed || isDraggingLens) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 420f
-        ),
-        label = "dock_lens_lift"
-    )
-    val glowStrength by animateFloatAsState(
-        targetValue = if (isDockPressed) (if (isDark) 0.12f else 0.08f) else 0f,
-        animationSpec = tween(
-            durationMillis = if (isDockPressed) 110 else 320,
-            easing = FastOutSlowInEasing
-        ),
-        label = "dock_touch_glow"
+    // 读取物理帧刻，驱动当前悬浮底栏局部作用域重绘（不波及主页/设置页列表）
+    @Suppress("UNUSED_VARIABLE")
+    val tick = physics.frameTick
+
+    val lensValue = physics.lens.value
+    val liftValue = physics.lift.value.coerceIn(0f, 1.15f)
+    val clampedLift = liftValue.coerceIn(0f, 1f)
+    val jellyValue = physics.jelly.value
+    val swellValue = physics.swell.value
+    val stretchValue = physics.stretch.value
+    val glowValue = physics.glow.value.coerceIn(0f, 1f)
+    val glowSpreadValue = physics.glowSpread.value.coerceIn(0f, 1.2f)
+
+    // 整栏按压微胀 + 越界拉伸变换（复刻 FlClash _RenderPressTransform）
+    val dockScaleBase = 1f + swellValue * dockMaxSwell
+    val dockScaleX = dockScaleBase * (1f + abs(stretchValue) / dockWidthPx * PULL_STRETCH)
+    val dockScaleY = dockScaleBase
+
+    // 触控光晕（按下凝聚在指尖 + 70% 整栏漫射，松手半径扩大 4 倍并随 glow² 淡出）
+    val glowStrength = GLOW_PEAK * glowValue * glowValue
+    val glowRadiusDp = (GLOW_REACH_DP * (1f + GLOW_GROWTH * glowSpreadValue)).dp
+
+    // 精确水滴透镜矩形（相对底栏内区 5dp 偏移，抬起时四周各膨胀 +8dp 并按果冻曲线伸缩）
+    val lensRect = computeLensRectPx(
+        position = lensValue,
+        stretch = jellyValue,
+        lift = liftValue,
+        tabWidthPx = tabWidthPx,
+        innerHeightPx = innerHeightPx,
+        maxLensOffsetPx = maxLensOffsetPx,
+        lensGrowthPx = lensGrowthPx
     )
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val inactiveColor = if (isDark) {
-        Color(0xFFE2E8F0).copy(alpha = 0.82f)
+        Color(0xFFE2E8F0).copy(alpha = 0.84f)
     } else {
-        Color(0xFF0F172A).copy(alpha = 0.86f)
+        Color(0xFF0F172A).copy(alpha = 0.88f)
     }
 
-    val visualTab = if (isDraggingLens) {
-        if (lensFraction.value < 0.5f) AppTab.HOME else AppTab.SETTINGS
-    } else {
-        currentTab
-    }
-    val homeTint by animateColorAsState(
-        targetValue = if (visualTab == AppTab.HOME) primaryColor else inactiveColor,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "dock_home_tint"
-    )
-    val settingsTint by animateColorAsState(
-        targetValue = if (visualTab == AppTab.SETTINGS) primaryColor else inactiveColor,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "dock_settings_tint"
-    )
+    val visualSettingsActive = lensValue >= 0.5f
     val gearRotation by animateFloatAsState(
-        targetValue = if (visualTab == AppTab.SETTINGS) 45f else 0f,
+        targetValue = if (visualSettingsActive) 45f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.74f,
-            stiffness = 360f
+            dampingRatio = 0.72f,
+            stiffness = 340f
         ),
         label = "dock_gear_rotation"
     )
 
-    // 选中液态玻璃气泡配色（融合参考图浅灰磨砂胶囊与主题蓝呼吸光感）
-    val lensFillBrush = remember(isDark, primaryColor) {
-        if (isDark) {
-            Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.17f),
-                    primaryColor.copy(alpha = 0.14f)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                listOf(
-                    Color(0xFF0F172A).copy(alpha = 0.065f),
-                    primaryColor.copy(alpha = 0.105f)
-                )
-            )
-        }
+    // 录制底栏自身磨砂玻璃表面与透镜内放大图标层，供抬起水滴透镜实现真实二次外折与 3.6dp 色散弯曲
+    val dockGlassLayer = rememberGraphicsLayer()
+    val magnifiedItemsLayer = rememberGraphicsLayer()
+    val lensShader = rememberLiquidGlassRuntimeShader()
+    val lensContentShader = rememberLiquidGlassRuntimeShader()
+    var dockRootOrigin by remember { mutableStateOf(Offset.Zero) }
+
+    // 静止期选中浅底托盘（随 lift 抬起逐渐融为透明水晶水滴）
+    val platterBaseColor = if (isDark) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        Color(0xFF0F172A).copy(alpha = 0.085f)
     }
-    val lensRimBrush = remember(isDark) {
-        if (isDark) {
-            Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.30f),
-                    Color.White.copy(alpha = 0.06f)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.88f),
-                    Color(0xFF94A3B8).copy(alpha = 0.16f)
-                )
-            )
-        }
+    val platterTint = platterBaseColor.copy(alpha = platterBaseColor.alpha * (1f - clampedLift))
+
+    val lensBevelPx = with(density) { 5.5.dp.toPx() }
+    val lensRefractionPx = with(density) { (-4.3f * clampedLift).dp.toPx() }
+    val lensDispersionPx = with(density) { (6.5f * clampedLift).dp.toPx() }
+    val lensRimWidthPx = with(density) { 1.1.dp.toPx() }
+    val lensLineWidthPx = with(density) { 0.67.dp.toPx() }
+
+    val raisedLensRenderEffect = if (clampedLift > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        createLiquidGlassRenderEffect(
+            shader = lensShader,
+            blurEffect = null,
+            widthPx = lensRect.width,
+            heightPx = lensRect.height,
+            radiusPx = lensRect.height * 0.5f,
+            bevelPx = lensBevelPx,
+            refractionPx = lensRefractionPx,
+            dispersionPx = lensDispersionPx,
+            saturation = 1.0f,
+            brightness = if (isDark) 1f + 0.28f * clampedLift else 1.0f,
+            tint = Color.Transparent,
+            contrast = 0f,
+            rimStrength = (if (isDark) 0.34f else 0.62f) * clampedLift,
+            rimWidthPx = lensRimWidthPx,
+            rimTail = 0f,
+            rimFocus = 0f,
+            rimAdded = 0.28f,
+            endShade = 0.045f * clampedLift,
+            lineWidthPx = lensLineWidthPx,
+            hairline = 0.42f * clampedLift,
+            hairlineSide = 0.42f * clampedLift
+        )
+    } else {
+        null
+    }
+
+    val lensContentBevelPx = with(density) { 11.2.dp.toPx() }
+    val lensContentRefractionPx = with(density) { (14f * clampedLift).dp.toPx() }
+    val lensContentDispersionPx = with(density) { (3.6f * clampedLift).dp.toPx() }
+    val lensContentRenderEffect = if (clampedLift > 0.02f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        createLiquidGlassRenderEffect(
+            shader = lensContentShader,
+            blurEffect = null,
+            widthPx = lensRect.width,
+            heightPx = lensRect.height,
+            radiusPx = lensRect.height * 0.5f,
+            bevelPx = lensContentBevelPx,
+            refractionPx = lensContentRefractionPx,
+            dispersionPx = lensContentDispersionPx,
+            saturation = 1.0f,
+            brightness = if (isDark) 1f + 0.24f * clampedLift else 1.0f,
+            tint = Color.Transparent,
+            contrast = 0f,
+            rimStrength = 0f,
+            rimWidthPx = lensRimWidthPx,
+            rimTail = 0f,
+            rimFocus = 0f,
+            rimAdded = 0f,
+            endShade = 0f,
+            lineWidthPx = lensLineWidthPx,
+            hairline = 0f,
+            hairlineSide = 0f
+        )
+    } else {
+        null
     }
 
     FloatingLiquidGlassSurface(
         cornerRadius = AppleCorners.Pill,
-        glowCenter = touchGlowPoint,
+        glowCenter = physics.glowCenter,
         glowStrength = glowStrength,
+        glowRadius = glowRadiusDp,
+        glowWash = GLOW_WASH,
         elevation = 16.dp,
+        clipContent = false,
+        backdropRecorder = dockGlassLayer,
         modifier = Modifier
             .width(DOCK_WIDTH)
             .height(DOCK_HEIGHT)
+            .onGloballyPositioned { coords ->
+                dockRootOrigin = coords.positionInRoot()
+            }
             .graphicsLayer {
-                scaleX = dockSwell
-                scaleY = dockSwell
-                translationX = animatedRubberX
+                scaleX = dockScaleX
+                scaleY = dockScaleY
+                translationX = stretchValue
             }
             .pointerInput(dockWidthPx, maxLensOffsetPx) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val downX = down.position.x
-                    // 中央圆形加号区域由子按钮独立接管，底栏轨道不抢占事件
+                    // 中央圆形加号区域由 ElasticPress 圆形按钮独立接管
                     val centerMinX = innerPadPx + tabWidthPx
                     val centerMaxX = dockWidthPx - innerPadPx - tabWidthPx
                     if (downX in centerMinX..centerMaxX) {
                         return@awaitEachGesture
                     }
 
-                    isDockPressed = true
-                    touchGlowPoint = down.position
+                    val initialTab = if (downX < dockWidthPx * 0.5f) AppTab.HOME else AppTab.SETTINGS
+                    var trackedTab = initialTab
                     val startX = downX
                     var lastPosition = down.position
-                    var movedBeyondSlop = false
-                    val dockHeightPx = size.height.toFloat()
-                    val tapVerticalMarginPx = with(density) { 24.dp.toPx() }
+                    var isDragging = false
+                    var releasedCleanly = false
+                    val tapVerticalMarginPx = with(density) { 26.dp.toPx() }
+                    val velocityTracker = VelocityTracker().apply {
+                        addPosition(down.uptimeMillis, down.position)
+                    }
+
+                    physics.onPointerDown(
+                        targetPos = if (initialTab == AppTab.HOME) 0f else 1f,
+                        localPos = down.position
+                    )
 
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         lastPosition = change.position
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
                         if (!change.pressed) {
+                            releasedCleanly = !change.isConsumed
                             break
                         }
-                        touchGlowPoint = change.position
+                        physics.glowCenter = change.position
                         val deltaX = change.position.x - startX
-                        if (!movedBeyondSlop && abs(deltaX) > dragSlopPx) {
-                            movedBeyondSlop = true
-                            isDraggingLens = true
+                        if (!isDragging && abs(deltaX) > dragSlopPx) {
+                            isDragging = true
                         }
-                        if (movedBeyondSlop) {
+                        if (isDragging) {
                             change.consume()
-                            val localTrackX = change.position.x - innerPadPx - tabWidthPx * 0.5f
-                            val rawFraction = localTrackX / maxLensOffsetPx
-                            val clamped = rawFraction.coerceIn(0f, 1f)
-                            val overshoot = when {
-                                rawFraction < 0f -> rawFraction * maxLensOffsetPx
-                                rawFraction > 1f -> (rawFraction - 1f) * maxLensOffsetPx
-                                else -> 0f
+                            val localX = change.position.x - innerPadPx - tabWidthPx * 0.5f
+                            val rawPos = localX / maxLensOffsetPx
+                            val bandedPos = when {
+                                rawPos < 0f -> rubberBandDragOffset(rawPos, OVERDRAG_LIMIT)
+                                rawPos > 1f -> 1f + rubberBandDragOffset(rawPos - 1f, OVERDRAG_LIMIT)
+                                else -> rawPos
                             }
-                            rubberOffsetX = rubberBandDragOffset(overshoot, rubberLimitPx)
-                            scope.launch {
-                                lensFraction.snapTo(clamped)
+                            val edgeOvershoot = change.position.x - change.position.x.coerceIn(0f, dockWidthPx)
+                            val rubberStretch = rubberBandDragOffset(edgeOvershoot, pullLimitPx)
+                            physics.onPointerDrag(
+                                dragPosition = bandedPos,
+                                localPos = change.position,
+                                rubberStretchPx = rubberStretch
+                            )
+                            val crossedTab = if (bandedPos < 0.5f) AppTab.HOME else AppTab.SETTINGS
+                            if (crossedTab != trackedTab) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                trackedTab = crossedTab
                             }
                         }
                     }
 
-                    val releasedInsideTapZone = lastPosition.y in -tapVerticalMarginPx..(dockHeightPx + tapVerticalMarginPx)
-                    val targetTab = if (movedBeyondSlop) {
-                        if (lensFraction.value < 0.5f) AppTab.HOME else AppTab.SETTINGS
-                    } else if (releasedInsideTapZone) {
-                        if (downX < dockWidthPx * 0.5f) AppTab.HOME else AppTab.SETTINGS
+                    // 复刻 FlClash _fling：轻甩 100ms 速度前瞻投射至目标标签
+                    val committedTab: AppTab? = if (isDragging) {
+                        val vx = velocityTracker.calculateVelocity().x
+                        val lead = (vx / maxLensOffsetPx) * FLING_PROJECTION_SEC
+                        val projected = (physics.lens.target + lead).coerceIn(0f, 1f)
+                        val flingTab = if (projected < 0.5f) AppTab.HOME else AppTab.SETTINGS
+                        if (flingTab != trackedTab) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        flingTab
+                    } else if (releasedCleanly &&
+                        lastPosition.y in -tapVerticalMarginPx..(dockHeightPx + tapVerticalMarginPx)
+                    ) {
+                        initialTab
                     } else {
                         null
                     }
 
-                    isDockPressed = false
-                    isDraggingLens = false
-                    rubberOffsetX = 0f
+                    val finalTab = committedTab ?: latestCurrentTab
+                    physics.onPointerRelease(if (finalTab == AppTab.HOME) 0f else 1f)
 
-                    if (targetTab != null && targetTab != latestCurrentTab) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        latestOnSelectTab(targetTab)
-                    } else if (targetTab != null && !movedBeyondSlop) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        latestOnReselectTab(targetTab)
-                    } else {
-                        scope.launch {
-                            lensFraction.animateTo(
-                                targetValue = if (latestCurrentTab == AppTab.HOME) 0f else 1f,
-                                animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f)
-                            )
+                    if (committedTab != null) {
+                        if (committedTab != latestCurrentTab) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnSelectTab(committedTab)
+                        } else if (!isDragging) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnReselectTab(committedTab)
                         }
                     }
                 }
@@ -578,68 +946,201 @@ private fun LiquidGlassNavigationDock(
                 .fillMaxSize()
                 .padding(DOCK_INNER_PADDING)
         ) {
-            // 1. 滑动液态玻璃选中透镜（位于中央圆形按钮之下，滑动时从加号背后流过）
-            val (jellyScaleX, jellyScaleY) = computeLensJellyScale(
-                fraction = lensFraction.value,
-                pressLift = pressLift
-            )
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = (lensFraction.value * maxLensOffsetPx).roundToInt(),
-                            y = 0
-                        )
-                    }
-                    .width(TAB_SLOT_WIDTH)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        scaleX = jellyScaleX
-                        scaleY = jellyScaleY
-                    }
-                    .background(brush = lensFillBrush, shape = AppleCorners.PillShape)
-                    .border(
-                        width = 0.85.dp,
-                        brush = lensRimBrush,
-                        shape = AppleCorners.PillShape
+            val lensPath = Path().apply {
+                val r = lensRect.height * 0.5f
+                addRoundRect(
+                    RoundRect(
+                        left = lensRect.left,
+                        top = lensRect.top,
+                        right = lensRect.right,
+                        bottom = lensRect.bottom,
+                        cornerRadius = CornerRadius(r, r)
                     )
-                    .clip(AppleCorners.PillShape)
-            )
+                )
+            }
 
-            // 2. 前景三槽位：左首页 · 中圆形加号 · 右设置齿轮
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // 左：首页
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+            // 层 1：静止期选中磨砂托盘（随水滴抬起平滑消融为透明）
+            if (platterTint.alpha > 0.002f) {
+                Box(
                     modifier = Modifier
-                        .width(TAB_SLOT_WIDTH)
-                        .fillMaxHeight()
-                ) {
-                    HomeHouseIcon(
-                        color = homeTint,
-                        modifier = Modifier.size(22.dp)
+                        .offset {
+                            IntOffset(
+                                x = lensRect.left.roundToInt(),
+                                y = lensRect.top.roundToInt()
+                            )
+                        }
+                        .size(
+                            width = with(density) { lensRect.width.toDp() },
+                            height = with(density) { lensRect.height.toDp() }
+                        )
+                        .background(color = platterTint, shape = AppleCorners.PillShape)
+                )
+            }
+
+            // 层 2：抬起的 3D 水晶水滴透镜（_GlassLens：外折放大 -4.3dp + 6.5dp 棱边色散 + 浮空阴影）
+            if (clampedLift > 0.005f) {
+                val lensWidthDp = with(density) { lensRect.width.toDp() }
+                val lensHeightDp = with(density) { lensRect.height.toDp() }
+                val shadowAlpha = (if (isDark) 0.24f else 0.10f) * clampedLift
+                val lensFallBackRim = if (isDark) {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.42f * clampedLift),
+                            Color.White.copy(alpha = 0.06f * clampedLift),
+                            Color.White.copy(alpha = 0.26f * clampedLift)
+                        )
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "首页",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 13.sp
-                        ),
-                        color = homeTint,
-                        softWrap = false,
-                        maxLines = 1
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.92f * clampedLift),
+                            Color(0xFF007AFF).copy(alpha = 0.08f * clampedLift),
+                            Color.White.copy(alpha = 0.65f * clampedLift)
+                        )
                     )
                 }
 
-                Spacer(modifier = Modifier.width(CENTER_ADD_GAP))
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = lensRect.left.roundToInt(),
+                                y = lensRect.top.roundToInt()
+                            )
+                        }
+                        .size(width = lensWidthDp, height = lensHeightDp)
+                        .shadow(
+                            elevation = (8f * clampedLift).dp,
+                            shape = AppleCorners.PillShape,
+                            clip = false,
+                            ambientColor = Color.Black.copy(alpha = shadowAlpha),
+                            spotColor = Color.Black.copy(alpha = shadowAlpha)
+                        )
+                ) {
+                    if (raisedLensRenderEffect != null) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    clip = true
+                                    shape = AppleCorners.PillShape
+                                    renderEffect = raisedLensRenderEffect
+                                }
+                                .drawBehind {
+                                    // 先画页面真实背景（覆盖水滴溢出底栏上下边缘的 3dp 区域），再叠底栏磨砂玻璃
+                                    if (backdropState != null) {
+                                        val pageOffX = (dockRootOrigin.x - backdropState.hostRootOrigin.x) +
+                                            innerPadPx + lensRect.left
+                                        val pageOffY = (dockRootOrigin.y - backdropState.hostRootOrigin.y) +
+                                            innerPadPx + lensRect.top
+                                        translate(left = -pageOffX, top = -pageOffY) {
+                                            drawLayer(backdropState.layer)
+                                        }
+                                    }
+                                    translate(
+                                        left = -(innerPadPx + lensRect.left),
+                                        top = -(innerPadPx + lensRect.top)
+                                    ) {
+                                        drawLayer(dockGlassLayer)
+                                    }
+                                }
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(AppleCorners.PillShape)
+                                .background(
+                                    brush = Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = (if (isDark) 0.18f else 0.42f) * clampedLift),
+                                            Color.Transparent,
+                                            Color.White.copy(alpha = (if (isDark) 0.10f else 0.22f) * clampedLift)
+                                        )
+                                    )
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    brush = lensFallBackRim,
+                                    shape = AppleCorners.PillShape
+                                )
+                        )
+                    }
+                }
+            }
 
-                // 中：圆形加号按钮
+            // 层 3A：透镜外侧剪裁（ClipOp.Difference）— 原色 1.0× 图标与文字
+            DockTabItemsRow(
+                iconAndLabelColor = inactiveColor,
+                magnification = 1f,
+                gearRotation = gearRotation,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        clipPath(path = lensPath, clipOp = ClipOp.Difference) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
+            )
+
+            // 层 3B：透镜内侧剪裁（ClipOp.Intersect）— 强调色 + 随抬起实时放大至 1.16× + AGSL 棱边色散弯曲
+            if (lensContentRenderEffect != null) {
+                // 离屏录制 1.16× 放大后的强调色图标与文字（不直接绘制到屏幕上），交由水滴透镜着色器弯曲折射后输出
+                DockTabItemsRow(
+                    iconAndLabelColor = primaryColor,
+                    magnification = 1f + LENS_MAGNIFY * clampedLift,
+                    gearRotation = gearRotation,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            magnifiedItemsLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                )
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = lensRect.left.roundToInt(),
+                                y = lensRect.top.roundToInt()
+                            )
+                        }
+                        .size(
+                            width = with(density) { lensRect.width.toDp() },
+                            height = with(density) { lensRect.height.toDp() }
+                        )
+                        .graphicsLayer {
+                            clip = true
+                            shape = AppleCorners.PillShape
+                            renderEffect = lensContentRenderEffect
+                        }
+                        .drawBehind {
+                            translate(left = -lensRect.left, top = -lensRect.top) {
+                                drawLayer(magnifiedItemsLayer)
+                            }
+                        }
+                )
+            } else {
+                DockTabItemsRow(
+                    iconAndLabelColor = primaryColor,
+                    magnification = 1f + LENS_MAGNIFY * clampedLift,
+                    gearRotation = gearRotation,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            clipPath(path = lensPath, clipOp = ClipOp.Intersect) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                )
+            }
+
+            // 层 4：正中独立圆形加号按钮（ElasticPress 弹簧膨胀 + 拖拽拉伸，永不被透镜遮挡）
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+            ) {
                 CenterAddCircleButton(
                     isDark = isDark,
                     onClick = {
@@ -647,61 +1148,148 @@ private fun LiquidGlassNavigationDock(
                         onQuickAddClick()
                     }
                 )
-
-                Spacer(modifier = Modifier.width(CENTER_ADD_GAP))
-
-                // 右：设置（齿轮）
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .width(TAB_SLOT_WIDTH)
-                        .fillMaxHeight()
-                ) {
-                    SettingsGearIcon(
-                        color = settingsTint,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .graphicsLayer {
-                                rotationZ = gearRotation
-                            }
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "设置",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 13.sp
-                        ),
-                        color = settingsTint,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                }
             }
         }
     }
 }
 
 /**
- * 底栏正中独立圆形液态玻璃加号按钮
+ * 仅渲染左右两枚导航标签（左首页 · 中间预留圆形加号空槽 · 右设置齿轮），供内外双层剪裁精准对齐
+ */
+@Composable
+private fun DockTabItemsRow(
+    iconAndLabelColor: Color,
+    magnification: Float,
+    gearRotation: Float,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+    ) {
+        // 左：首页
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .width(TAB_SLOT_WIDTH)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    scaleX = magnification
+                    scaleY = magnification
+                }
+        ) {
+            HomeHouseIcon(
+                color = iconAndLabelColor,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "首页",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 13.sp
+                ),
+                color = iconAndLabelColor,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+
+        Spacer(modifier = Modifier.width(CENTER_ADD_GAP + CENTER_ADD_SIZE + CENTER_ADD_GAP))
+
+        // 右：设置（齿轮）
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .width(TAB_SLOT_WIDTH)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    scaleX = magnification
+                    scaleY = magnification
+                }
+        ) {
+            SettingsGearIcon(
+                color = iconAndLabelColor,
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer {
+                        rotationZ = gearRotation
+                    }
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "设置",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 13.sp
+                ),
+                color = iconAndLabelColor,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * 底栏正中独立圆形液态玻璃加号按钮（完整复刻 FlClash ElasticPress 弹簧膨胀 + 指尖牵拉物理）
  */
 @Composable
 private fun CenterAddCircleButton(
     isDark: Boolean,
     onClick: () -> Unit
 ) {
+    val density = LocalDensity.current
     val latestOnClick by rememberUpdatedState(onClick)
-    var isPressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = 460f
-        ),
-        label = "center_add_circle_scale"
-    )
+    val buttonSizePx = with(density) { CENTER_ADD_SIZE.toPx() }
+    val pullLimitPx = buttonSizePx * PULL_LIMIT_RATIO
+    val maxSwellRatio = min(PRESS_GROWTH_RATIO * 2f, with(density) { 10.dp.toPx() } / buttonSizePx)
+
+    val liftSpring = remember { PhysicsSpring(0f, restTolerance = 0.001f) }
+    val pullXSpring = remember { PhysicsSpring(0f, restTolerance = 0.05f) }
+    val pullYSpring = remember { PhysicsSpring(0f, restTolerance = 0.05f) }
+    val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
+    var releasing by remember { mutableStateOf(false) }
+    var buttonTick by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(liftSpring, pullXSpring, pullYSpring) {
+        while (true) {
+            if (liftSpring.isSettled && pullXSpring.isSettled && pullYSpring.isSettled && !releasing) {
+                wakeChannel.receive()
+            }
+            var lastNanos = 0L
+            while (!liftSpring.isSettled || !pullXSpring.isSettled || !pullYSpring.isSettled || releasing) {
+                withFrameNanos { frameNanos ->
+                    val dt = if (lastNanos == 0L) {
+                        1f / 120f
+                    } else {
+                        ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.032f)
+                    }
+                    lastNanos = frameNanos
+                    liftSpring.step(dt)
+                    pullXSpring.step(dt)
+                    pullYSpring.step(dt)
+                    // 快点时先弹升至峰值再回落，与 FlClash ElasticPress._settle 完全一致
+                    if (releasing && liftSpring.value >= LIFT_SNAP) {
+                        releasing = false
+                        liftSpring.springTo(0f, DOCK_PRESS_SPRING)
+                    }
+                    buttonTick++
+                }
+            }
+        }
+    }
+
+    @Suppress("UNUSED_VARIABLE")
+    val tick = buttonTick
+    val swell = 1f + liftSpring.value * maxSwellRatio
+    val scaleX = swell * (1f + abs(pullXSpring.value) / buttonSizePx * PULL_STRETCH)
+    val scaleY = swell * (1f + abs(pullYSpring.value) / buttonSizePx * PULL_STRETCH)
+
     val topColor = if (isDark) AppleBlueDark else AppleBlueLight
     val bottomColor = if (isDark) Color(0xFF0064E0) else Color(0xFF005ED1)
     val buttonBrush = remember(isDark) {
@@ -721,14 +1309,16 @@ private fun CenterAddCircleButton(
         modifier = Modifier
             .size(CENTER_ADD_SIZE)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                this.scaleX = scaleX
+                this.scaleY = scaleY
+                translationX = pullXSpring.value
+                translationY = pullYSpring.value
             }
             .shadow(
-                elevation = 8.dp,
+                elevation = (8f + 4f * liftSpring.value.coerceIn(0f, 1f)).dp,
                 shape = CircleShape,
-                ambientColor = topColor.copy(alpha = 0.42f),
-                spotColor = topColor.copy(alpha = 0.42f)
+                ambientColor = topColor.copy(alpha = 0.44f),
+                spotColor = topColor.copy(alpha = 0.44f)
             )
             .clip(CircleShape)
             .background(brush = buttonBrush)
@@ -737,20 +1327,48 @@ private fun CenterAddCircleButton(
                 brush = rimBrush,
                 shape = CircleShape
             )
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        isPressed = true
-                        val released = tryAwaitRelease()
-                        isPressed = false
-                        if (released) {
-                            latestOnClick()
+            .pointerInput(buttonSizePx) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    val origin = down.position
+                    var lastPos = origin
+                    releasing = false
+                    liftSpring.springTo(1f, DOCK_PRESS_SPRING)
+                    wakeChannel.trySend(Unit)
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        lastPos = change.position
+                        if (!change.pressed) {
+                            break
                         }
+                        change.consume()
+                        val pull = change.position - origin
+                        pullXSpring.springTo(rubberBandDragOffset(pull.x, pullLimitPx), DOCK_TRACK_SPRING)
+                        pullYSpring.springTo(rubberBandDragOffset(pull.y, pullLimitPx), DOCK_TRACK_SPRING)
+                        wakeChannel.trySend(Unit)
                     }
-                )
+
+                    pullXSpring.springTo(0f, DOCK_PRESS_SPRING)
+                    pullYSpring.springTo(0f, DOCK_PRESS_SPRING)
+                    releasing = true
+                    if (liftSpring.value >= LIFT_SNAP) {
+                        releasing = false
+                        liftSpring.springTo(0f, DOCK_PRESS_SPRING)
+                    }
+                    wakeChannel.trySend(Unit)
+
+                    val slop = buttonSizePx * 0.45f
+                    if (lastPos.x in -slop..(buttonSizePx + slop) &&
+                        lastPos.y in -slop..(buttonSizePx + slop)
+                    ) {
+                        latestOnClick()
+                    }
+                }
             }
     ) {
-        // 顶部柔和液态高光反光 + 粗圆润白色加号
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -810,7 +1428,6 @@ private fun LiquidGlassBatchActionDock(
                 .fillMaxHeight()
                 .padding(horizontal = 8.dp)
         ) {
-            // 左侧 48dp 红色圆形删除按钮
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -836,7 +1453,6 @@ private fun LiquidGlassBatchActionDock(
                 )
             }
 
-            // 右侧 48dp 绿色「确认已取 (N)」胶囊按钮
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -946,7 +1562,6 @@ private fun HomeHouseIcon(
             val h = size.height
             val housePath = Path().apply {
                 fillType = PathFillType.EvenOdd
-                // 柔和圆角屋顶五边形轮廓
                 moveTo(w * 0.44f, h * 0.12f)
                 quadraticTo(w * 0.50f, h * 0.07f, w * 0.56f, h * 0.12f)
                 lineTo(w * 0.87f, h * 0.36f)
@@ -959,7 +1574,6 @@ private fun HomeHouseIcon(
                 quadraticTo(w * 0.09f, h * 0.39f, w * 0.13f, h * 0.36f)
                 close()
 
-                // 居中竖向圆角胶囊门洞镂空
                 val doorHalfW = w * 0.068f
                 addRoundRect(
                     RoundRect(
