@@ -18,7 +18,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,10 +90,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -145,7 +140,6 @@ private const val LANZOU_PASSWORD = "43tf"
 fun SettingsScreen(
     settings: AppSettings,
     hasSmsPermission: Boolean,
-    onBack: () -> Unit,
     onRequestSmsPermission: () -> Unit,
     onToggleCainiaoAppBanner: (Boolean) -> Unit,
     onToggleCainiaoBanner: (Boolean) -> Unit,
@@ -187,9 +181,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "2.8.1" }
+            info.versionName.orEmpty().ifBlank { "3.0.0" }
         } catch (_: Exception) {
-            "2.8.1"
+            "3.0.0"
         }
     }
 
@@ -235,69 +229,38 @@ fun SettingsScreen(
             start = 16.dp,
             end = 16.dp,
             top = 12.dp,
-            bottom = 28.dp + navBarBottom
+            bottom = 112.dp + navBarBottom
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 顶部栏：仅保留带灰色底色圆圈的小于号返回功能（小于号严格几何居中），「设置」二字静态展示无点击联动
+        // 顶部栏：与首页「取件码」标题层级与基线 1:1 对齐（返回/切换由底部悬浮液态玻璃底栏统一承接）
         item(key = "settings_header") {
-            val iconColor = MaterialTheme.colorScheme.onBackground
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 2.dp)
-                    .height(40.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(
-                            MaterialTheme.colorScheme.onSurface.copy(
-                                alpha = if (isDark) 0.14f else 0.08f
-                            )
-                        )
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onBack()
-                        }
+                        .fillMaxWidth()
+                        .height(40.dp)
                 ) {
-                    Canvas(modifier = Modifier.size(16.dp)) {
-                        val w = size.width
-                        val h = size.height
-                        // 严格以圆心 (0.50w, 0.50h) 对称绘制小于号 `<`
-                        val xLeft = w * 0.32f
-                        val xRight = w * 0.68f
-                        val yTop = h * 0.16f
-                        val yMid = h * 0.50f
-                        val yBottom = h * 0.84f
-                        val path = Path().apply {
-                            moveTo(xRight, yTop)
-                            lineTo(xLeft, yMid)
-                            lineTo(xRight, yBottom)
-                        }
-                        drawPath(
-                            path = path,
-                            color = iconColor,
-                            style = Stroke(
-                                width = 2.3.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
-                            )
-                        )
-                    }
+                    Text(
+                        text = "设置",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
                 Text(
-                    text = "设置",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    softWrap = false,
-                    maxLines = 1
+                    text = "自定义首页布局、识别规则与快捷入口",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
         }
