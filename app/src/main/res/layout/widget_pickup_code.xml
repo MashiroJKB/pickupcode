@@ -118,7 +118,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="top"
             android:divider="@android:color/transparent"
-            android:dividerHeight="6dp"
+            android:dividerHeight="0dp"
             android:scrollbars="none" />
 
         <TextView

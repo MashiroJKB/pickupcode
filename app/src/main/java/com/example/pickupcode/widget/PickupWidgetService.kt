@@ -14,12 +14,24 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
+internal enum class WidgetRowPosition {
+    SINGLE,
+    GROUP_TOP,
+    GROUP_MIDDLE,
+    GROUP_BOTTOM
+}
+
 internal data class WidgetDisplayRow(
     val id: Long,
     val stationHeaderText: String,
     val code: String,
-    val productName: String
-)
+    val productName: String,
+    val groupCount: Int = 1,
+    val position: WidgetRowPosition = WidgetRowPosition.SINGLE
+) {
+    val stableCollectionId: Long
+        get() = (id shl 2) or position.ordinal.toLong()
+}
 
 internal data class WidgetSnapshot(
     val totalPendingCount: Int,
@@ -33,6 +45,54 @@ internal data class WidgetSnapshot(
 )
 
 private const val MAX_WIDGET_ROWS = 100
+
+/**
+ * 将按快递房分好组的待取包裹转换为桌面小组件无缝合并卡片行列表：
+ * - 单件快递房使用 SINGLE（四角圆角独立卡）
+ * - 多件快递房首行使用 GROUP_TOP（展示快递房标题与件数徽章 + 首条取件码）
+ * - 中间行使用 GROUP_MIDDLE，末行使用 GROUP_BOTTOM（底部圆角封口）
+ * - 若命中 maxRows 截断上限，自动将最后一条可见行收敛为 SINGLE 或 GROUP_BOTTOM 避免开底
+ */
+internal fun buildGroupedWidgetRows(
+    groupedStations: List<Pair<String, List<PickupItemEntity>>>,
+    maxRows: Int = MAX_WIDGET_ROWS
+): List<WidgetDisplayRow> {
+    if (maxRows <= 0) return emptyList()
+    val result = mutableListOf<WidgetDisplayRow>()
+    for ((stationLabel, sortedItems) in groupedStations) {
+        if (sortedItems.isEmpty()) continue
+        val remaining = maxRows - result.size
+        if (remaining <= 0) break
+
+        val totalGroupCount = sortedItems.size
+        val visibleItems = if (sortedItems.size > remaining) {
+            sortedItems.take(remaining)
+        } else {
+            sortedItems
+        }
+        val visibleCount = visibleItems.size
+        for (index in visibleItems.indices) {
+            val item = visibleItems[index]
+            val position = when {
+                visibleCount == 1 -> WidgetRowPosition.SINGLE
+                index == 0 -> WidgetRowPosition.GROUP_TOP
+                index == visibleCount - 1 -> WidgetRowPosition.GROUP_BOTTOM
+                else -> WidgetRowPosition.GROUP_MIDDLE
+            }
+            result.add(
+                WidgetDisplayRow(
+                    id = item.id,
+                    stationHeaderText = stationLabel,
+                    code = item.code,
+                    productName = item.productName,
+                    groupCount = totalGroupCount,
+                    position = position
+                )
+            )
+        }
+    }
+    return result
+}
 
 internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
     withContext(Dispatchers.IO) {
@@ -52,45 +112,22 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                     if (stationNum == 0) -1
                     else orderMap[stationNum] ?: (1000 + stationNum)
                 }
-
-            val result = mutableListOf<WidgetDisplayRow>()
-            for ((stationNum, groupItems) in sortedGroups) {
-                val rule = rulesByNum[stationNum]
-                val stationLabel = if (stationNum > 0) {
-                    val symbol = rule?.circleSymbol ?: PickupItemEntity.stationCircleSymbolFor(stationNum)
-                    val name = rule?.displayName ?: "${stationNum}号快递房"
-                    "$symbol $name"
-                } else {
-                    "？ 待分类快递房"
-                }
-
-                val sortedItems = groupItems.sortedWith(PickupItemEntity.NaturalCodeComparator)
-                for (item in sortedItems) {
-                    result.add(
-                        WidgetDisplayRow(
-                            id = item.id,
-                            stationHeaderText = stationLabel,
-                            code = item.code,
-                            productName = item.productName
-                        )
-                    )
-                    if (result.size >= MAX_WIDGET_ROWS) {
-                        return@withContext WidgetSnapshot(
-                            totalPendingCount = totalCount,
-                            rows = result,
-                            showCainiaoApp = settings.showCainiaoAppIdentityBanner,
-                            showCainiao = settings.showCainiaoIdentityBanner,
-                            showTaobao = settings.showTaobaoIdentityBanner,
-                            showPinduoduo = settings.showPinduoduoIdentityBanner,
-                            showJd = settings.showJdIdentityBanner,
-                            showDouyin = settings.showDouyinIdentityBanner
-                        )
+                .map { (stationNum, groupItems) ->
+                    val rule = rulesByNum[stationNum]
+                    val stationLabel = if (stationNum > 0) {
+                        val symbol = rule?.circleSymbol ?: PickupItemEntity.stationCircleSymbolFor(stationNum)
+                        val name = rule?.displayName ?: "${stationNum}号快递房"
+                        "$symbol $name"
+                    } else {
+                        "？ 待分类快递房"
                     }
+                    stationLabel to groupItems.sortedWith(PickupItemEntity.NaturalCodeComparator)
                 }
-            }
+
+            val rows = buildGroupedWidgetRows(sortedGroups, MAX_WIDGET_ROWS)
             WidgetSnapshot(
                 totalPendingCount = totalCount,
-                rows = result,
+                rows = rows,
                 showCainiaoApp = settings.showCainiaoAppIdentityBanner,
                 showCainiao = settings.showCainiaoIdentityBanner,
                 showTaobao = settings.showTaobaoIdentityBanner,
@@ -107,16 +144,27 @@ internal fun buildWidgetItemRemoteViews(
     context: Context,
     row: WidgetDisplayRow
 ): RemoteViews {
-    val views = RemoteViews(context.packageName, R.layout.widget_pickup_item)
+    val layoutRes = when (row.position) {
+        WidgetRowPosition.SINGLE -> R.layout.widget_pickup_item
+        WidgetRowPosition.GROUP_TOP -> R.layout.widget_pickup_item_group_top
+        WidgetRowPosition.GROUP_MIDDLE -> R.layout.widget_pickup_item_group_middle
+        WidgetRowPosition.GROUP_BOTTOM -> R.layout.widget_pickup_item_group_bottom
+    }
+    val views = RemoteViews(context.packageName, layoutRes)
 
-    views.setTextViewText(R.id.widget_item_station, row.stationHeaderText)
-    views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 11f)
+    if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
+        views.setTextViewText(R.id.widget_item_station, row.stationHeaderText)
+        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 11f)
+        views.setTextViewText(R.id.widget_item_group_count, "${row.groupCount} 件")
+        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 10f)
+    }
+
     views.setTextViewText(R.id.widget_item_code, row.code)
     views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, 17f)
     views.setTextViewTextSize(R.id.widget_item_btn_done, TypedValue.COMPLEX_UNIT_DIP, 11f)
 
     if (row.productName.isNotBlank()) {
-        views.setTextViewText(R.id.widget_item_product, "· ${row.productName}")
+        views.setTextViewText(R.id.widget_item_product, row.productName.trim())
         views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11f)
         views.setViewVisibility(R.id.widget_item_product, View.VISIBLE)
     } else {
@@ -179,9 +227,10 @@ private class PickupRemoteViewsFactory(
 
     override fun getLoadingView(): RemoteViews? = null
 
-    override fun getViewTypeCount(): Int = 1
+    override fun getViewTypeCount(): Int = WidgetRowPosition.entries.size
 
-    override fun getItemId(position: Int): Long = rows.getOrNull(position)?.id ?: position.toLong()
+    override fun getItemId(position: Int): Long =
+        rows.getOrNull(position)?.stableCollectionId ?: position.toLong()
 
     override fun hasStableIds(): Boolean = true
 }

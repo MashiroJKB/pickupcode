@@ -1,10 +1,14 @@
 package com.example.pickupcode
 
 import android.content.Intent
+import com.example.pickupcode.data.local.PickupItemEntity
 import com.example.pickupcode.ui.components.IdentityCodeType
 import com.example.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import com.example.pickupcode.widget.PickupWidgetProvider
+import com.example.pickupcode.widget.WidgetRowPosition
+import com.example.pickupcode.widget.buildGroupedWidgetRows
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,5 +95,53 @@ class IdentityCodeConfigTest {
             ),
             com.example.pickupcode.data.local.HomeSectionType.parseOrder("pickup_list,pickup_list,unknown")
         )
+    }
+
+    @Test
+    fun `merges same-station widget rows and closes truncated groups cleanly`() {
+        fun item(id: Long, station: Int, code: String) = PickupItemEntity(
+            id = id,
+            code = code,
+            stationNumber = station,
+            rawMessage = "test-$code"
+        )
+
+        val groups = listOf(
+            "① 1号快递房" to listOf(item(1L, 1, "1-1-1001")),
+            "② 2号快递房" to listOf(item(2L, 2, "2-1-1001"), item(3L, 2, "2-1-1002")),
+            "③ 3号快递房" to listOf(item(4L, 3, "3-1-1001"), item(5L, 3, "3-1-1002"), item(6L, 3, "3-1-1003"))
+        )
+
+        val fullRows = buildGroupedWidgetRows(groups, maxRows = 100)
+        assertEquals(6, fullRows.size)
+        assertEquals(
+            listOf(
+                WidgetRowPosition.SINGLE,
+                WidgetRowPosition.GROUP_TOP,
+                WidgetRowPosition.GROUP_BOTTOM,
+                WidgetRowPosition.GROUP_TOP,
+                WidgetRowPosition.GROUP_MIDDLE,
+                WidgetRowPosition.GROUP_BOTTOM
+            ),
+            fullRows.map { it.position }
+        )
+        assertEquals(listOf(1, 2, 2, 3, 3, 3), fullRows.map { it.groupCount })
+        // 同一条记录在分组位置变化时（如 GROUP_TOP -> SINGLE）拥有不同 collectionId，避免桌面视图复用错乱
+        val singleAgain = buildGroupedWidgetRows(
+            listOf("② 2号快递房" to listOf(item(2L, 2, "2-1-1001")))
+        ).single()
+        assertNotEquals(fullRows[1].stableCollectionId, singleAgain.stableCollectionId)
+
+        // 命中 maxRows=4 截断时，3号快递房仅能放 1 条，应自动收敛为 SINGLE 封口
+        val truncated4 = buildGroupedWidgetRows(groups, maxRows = 4)
+        assertEquals(4, truncated4.size)
+        assertEquals(WidgetRowPosition.SINGLE, truncated4[3].position)
+        assertEquals(3, truncated4[3].groupCount)
+
+        // 命中 maxRows=5 截断时，3号快递房能放 2 条，应自动收敛为 GROUP_TOP + GROUP_BOTTOM 封口
+        val truncated5 = buildGroupedWidgetRows(groups, maxRows = 5)
+        assertEquals(5, truncated5.size)
+        assertEquals(WidgetRowPosition.GROUP_TOP, truncated5[3].position)
+        assertEquals(WidgetRowPosition.GROUP_BOTTOM, truncated5[4].position)
     }
 }
