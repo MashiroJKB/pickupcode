@@ -213,7 +213,16 @@ class IdentityCodeConfigTest {
         assertEquals(75f, (liftedStretched.top + liftedStretched.bottom) * 0.5f, 0.01f)
         assertEquals(400f, (liftedStretched.left + liftedStretched.right) * 0.5f, 0.01f)
 
-        // 3. 精确阻尼弹簧稳定收敛且不出现失控越界；长按松手时水滴与底栏同步柔和回弹并具备轻微液态落位缓冲
+        // 3. 锚点解析时间弹簧在 60Hz 与 120Hz 任意帧长下轨迹完全一致，且长按松手具备同步柔和回弹缓冲
+        val spring120 = PhysicsSpring(0f)
+        val spring60 = PhysicsSpring(0f)
+        spring120.springTo(1f, DOCK_TRAVEL_SPRING)
+        spring60.springTo(1f, DOCK_TRAVEL_SPRING)
+        repeat(24) { spring120.step(1f / 120f) }
+        repeat(12) { spring60.step(1f / 60f) }
+        assertEquals(spring120.value, spring60.value, 0.0005f)
+        assertEquals(spring120.velocity, spring60.velocity, 0.005f)
+
         val spring = PhysicsSpring(0f)
         spring.springTo(1f, DOCK_TRAVEL_SPRING)
         var maxOvershoot = 0f
@@ -224,7 +233,7 @@ class IdentityCodeConfigTest {
             }
         }
         assertEquals(1f, spring.value, 0.005f)
-        assertTrue(maxOvershoot < 0.02f)
+        assertTrue(maxOvershoot < 0.025f)
 
         val longPressController = DockPhysicsController(0f)
         longPressController.onPointerDown(0f, androidx.compose.ui.geometry.Offset(50f, 50f))

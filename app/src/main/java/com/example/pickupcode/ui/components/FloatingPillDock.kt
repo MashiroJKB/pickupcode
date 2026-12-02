@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -176,19 +177,21 @@ internal data class DockSpringSpec(
     }
 }
 
-internal val DOCK_TRAVEL_SPRING = DockSpringSpec.fromDurationAndBounce(0.38f, bounce = 0.08f)
+internal val DOCK_TRAVEL_SPRING = DockSpringSpec.fromDurationAndBounce(0.38f, bounce = 0.10f)
 internal val DOCK_FOLLOW_SPRING = DockSpringSpec(stiffness = 1024f, dampingRatio = 0.90f)
-internal val DOCK_LIFT_UP_SPRING = DockSpringSpec.fromDurationAndBounce(0.28f, bounce = 0.14f)
-internal val DOCK_LIFT_DROP_SPRING = DockSpringSpec.fromDurationAndBounce(0.42f, bounce = 0.24f)
+internal val DOCK_LIFT_UP_SPRING = DockSpringSpec.fromDurationAndBounce(0.25f, bounce = 0.12f)
+internal val DOCK_LIFT_DROP_SPRING = DockSpringSpec.fromDurationAndBounce(0.36f, bounce = 0.22f)
 internal val DOCK_JELLY_SPRING = DockSpringSpec(stiffness = 100f, dampingRatio = 0.40f)
-internal val DOCK_PRESS_SPRING = DockSpringSpec(stiffness = 340f, dampingRatio = 0.70f)
-internal val DOCK_RELEASE_SPRING = DockSpringSpec.fromDurationAndBounce(0.40f, bounce = 0.24f)
+internal val DOCK_PRESS_SPRING = DockSpringSpec(stiffness = 311f, dampingRatio = 0.593f)
+internal val DOCK_RELEASE_SPRING = DockSpringSpec(stiffness = 311f, dampingRatio = 0.66f)
 internal val DOCK_TRACK_SPRING = DockSpringSpec.fromDurationAndBounce(0.12f, bounce = 0f)
 internal val DOCK_GLOW_IN_SPRING = DockSpringSpec.fromDurationAndBounce(0.10f, bounce = 0f)
-internal val DOCK_GLOW_OUT_SPRING = DockSpringSpec.fromDurationAndBounce(0.46f, bounce = 0f)
+internal val DOCK_GLOW_OUT_SPRING = DockSpringSpec.fromDurationAndBounce(0.50f, bounce = 0f)
 
 /**
- * 精确解析解阻尼谐振弹簧（支持实时读取精确速度 velocity 与加速度 acceleration，120Hz 任意帧长无条件稳定）
+ * 锚点解析时间阻尼谐振弹簧（与 FlClash/Flutter SpringSimulation 完全同构）：
+ * 每次 springTo 锁定当前位置与速度锚点 (anchorX, anchorV)，按累计时间 t 精确解析求值，
+ * 零累积误差、支持任意 60/90/120Hz 刷新率无条件稳定。
  */
 internal class PhysicsSpring(
     initialValue: Float,
@@ -206,11 +209,18 @@ internal class PhysicsSpring(
         private set
 
     private var spec: DockSpringSpec = DOCK_TRAVEL_SPRING
+    private var anchorX: Float = 0f
+    private var anchorV: Float = 0f
+    private var elapsedSec: Float = 0f
 
     fun springTo(newTarget: Float, newSpec: DockSpringSpec) {
+        val omega = sqrt(newSpec.stiffness)
         target = newTarget
         spec = newSpec
-        if (abs(value - target) <= restTolerance && abs(velocity) <= restTolerance * 4f) {
+        anchorX = value - newTarget
+        anchorV = velocity
+        elapsedSec = 0f
+        if (abs(anchorX) <= restTolerance && abs(anchorV) <= restTolerance * omega) {
             value = target
             velocity = 0f
             acceleration = 0f
@@ -226,14 +236,18 @@ internal class PhysicsSpring(
         target = newValue
         velocity = 0f
         acceleration = 0f
+        anchorX = 0f
+        anchorV = 0f
+        elapsedSec = 0f
         isSettled = true
     }
 
     fun step(dtSec: Float): Boolean {
         if (isSettled) return false
-        val dt = dtSec.coerceIn(0.0005f, 0.05f)
-        val x0 = value - target
-        val v0 = velocity
+        elapsedSec += dtSec.coerceIn(0.0005f, 0.05f)
+        val t = elapsedSec
+        val x0 = anchorX
+        val v0 = anchorV
         val k = spec.stiffness
         val zeta = spec.dampingRatio
         val omega = sqrt(k)
@@ -243,11 +257,11 @@ internal class PhysicsSpring(
         when {
             zeta < 0.9999f -> {
                 val omegaD = omega * sqrt(1f - zeta * zeta)
-                val decay = exp(-zeta * omega * dt)
+                val decay = exp(-zeta * omega * t)
                 val c1 = x0
                 val c2 = (v0 + zeta * omega * x0) / omegaD
-                val cosT = cos(omegaD * dt)
-                val sinT = sin(omegaD * dt)
+                val cosT = cos(omegaD * t)
+                val sinT = sin(omegaD * t)
                 nextX = decay * (c1 * cosT + c2 * sinT)
                 nextV = decay * ((c2 * omegaD - c1 * zeta * omega) * cosT -
                     (c1 * omegaD + c2 * zeta * omega) * sinT)
@@ -259,18 +273,18 @@ internal class PhysicsSpring(
                 val r2 = -zeta * omega - root
                 val c2 = (r1 * x0 - v0) / (r1 - r2)
                 val c1 = x0 - c2
-                val e1 = exp(r1 * dt)
-                val e2 = exp(r2 * dt)
+                val e1 = exp(r1 * t)
+                val e2 = exp(r2 * t)
                 nextX = c1 * e1 + c2 * e2
                 nextV = c1 * r1 * e1 + c2 * r2 * e2
             }
 
             else -> {
-                val decay = exp(-omega * dt)
+                val decay = exp(-omega * t)
                 val c1 = x0
                 val c2 = v0 + omega * x0
-                nextX = decay * (c1 + c2 * dt)
-                nextV = decay * (c2 - omega * (c1 + c2 * dt))
+                nextX = decay * (c1 + c2 * t)
+                nextV = decay * (c2 - omega * (c1 + c2 * t))
             }
         }
 
@@ -278,7 +292,7 @@ internal class PhysicsSpring(
         velocity = nextV
         acceleration = k * (target - value) - spec.damping * velocity
 
-        if (abs(value - target) <= restTolerance && abs(velocity) <= restTolerance * 4f) {
+        if (abs(nextX) <= restTolerance && abs(nextV) <= restTolerance * omega) {
             value = target
             velocity = 0f
             acceleration = 0f
@@ -668,6 +682,19 @@ private fun LiquidGlassNavigationDock(
     val dragSlopPx = with(density) { 10.dp.toPx() }
     val maxPressGrowthPx = with(density) { MAX_PRESS_GROWTH_DP.dp.toPx() }
     val dockMaxSwell = min(PRESS_GROWTH_RATIO * 2f, maxPressGrowthPx / dockWidthPx)
+    val glowBaseReachPx = with(density) { GLOW_REACH_DP.dp.toPx() }
+
+    // 静态固定测量尺寸（静止托盘 = 107x54dp；抬起水晶水滴 = 122x69dp），动画全程零布局零重组，仅在 GPU graphicsLayer 内亚像素缩放平移
+    val restWidthPx = tabWidthPx.roundToInt().coerceAtLeast(1)
+    val restHeightPx = innerHeightPx.roundToInt().coerceAtLeast(1)
+    val raisedWidthPx = (tabWidthPx + lensGrowthPx * 2f).roundToInt().coerceAtLeast(1)
+    val raisedHeightPx = (innerHeightPx + lensGrowthPx * 2f).roundToInt().coerceAtLeast(1)
+    val raisedBaseLeftPx = ((tabWidthPx - raisedWidthPx) * 0.5f).roundToInt()
+    val raisedBaseTopPx = ((innerHeightPx - raisedHeightPx) * 0.5f).roundToInt()
+    val restStaticCenterX = restWidthPx * 0.5f
+    val restStaticCenterY = restHeightPx * 0.5f
+    val raisedStaticCenterX = raisedBaseLeftPx + raisedWidthPx * 0.5f
+    val raisedStaticCenterY = raisedBaseTopPx + raisedHeightPx * 0.5f
 
     val physics = remember {
         DockPhysicsController(initialPosition = if (currentTab == AppTab.HOME) 0f else 1f)
@@ -698,57 +725,15 @@ private fun LiquidGlassNavigationDock(
         }
     }
 
-    // 读取物理帧刻，驱动当前悬浮底栏局部作用域重绘（不波及主页/设置页列表）
-    @Suppress("UNUSED_VARIABLE")
-    val tick = physics.frameTick
-
-    val lensValue = physics.lens.value
-    val liftValue = physics.lift.value.coerceIn(-0.18f, 1.15f)
-    val clampedLift = liftValue.coerceIn(0f, 1f)
-    // Hermite smoothstep 光学淡入/淡出曲线：抬起末段通透、回弹落位尾段丝滑消融，无突兀跳变
-    val opticalLift = clampedLift * clampedLift * (3f - 2f * clampedLift)
-    val isLensRaised = clampedLift > 0.001f
-    val jellyValue = physics.jelly.value
-    val swellValue = physics.swell.value
-    val stretchValue = physics.stretch.value
-    val glowValue = physics.glow.value.coerceIn(0f, 1f)
-    val glowSpreadValue = physics.glowSpread.value.coerceIn(0f, 1.2f)
-
-    // 整栏按压微胀 + 越界拉伸变换（复刻 FlClash _RenderPressTransform）
-    val dockScaleBase = 1f + swellValue * dockMaxSwell
-    val dockScaleX = dockScaleBase * (1f + abs(stretchValue) / dockWidthPx * PULL_STRETCH)
-    val dockScaleY = dockScaleBase
-
-    // 触控光晕（按下凝聚在指尖 + 70% 整栏漫射，松手半径扩大 4 倍并随 glow² 淡出）
-    val glowStrength = GLOW_PEAK * glowValue * glowValue
-    val glowRadiusDp = (GLOW_REACH_DP * (1f + GLOW_GROWTH * glowSpreadValue)).dp
-
-    // 精确水滴透镜矩形（相对底栏内区 5dp 偏移，抬起时四周各膨胀 +7.5dp，上下对称溢出底栏 2.5dp）
-    val lensRect = computeLensRectPx(
-        position = lensValue,
-        stretch = jellyValue,
-        lift = liftValue,
-        tabWidthPx = tabWidthPx,
-        innerHeightPx = innerHeightPx,
-        maxLensOffsetPx = maxLensOffsetPx,
-        lensGrowthPx = lensGrowthPx
-    )
-    val lensLeftPx = lensRect.left.roundToInt()
-    val lensTopPx = lensRect.top.roundToInt()
-    val lensWidthPx = lensRect.width.roundToInt().coerceAtLeast(1)
-    val lensHeightPx = lensRect.height.roundToInt().coerceAtLeast(1)
-    val lensSubOffsetX = lensRect.left - lensLeftPx
-    val lensSubOffsetY = lensRect.top - lensTopPx
-
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val inactiveColor = if (isDark) {
-        Color(0xFFE2E8F0).copy(alpha = 0.84f)
-    } else {
-        Color(0xFF0F172A).copy(alpha = 0.88f)
+    // 仅在跨过 0.5 边界时触发一次齿轮旋转状态切换（避免每帧重组）
+    val visualSettingsActive by remember(physics) {
+        derivedStateOf {
+            @Suppress("UNUSED_VARIABLE")
+            val ignored = physics.frameTick
+            physics.lens.value >= 0.5f
+        }
     }
-
-    val visualSettingsActive = lensValue >= 0.5f
-    val gearRotation by animateFloatAsState(
+    val gearRotationState = animateFloatAsState(
         targetValue = if (visualSettingsActive) 45f else 0f,
         animationSpec = spring(
             dampingRatio = 0.72f,
@@ -757,6 +742,44 @@ private fun LiquidGlassNavigationDock(
         label = "dock_gear_rotation"
     )
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = if (isDark) {
+        Color(0xFFE2E8F0).copy(alpha = 0.84f)
+    } else {
+        Color(0xFF0F172A).copy(alpha = 0.88f)
+    }
+    val platterBaseColor = remember(isDark) {
+        if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.085f)
+    }
+    val lensFallBackFillBrush = remember(isDark) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isDark) 0.18f else 0.42f),
+                Color.Transparent,
+                Color.White.copy(alpha = if (isDark) 0.10f else 0.22f)
+            )
+        )
+    }
+    val lensFallBackRimBrush = remember(isDark) {
+        if (isDark) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.42f),
+                    Color.White.copy(alpha = 0.06f),
+                    Color.White.copy(alpha = 0.26f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    Color(0xFF007AFF).copy(alpha = 0.08f),
+                    Color.White.copy(alpha = 0.65f)
+                )
+            )
+        }
+    }
+
     // 录制底栏自身磨砂玻璃表面与透镜内放大图标层，供抬起水滴透镜实现真实二次外折与 3.6dp 色散弯曲
     val dockGlassLayer = rememberGraphicsLayer()
     val magnifiedItemsLayer = rememberGraphicsLayer()
@@ -764,85 +787,128 @@ private fun LiquidGlassNavigationDock(
     val lensContentShader = rememberLiquidGlassRuntimeShader()
     var dockRootOrigin by remember { mutableStateOf(Offset.Zero) }
 
-    // 静止期选中浅底托盘（按 S 曲线与抬起水滴无缝互溶，回弹末端无发灰重叠与突兀切变）
-    val platterBaseColor = if (isDark) {
-        Color.White.copy(alpha = 0.14f)
-    } else {
-        Color(0xFF0F172A).copy(alpha = 0.085f)
-    }
-    val platterTint = platterBaseColor.copy(alpha = platterBaseColor.alpha * (1f - opticalLift))
+    // 预分配复用剪裁路径，动画全程零堆内存分配
+    val outsideClipPath = remember { Path() }
+    val insideClipPath = remember { Path() }
 
     val lensBevelPx = with(density) { 6.5.dp.toPx() }
-    val lensRefractionPx = with(density) { (-4.5f * opticalLift).dp.toPx() }
-    val lensDispersionPx = with(density) { (6.5f * opticalLift).dp.toPx() }
+    val lensRefractionPx = with(density) { (-4.5f).dp.toPx() }
+    val lensDispersionPx = with(density) { 6.5.dp.toPx() }
     val lensRimWidthPx = with(density) { 1.4.dp.toPx() }
     val lensLineWidthPx = with(density) { 0.67.dp.toPx() }
 
-    val raisedLensRenderEffect = if (isLensRaised && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        createLiquidGlassRenderEffect(
-            shader = lensShader,
-            blurEffect = null,
-            widthPx = lensWidthPx.toFloat(),
-            heightPx = lensHeightPx.toFloat(),
-            radiusPx = lensHeightPx * 0.5f,
-            bevelPx = lensBevelPx,
-            refractionPx = lensRefractionPx,
-            dispersionPx = lensDispersionPx,
-            saturation = 1f + 0.04f * opticalLift,
-            brightness = if (isDark) 1f + 0.22f * opticalLift else 1f + 0.04f * opticalLift,
-            tint = Color.Transparent,
-            contrast = 0f,
-            rimStrength = (if (isDark) 0.40f else 0.70f) * opticalLift,
-            rimWidthPx = lensRimWidthPx,
-            rimTail = 0.18f,
-            rimFocus = 0f,
-            rimAdded = 0.36f,
-            endShade = 0.03f * opticalLift,
-            lineWidthPx = lensLineWidthPx,
-            hairline = (if (isDark) 0.22f else 0.14f) * opticalLift,
-            hairlineSide = (if (isDark) 0.22f else 0.16f) * opticalLift
-        )
-    } else {
-        null
+    // 静态缓存水滴透镜 AGSL RenderEffect（仅随尺寸与主题构建一次，120Hz 交互全程零重建零卡顿）
+    val cachedRaisedLensEffect = remember(lensShader, raisedWidthPx, raisedHeightPx, isDark) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lensShader != null) {
+            createLiquidGlassRenderEffect(
+                shader = lensShader,
+                blurEffect = null,
+                widthPx = raisedWidthPx.toFloat(),
+                heightPx = raisedHeightPx.toFloat(),
+                radiusPx = raisedHeightPx * 0.5f,
+                bevelPx = lensBevelPx,
+                refractionPx = lensRefractionPx,
+                dispersionPx = lensDispersionPx,
+                saturation = 1.04f,
+                brightness = if (isDark) 1.22f else 1.04f,
+                tint = Color.Transparent,
+                contrast = 0f,
+                rimStrength = if (isDark) 0.40f else 0.70f,
+                rimWidthPx = lensRimWidthPx,
+                rimTail = 0.18f,
+                rimFocus = 0f,
+                rimAdded = 0.36f,
+                endShade = 0.03f,
+                lineWidthPx = lensLineWidthPx,
+                hairline = if (isDark) 0.22f else 0.14f,
+                hairlineSide = if (isDark) 0.22f else 0.16f
+            )
+        } else {
+            null
+        }
     }
 
     val lensContentBevelPx = with(density) { 11.2.dp.toPx() }
-    val lensContentRefractionPx = with(density) { (14f * opticalLift).dp.toPx() }
-    val lensContentDispersionPx = with(density) { (3.6f * opticalLift).dp.toPx() }
-    val lensContentRenderEffect = if (isLensRaised && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        createLiquidGlassRenderEffect(
-            shader = lensContentShader,
-            blurEffect = null,
-            widthPx = lensWidthPx.toFloat(),
-            heightPx = lensHeightPx.toFloat(),
-            radiusPx = lensHeightPx * 0.5f,
-            bevelPx = lensContentBevelPx,
-            refractionPx = lensContentRefractionPx,
-            dispersionPx = lensContentDispersionPx,
-            saturation = 1.0f,
-            brightness = if (isDark) 1f + 0.24f * opticalLift else 1.0f,
-            tint = Color.Transparent,
-            contrast = 0f,
-            rimStrength = 0f,
-            rimWidthPx = lensRimWidthPx,
-            rimTail = 0f,
-            rimFocus = 0f,
-            rimAdded = 0f,
-            endShade = 0f,
-            lineWidthPx = lensLineWidthPx,
-            hairline = 0f,
-            hairlineSide = 0f
-        )
-    } else {
-        null
+    val lensContentRefractionPx = with(density) { 14f.dp.toPx() }
+    val lensContentDispersionPx = with(density) { 3.6.dp.toPx() }
+    val cachedLensContentEffect = remember(lensContentShader, raisedWidthPx, raisedHeightPx, isDark) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lensContentShader != null) {
+            createLiquidGlassRenderEffect(
+                shader = lensContentShader,
+                blurEffect = null,
+                widthPx = raisedWidthPx.toFloat(),
+                heightPx = raisedHeightPx.toFloat(),
+                radiusPx = raisedHeightPx * 0.5f,
+                bevelPx = lensContentBevelPx,
+                refractionPx = lensContentRefractionPx,
+                dispersionPx = lensContentDispersionPx,
+                saturation = 1.0f,
+                brightness = if (isDark) 1.24f else 1.0f,
+                tint = Color.Transparent,
+                contrast = 0f,
+                rimStrength = 0f,
+                rimWidthPx = lensRimWidthPx,
+                rimTail = 0f,
+                rimFocus = 0f,
+                rimAdded = 0f,
+                endShade = 0f,
+                lineWidthPx = lensLineWidthPx,
+                hairline = 0f,
+                hairlineSide = 0f
+            )
+        } else {
+            null
+        }
     }
+
+    // 抽离纯绘制阶段读取的实时几何/光学辅助闭包（零重组触发）
+    fun currentLensRect(): Rect = computeLensRectPx(
+        position = physics.lens.value,
+        stretch = physics.jelly.value,
+        lift = physics.lift.value.coerceIn(-0.18f, 1.15f),
+        tabWidthPx = tabWidthPx,
+        innerHeightPx = innerHeightPx,
+        maxLensOffsetPx = maxLensOffsetPx,
+        lensGrowthPx = lensGrowthPx
+    )
+
+    fun currentOpticalLift(): Float {
+        val c = physics.lift.value.coerceIn(0f, 1f)
+        return c * c * (3f - 2f * c)
+    }
+
+    val shadowBaseAlpha = if (isDark) 0.20f else 0.06f
 
     FloatingLiquidGlassSurface(
         cornerRadius = AppleCorners.Pill,
-        glowCenter = physics.glowCenter,
-        glowStrength = glowStrength,
-        glowRadius = glowRadiusDp,
-        glowWash = GLOW_WASH,
+        glowOverlay = {
+            @Suppress("UNUSED_VARIABLE")
+            val ignored = physics.frameTick
+            val gv = physics.glow.value.coerceIn(0f, 1f)
+            val strength = GLOW_PEAK * gv * gv
+            if (strength > 0.0005f) {
+                val spread = physics.glowSpread.value.coerceIn(0f, 1.2f)
+                val radiusPx = (glowBaseReachPx * (1f + GLOW_GROWTH * spread) * 1.85f).coerceAtLeast(1f)
+                val center = physics.glowCenter.let {
+                    if (it == Offset.Unspecified) Offset(size.width * 0.5f, size.height * 0.5f) else it
+                }
+                drawRect(
+                    color = Color.White.copy(alpha = (strength * GLOW_WASH).coerceIn(0f, 0.22f))
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = (strength * (1f - GLOW_WASH) * 2.2f).coerceIn(0f, 0.28f)),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = radiusPx
+                    ),
+                    center = center,
+                    radius = radiusPx
+                )
+            }
+        },
         elevation = 16.dp,
         clipContent = false,
         backdropRecorder = dockGlassLayer,
@@ -853,8 +919,13 @@ private fun LiquidGlassNavigationDock(
                 dockRootOrigin = coords.positionInRoot()
             }
             .graphicsLayer {
-                scaleX = dockScaleX
-                scaleY = dockScaleY
+                @Suppress("UNUSED_VARIABLE")
+                val ignored = physics.frameTick
+                val swellValue = physics.swell.value
+                val stretchValue = physics.stretch.value
+                val dockScaleBase = 1f + swellValue * dockMaxSwell
+                scaleX = dockScaleBase * (1f + abs(stretchValue) / dockWidthPx * PULL_STRETCH)
+                scaleY = dockScaleBase
                 translationX = stretchValue
             }
             .pointerInput(dockWidthPx, maxLensOffsetPx) {
@@ -970,213 +1041,280 @@ private fun LiquidGlassNavigationDock(
                 .fillMaxSize()
                 .padding(DOCK_INNER_PADDING)
         ) {
-            val lensPath = Path().apply {
-                val r = lensRect.height * 0.5f
-                addRoundRect(
-                    RoundRect(
-                        left = lensRect.left,
-                        top = lensRect.top,
-                        right = lensRect.right,
-                        bottom = lensRect.bottom,
-                        cornerRadius = CornerRadius(r, r)
+            // 层 1：静止期选中磨砂托盘（静态 107x54dp 测量，120Hz 全程在 GPU graphicsLayer 亚像素缩放平移）
+            Box(
+                modifier = Modifier
+                    .placeUnboundedRect(
+                        leftPx = 0,
+                        topPx = 0,
+                        widthPx = restWidthPx,
+                        heightPx = restHeightPx
                     )
-                )
-            }
+                    .graphicsLayer {
+                        @Suppress("UNUSED_VARIABLE")
+                        val ignored = physics.frameTick
+                        val rect = currentLensRect()
+                        val optical = currentOpticalLift()
+                        translationX = rect.center.x - restStaticCenterX
+                        translationY = rect.center.y - restStaticCenterY
+                        scaleX = (rect.width / restWidthPx).coerceAtLeast(0.2f)
+                        scaleY = (rect.height / restHeightPx).coerceAtLeast(0.2f)
+                        alpha = 1f - optical
+                    }
+                    .background(color = platterBaseColor, shape = AppleCorners.PillShape)
+            )
 
-            // 层 1：静止期选中磨砂托盘（随水滴抬起按 S 曲线消融，叠加亚像素平移消除缓落尾段 1px 抖动）
-            if (platterTint.alpha > 0.002f) {
-                Box(
-                    modifier = Modifier
-                        .placeUnboundedRect(
-                            leftPx = lensLeftPx,
-                            topPx = lensTopPx,
-                            widthPx = lensWidthPx,
-                            heightPx = lensHeightPx
-                        )
-                        .graphicsLayer {
-                            translationX = lensSubOffsetX
-                            translationY = lensSubOffsetY
-                        }
-                        .background(color = platterTint, shape = AppleCorners.PillShape)
-                )
-            }
-
-            // 层 2：抬起的 3D 水晶水滴透镜（统一 isLensRaised 生命周期，杜绝尾段闪现降级白框）
-            if (isLensRaised) {
-                var lensRootOrigin by remember { mutableStateOf(Offset.Unspecified) }
-                val shadowAlpha = (if (isDark) 0.18f else 0.055f) * opticalLift
-                val lensFallBackRim = if (isDark) {
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.42f * opticalLift),
-                            Color.White.copy(alpha = 0.06f * opticalLift),
-                            Color.White.copy(alpha = 0.26f * opticalLift)
-                        )
+            // 层 2：抬起的 3D 水晶水滴透镜（静态 122x69dp 测量 + 静态缓存 AGSL 管线，零布局零重组 120Hz 丝滑回弹）
+            Box(
+                modifier = Modifier
+                    .placeUnboundedRect(
+                        leftPx = raisedBaseLeftPx,
+                        topPx = raisedBaseTopPx,
+                        widthPx = raisedWidthPx,
+                        heightPx = raisedHeightPx
                     )
-                } else {
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.92f * opticalLift),
-                            Color(0xFF007AFF).copy(alpha = 0.08f * opticalLift),
-                            Color.White.copy(alpha = 0.65f * opticalLift)
-                        )
-                    )
-                }
+                    .graphicsLayer {
+                        @Suppress("UNUSED_VARIABLE")
+                        val ignored = physics.frameTick
+                        val rect = currentLensRect()
+                        val optical = currentOpticalLift()
+                        translationX = rect.center.x - raisedStaticCenterX
+                        translationY = rect.center.y - raisedStaticCenterY
+                        scaleX = (rect.width / raisedWidthPx).coerceAtLeast(0.2f)
+                        scaleY = (rect.height / raisedHeightPx).coerceAtLeast(0.2f)
+                        alpha = optical
+                        shadowElevation = if (optical > 0.002f) (5f * optical).dp.toPx() else 0f
+                        shape = AppleCorners.PillShape
+                        clip = false
+                        val shadowTint = Color.Black.copy(alpha = shadowBaseAlpha * optical)
+                        ambientShadowColor = shadowTint
+                        spotShadowColor = shadowTint
+                    }
+            ) {
+                if (cachedRaisedLensEffect != null) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                clip = true
+                                shape = AppleCorners.PillShape
+                                renderEffect = cachedRaisedLensEffect
+                            }
+                            .drawBehind {
+                                @Suppress("UNUSED_VARIABLE")
+                                val ignored = physics.frameTick
+                                val optical = currentOpticalLift()
+                                if (optical <= 0.001f) return@drawBehind
 
-                Box(
-                    modifier = Modifier
-                        .placeUnboundedRect(
-                            leftPx = lensLeftPx,
-                            topPx = lensTopPx,
-                            widthPx = lensWidthPx,
-                            heightPx = lensHeightPx
-                        )
-                        .graphicsLayer {
-                            translationX = lensSubOffsetX
-                            translationY = lensSubOffsetY
-                        }
-                        .onGloballyPositioned { coords ->
-                            lensRootOrigin = coords.positionInRoot()
-                        }
-                        .shadow(
-                            elevation = (5f * opticalLift).dp,
-                            shape = AppleCorners.PillShape,
-                            clip = false,
-                            ambientColor = Color.Black.copy(alpha = shadowAlpha),
-                            spotColor = Color.Black.copy(alpha = shadowAlpha)
-                        )
-                ) {
-                    if (raisedLensRenderEffect != null) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .graphicsLayer {
-                                    clip = true
-                                    shape = AppleCorners.PillShape
-                                    renderEffect = raisedLensRenderEffect
-                                }
-                                .drawBehind {
-                                    // 先画页面真实背景（按精确逆缩放对齐水滴溢出底栏上下 2.5dp 区域），再叠底栏磨砂玻璃
-                                    if (backdropState != null) {
-                                        backdropState.drawInvalidationProvider()
-                                        val origin = if (lensRootOrigin != Offset.Unspecified) {
-                                            lensRootOrigin
-                                        } else {
-                                            Offset(
-                                                x = dockRootOrigin.x + dockWidthPx * 0.5f +
-                                                    ((innerPadPx + lensRect.left) - dockWidthPx * 0.5f) * dockScaleX +
-                                                    stretchValue,
-                                                y = dockRootOrigin.y + dockHeightPx * 0.5f +
-                                                    ((innerPadPx + lensRect.top) - dockHeightPx * 0.5f) * dockScaleY
-                                            )
-                                        }
-                                        val pageOffX = origin.x - backdropState.hostRootOrigin.x
-                                        val pageOffY = origin.y - backdropState.hostRootOrigin.y
-                                        val invScaleX = 1f / dockScaleX.coerceAtLeast(0.5f)
-                                        val invScaleY = 1f / dockScaleY.coerceAtLeast(0.5f)
+                                val rect = currentLensRect()
+                                val lensScaleX = (rect.width / raisedWidthPx).coerceAtLeast(0.2f)
+                                val lensScaleY = (rect.height / raisedHeightPx).coerceAtLeast(0.2f)
+                                val swellVal = physics.swell.value
+                                val stretchVal = physics.stretch.value
+                                val dockScaleBase = 1f + swellVal * dockMaxSwell
+                                val dockScaleX = dockScaleBase * (1f + abs(stretchVal) / dockWidthPx * PULL_STRETCH)
+                                val dockScaleY = dockScaleBase
+                                val centerLocalX = raisedWidthPx * 0.5f
+                                val centerLocalY = raisedHeightPx * 0.5f
+
+                                // 先画页面真实背景（精确逆缩放对齐水滴上下溢出底栏 2.5dp 区域），再叠底栏磨砂玻璃
+                                if (backdropState != null) {
+                                    backdropState.drawInvalidationProvider()
+                                    val totalScaleX = (lensScaleX * dockScaleX).coerceAtLeast(0.2f)
+                                    val totalScaleY = (lensScaleY * dockScaleY).coerceAtLeast(0.2f)
+                                    val centerInRootX = dockRootOrigin.x + dockWidthPx * 0.5f +
+                                        ((innerPadPx + rect.center.x) - dockWidthPx * 0.5f) * dockScaleX +
+                                        stretchVal
+                                    val centerInRootY = dockRootOrigin.y + dockHeightPx * 0.5f +
+                                        ((innerPadPx + rect.center.y) - dockHeightPx * 0.5f) * dockScaleY
+                                    translate(left = centerLocalX, top = centerLocalY) {
                                         scale(
-                                            scaleX = invScaleX,
-                                            scaleY = invScaleY,
+                                            scaleX = 1f / totalScaleX,
+                                            scaleY = 1f / totalScaleY,
                                             pivot = Offset.Zero
                                         ) {
-                                            translate(left = -pageOffX, top = -pageOffY) {
+                                            translate(
+                                                left = -(centerInRootX - backdropState.hostRootOrigin.x),
+                                                top = -(centerInRootY - backdropState.hostRootOrigin.y)
+                                            ) {
                                                 drawLayer(backdropState.layer)
                                             }
                                         }
                                     }
-                                    translate(
-                                        left = -(innerPadPx + lensRect.left),
-                                        top = -(innerPadPx + lensRect.top)
+                                }
+                                translate(left = centerLocalX, top = centerLocalY) {
+                                    scale(
+                                        scaleX = 1f / lensScaleX,
+                                        scaleY = 1f / lensScaleY,
+                                        pivot = Offset.Zero
                                     ) {
-                                        drawLayer(dockGlassLayer)
+                                        translate(
+                                            left = -(innerPadPx + rect.center.x),
+                                            top = -(innerPadPx + rect.center.y)
+                                        ) {
+                                            drawLayer(dockGlassLayer)
+                                        }
                                     }
                                 }
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .clip(AppleCorners.PillShape)
-                                .background(
-                                    brush = Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = (if (isDark) 0.18f else 0.42f) * opticalLift),
-                                            Color.Transparent,
-                                            Color.White.copy(alpha = (if (isDark) 0.10f else 0.22f) * opticalLift)
-                                        )
-                                    )
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    brush = lensFallBackRim,
-                                    shape = AppleCorners.PillShape
-                                )
-                        )
-                    }
+                            }
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(AppleCorners.PillShape)
+                            .background(brush = lensFallBackFillBrush)
+                            .border(
+                                width = 1.dp,
+                                brush = lensFallBackRimBrush,
+                                shape = AppleCorners.PillShape
+                            )
+                    )
                 }
             }
 
-            // 层 3A：透镜外侧剪裁（ClipOp.Difference）— 原色 1.0× 图标与文字
+            // 层 3A：透镜外侧剪裁（ClipOp.Difference）— 原色 1.0× 图标与文字（纯绘制阶段更新剪裁路径）
             DockTabItemsRow(
                 iconAndLabelColor = inactiveColor,
-                magnification = 1f,
-                gearRotation = gearRotation,
+                magnificationProvider = { 1f },
+                gearRotationProvider = { gearRotationState.value },
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
-                        clipPath(path = lensPath, clipOp = ClipOp.Difference) {
+                        @Suppress("UNUSED_VARIABLE")
+                        val ignored = physics.frameTick
+                        val rect = currentLensRect()
+                        val r = rect.height * 0.5f
+                        outsideClipPath.rewind()
+                        outsideClipPath.addRoundRect(
+                            RoundRect(
+                                left = rect.left,
+                                top = rect.top,
+                                right = rect.right,
+                                bottom = rect.bottom,
+                                cornerRadius = CornerRadius(r, r)
+                            )
+                        )
+                        clipPath(path = outsideClipPath, clipOp = ClipOp.Difference) {
                             this@drawWithContent.drawContent()
                         }
                     }
             )
 
-            // 层 3B：透镜内侧剪裁（ClipOp.Intersect）— 强调色 + 含微回弹缓冲的 1.16× 实时放大 + AGSL 棱边色散弯曲
-            val iconMagnification = 1f + LENS_MAGNIFY * liftValue.coerceIn(-0.10f, 1.15f)
-            if (lensContentRenderEffect != null) {
-                // 离屏录制放大后的强调色图标与文字（不直接绘制到屏幕上），交由水滴透镜着色器弯曲折射后输出
-                DockTabItemsRow(
-                    iconAndLabelColor = primaryColor,
-                    magnification = iconMagnification,
-                    gearRotation = gearRotation,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithContent {
+            // 层 3B：透镜内侧剪裁（ClipOp.Intersect）— 强调色 + 1.16× 实时放大 + 静态缓存 AGSL 棱边色散无损过渡
+            DockTabItemsRow(
+                iconAndLabelColor = primaryColor,
+                magnificationProvider = {
+                    @Suppress("UNUSED_VARIABLE")
+                    val ignored = physics.frameTick
+                    1f + LENS_MAGNIFY * physics.lift.value.coerceIn(-0.12f, 1.15f)
+                },
+                gearRotationProvider = { gearRotationState.value },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        @Suppress("UNUSED_VARIABLE")
+                        val ignored = physics.frameTick
+                        val rect = currentLensRect()
+                        val optical = currentOpticalLift()
+                        if (cachedLensContentEffect != null && optical > 0.001f) {
                             magnifiedItemsLayer.record {
                                 this@drawWithContent.drawContent()
                             }
                         }
-                )
+                        if (cachedLensContentEffect == null || optical <= 0.001f) {
+                            val r = rect.height * 0.5f
+                            insideClipPath.rewind()
+                            insideClipPath.addRoundRect(
+                                RoundRect(
+                                    left = rect.left,
+                                    top = rect.top,
+                                    right = rect.right,
+                                    bottom = rect.bottom,
+                                    cornerRadius = CornerRadius(r, r)
+                                )
+                            )
+                            clipPath(path = insideClipPath, clipOp = ClipOp.Intersect) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    }
+            )
+
+            if (cachedLensContentEffect != null) {
+                // 未弯曲清晰内层（1 - opticalLift）与棱边色散弯曲层（opticalLift）互补混合，总不透明度恒为 1.0，零跳变零重影
                 Box(
                     modifier = Modifier
-                        .placeUnboundedRect(
-                            leftPx = lensLeftPx,
-                            topPx = lensTopPx,
-                            widthPx = lensWidthPx,
-                            heightPx = lensHeightPx
-                        )
+                        .fillMaxSize()
                         .graphicsLayer {
-                            translationX = lensSubOffsetX
-                            translationY = lensSubOffsetY
-                            clip = true
-                            shape = AppleCorners.PillShape
-                            renderEffect = lensContentRenderEffect
+                            @Suppress("UNUSED_VARIABLE")
+                            val ignored = physics.frameTick
+                            val optical = currentOpticalLift()
+                            alpha = if (optical > 0.001f) 1f - optical else 0f
                         }
                         .drawBehind {
-                            translate(left = -lensRect.left, top = -lensRect.top) {
+                            @Suppress("UNUSED_VARIABLE")
+                            val ignored = physics.frameTick
+                            val optical = currentOpticalLift()
+                            if (optical <= 0.001f || optical >= 0.999f) return@drawBehind
+                            val rect = currentLensRect()
+                            val r = rect.height * 0.5f
+                            insideClipPath.rewind()
+                            insideClipPath.addRoundRect(
+                                RoundRect(
+                                    left = rect.left,
+                                    top = rect.top,
+                                    right = rect.right,
+                                    bottom = rect.bottom,
+                                    cornerRadius = CornerRadius(r, r)
+                                )
+                            )
+                            clipPath(path = insideClipPath, clipOp = ClipOp.Intersect) {
                                 drawLayer(magnifiedItemsLayer)
                             }
                         }
                 )
-            } else {
-                DockTabItemsRow(
-                    iconAndLabelColor = primaryColor,
-                    magnification = iconMagnification,
-                    gearRotation = gearRotation,
+
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .drawWithContent {
-                            clipPath(path = lensPath, clipOp = ClipOp.Intersect) {
-                                this@drawWithContent.drawContent()
+                        .placeUnboundedRect(
+                            leftPx = raisedBaseLeftPx,
+                            topPx = raisedBaseTopPx,
+                            widthPx = raisedWidthPx,
+                            heightPx = raisedHeightPx
+                        )
+                        .graphicsLayer {
+                            @Suppress("UNUSED_VARIABLE")
+                            val ignored = physics.frameTick
+                            val rect = currentLensRect()
+                            val optical = currentOpticalLift()
+                            translationX = rect.center.x - raisedStaticCenterX
+                            translationY = rect.center.y - raisedStaticCenterY
+                            scaleX = (rect.width / raisedWidthPx).coerceAtLeast(0.2f)
+                            scaleY = (rect.height / raisedHeightPx).coerceAtLeast(0.2f)
+                            alpha = optical
+                            clip = true
+                            shape = AppleCorners.PillShape
+                            renderEffect = cachedLensContentEffect
+                        }
+                        .drawBehind {
+                            @Suppress("UNUSED_VARIABLE")
+                            val ignored = physics.frameTick
+                            val optical = currentOpticalLift()
+                            if (optical <= 0.001f) return@drawBehind
+                            val rect = currentLensRect()
+                            val lensScaleX = (rect.width / raisedWidthPx).coerceAtLeast(0.2f)
+                            val lensScaleY = (rect.height / raisedHeightPx).coerceAtLeast(0.2f)
+                            translate(left = raisedWidthPx * 0.5f, top = raisedHeightPx * 0.5f) {
+                                scale(
+                                    scaleX = 1f / lensScaleX,
+                                    scaleY = 1f / lensScaleY,
+                                    pivot = Offset.Zero
+                                ) {
+                                    translate(left = -rect.center.x, top = -rect.center.y) {
+                                        drawLayer(magnifiedItemsLayer)
+                                    }
+                                }
                             }
                         }
                 )
@@ -1223,8 +1361,8 @@ private fun Modifier.placeUnboundedRect(
 @Composable
 private fun DockTabItemsRow(
     iconAndLabelColor: Color,
-    magnification: Float,
-    gearRotation: Float,
+    magnificationProvider: () -> Float,
+    gearRotationProvider: () -> Float,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -1239,8 +1377,9 @@ private fun DockTabItemsRow(
                 .width(TAB_SLOT_WIDTH)
                 .fillMaxHeight()
                 .graphicsLayer {
-                    scaleX = magnification
-                    scaleY = magnification
+                    val mag = magnificationProvider()
+                    scaleX = mag
+                    scaleY = mag
                 }
         ) {
             HomeHouseIcon(
@@ -1271,8 +1410,9 @@ private fun DockTabItemsRow(
                 .width(TAB_SLOT_WIDTH)
                 .fillMaxHeight()
                 .graphicsLayer {
-                    scaleX = magnification
-                    scaleY = magnification
+                    val mag = magnificationProvider()
+                    scaleX = mag
+                    scaleY = mag
                 }
         ) {
             SettingsGearIcon(
@@ -1280,7 +1420,7 @@ private fun DockTabItemsRow(
                 modifier = Modifier
                     .size(22.dp)
                     .graphicsLayer {
-                        rotationZ = gearRotation
+                        rotationZ = gearRotationProvider()
                     }
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -1348,12 +1488,6 @@ private fun CenterAddCircleButton(
         }
     }
 
-    @Suppress("UNUSED_VARIABLE")
-    val tick = buttonTick
-    val swell = 1f + liftSpring.value * maxSwellRatio
-    val scaleX = swell * (1f + abs(pullXSpring.value) / buttonSizePx * PULL_STRETCH)
-    val scaleY = swell * (1f + abs(pullYSpring.value) / buttonSizePx * PULL_STRETCH)
-
     val topColor = if (isDark) AppleBlueDark else AppleBlueLight
     val bottomColor = if (isDark) Color(0xFF0064E0) else Color(0xFF005ED1)
     val buttonBrush = remember(isDark) {
@@ -1367,23 +1501,27 @@ private fun CenterAddCircleButton(
             )
         )
     }
+    val buttonShadowColor = remember(topColor) { topColor.copy(alpha = 0.44f) }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(CENTER_ADD_SIZE)
             .graphicsLayer {
-                this.scaleX = scaleX
-                this.scaleY = scaleY
+                // 纯绘制阶段读取物理帧刻（复刻 FlClash _RenderPressTransform，120Hz 零重组零布局）
+                @Suppress("UNUSED_VARIABLE")
+                val ignored = buttonTick
+                val swell = 1f + liftSpring.value * maxSwellRatio
+                scaleX = swell * (1f + abs(pullXSpring.value) / buttonSizePx * PULL_STRETCH)
+                scaleY = swell * (1f + abs(pullYSpring.value) / buttonSizePx * PULL_STRETCH)
                 translationX = pullXSpring.value
                 translationY = pullYSpring.value
+                shadowElevation = (8f + 4f * liftSpring.value.coerceIn(0f, 1f)).dp.toPx()
+                shape = CircleShape
+                clip = false
+                ambientShadowColor = buttonShadowColor
+                spotShadowColor = buttonShadowColor
             }
-            .shadow(
-                elevation = (8f + 4f * liftSpring.value.coerceIn(0f, 1f)).dp,
-                shape = CircleShape,
-                ambientColor = topColor.copy(alpha = 0.44f),
-                spotColor = topColor.copy(alpha = 0.44f)
-            )
             .clip(CircleShape)
             .background(brush = buttonBrush)
             .border(

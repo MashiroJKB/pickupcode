@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -821,10 +822,7 @@ internal fun rememberLiquidGlassRuntimeShader(): RuntimeShader? = remember {
 fun FloatingLiquidGlassSurface(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = AppleCorners.Pill,
-    glowCenter: Offset = Offset.Unspecified,
-    glowStrength: Float = 0f,
-    glowRadius: Dp = 28.dp,
-    glowWash: Float = 0.7f,
+    glowOverlay: (DrawScope.() -> Unit)? = null,
     elevation: Dp = 14.dp,
     clipContent: Boolean = true,
     backdropRecorder: GraphicsLayer? = null,
@@ -853,7 +851,6 @@ fun FloatingLiquidGlassSurface(
     val dispersionPx = with(density) { 1.6.dp.toPx() }
     val rimWidthPx = with(density) { 1.3.dp.toPx() }
     val lineWidthPx = with(density) { 0.67.dp.toPx() }
-    val glowRadiusPx = with(density) { glowRadius.toPx() }
 
     val hardwareBlurEffect = remember(blurPx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -869,16 +866,13 @@ fun FloatingLiquidGlassSurface(
         }
     }
 
+    // 静态缓存底栏 14dp 模糊 + AGSL 着色器管线，仅在尺寸或深浅主题变化时重建，确保交互回弹全程零 GPU 管线失效
     val composeRenderEffect = remember(
         agslShader,
         hardwareBlurEffect,
         surfaceSizePx,
         isDark,
-        cornerPx,
-        glowCenter,
-        glowStrength,
-        glowRadiusPx,
-        glowWash
+        cornerPx
     ) {
         if (backdropState == null || surfaceSizePx.width <= 0 || surfaceSizePx.height <= 0) {
             null
@@ -904,11 +898,7 @@ fun FloatingLiquidGlassSurface(
                 endShade = 0f,
                 lineWidthPx = lineWidthPx,
                 hairline = if (isDark) 0.08f else 0.35f,
-                hairlineSide = if (isDark) 0.08f else 0.35f,
-                glowCenter = glowCenter,
-                glowStrength = glowStrength,
-                glowRadiusPx = glowRadiusPx,
-                glowWash = glowWash
+                hairlineSide = if (isDark) 0.08f else 0.35f
             )
         }
     }
@@ -1059,6 +1049,16 @@ fun FloatingLiquidGlassSurface(
                         }
                     }
                     .clip(shape)
+            )
+        }
+
+        // 独立绘制阶段触控光晕层（不触发底层模糊重录，120Hz 零重组开销）
+        if (glowOverlay != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(shape)
+                    .drawBehind { glowOverlay() }
             )
         }
 
