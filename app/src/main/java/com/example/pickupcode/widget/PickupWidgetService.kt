@@ -2,10 +2,12 @@ package com.example.pickupcode.widget
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
+import androidx.core.content.ContextCompat
 import com.example.pickupcode.PickupApplication
 import com.example.pickupcode.R
 import com.example.pickupcode.data.local.PickupItemEntity
@@ -21,16 +23,26 @@ internal enum class WidgetRowPosition {
     GROUP_BOTTOM
 }
 
+/**
+ * 与主界面 Color.kt `stationAccentColor` 完全一致的 8 组快递房色板索引：
+ * 0 = 待分类琥珀黄；1..7 = 蓝/绿/橙/靛/青/紫/红循环映射
+ */
+internal fun resolveWidgetStationColorBucket(badgeOrStationNumber: Int): Int {
+    if (badgeOrStationNumber <= 0) return 0
+    return (badgeOrStationNumber - 1) % 7 + 1
+}
+
 internal data class WidgetDisplayRow(
     val id: Long,
     val stationHeaderText: String,
     val code: String,
     val productName: String,
     val groupCount: Int = 1,
-    val position: WidgetRowPosition = WidgetRowPosition.SINGLE
+    val position: WidgetRowPosition = WidgetRowPosition.SINGLE,
+    val colorBucket: Int = 1
 ) {
     val stableCollectionId: Long
-        get() = (id shl 2) or position.ordinal.toLong()
+        get() = (id shl 5) or ((colorBucket and 0x7).toLong() shl 2) or position.ordinal.toLong()
 }
 
 internal data class WidgetSnapshot(
@@ -55,7 +67,8 @@ private const val MAX_WIDGET_ROWS = 100
  */
 internal fun buildGroupedWidgetRows(
     groupedStations: List<Pair<String, List<PickupItemEntity>>>,
-    maxRows: Int = MAX_WIDGET_ROWS
+    maxRows: Int = MAX_WIDGET_ROWS,
+    colorKeyResolver: (PickupItemEntity) -> Int = { it.stationNumber }
 ): List<WidgetDisplayRow> {
     if (maxRows <= 0) return emptyList()
     val result = mutableListOf<WidgetDisplayRow>()
@@ -71,6 +84,7 @@ internal fun buildGroupedWidgetRows(
             sortedItems
         }
         val visibleCount = visibleItems.size
+        val groupColorBucket = resolveWidgetStationColorBucket(colorKeyResolver(visibleItems.first()))
         for (index in visibleItems.indices) {
             val item = visibleItems[index]
             val position = when {
@@ -86,7 +100,8 @@ internal fun buildGroupedWidgetRows(
                     code = item.code,
                     productName = item.productName,
                     groupCount = totalGroupCount,
-                    position = position
+                    position = position,
+                    colorBucket = groupColorBucket
                 )
             )
         }
@@ -124,7 +139,17 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                     stationLabel to groupItems.sortedWith(PickupItemEntity.NaturalCodeComparator)
                 }
 
-            val rows = buildGroupedWidgetRows(sortedGroups, MAX_WIDGET_ROWS)
+            val rows = buildGroupedWidgetRows(
+                groupedStations = sortedGroups,
+                maxRows = MAX_WIDGET_ROWS,
+                colorKeyResolver = { item ->
+                    if (item.stationNumber > 0) {
+                        rulesByNum[item.stationNumber]?.badgeNumber ?: item.stationNumber
+                    } else {
+                        0
+                    }
+                }
+            )
             WidgetSnapshot(
                 totalPendingCount = totalCount,
                 rows = rows,
@@ -153,6 +178,22 @@ internal fun buildWidgetItemRemoteViews(
     val views = RemoteViews(context.packageName, layoutRes)
 
     if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
+        val bucket = row.colorBucket.coerceIn(0, 7)
+        val accentColorRes = widgetStationAccentColorRes(bucket)
+        val countPillBgRes = widgetCountPillBgRes(bucket)
+
+        if (row.position == WidgetRowPosition.SINGLE) {
+            views.setInt(R.id.widget_item_card_container, "setBackgroundResource", widgetSingleRowBgRes(bucket))
+        } else {
+            views.setInt(R.id.widget_item_root, "setBackgroundResource", widgetGroupTopBgRes(bucket))
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColor(R.id.widget_item_station, "setTextColor", accentColorRes)
+        } else {
+            views.setTextColor(R.id.widget_item_station, ContextCompat.getColor(context, accentColorRes))
+        }
+        views.setInt(R.id.widget_item_group_count, "setBackgroundResource", countPillBgRes)
+
         views.setTextViewText(R.id.widget_item_station, row.stationHeaderText)
         views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 11f)
         views.setTextViewText(R.id.widget_item_group_count, "${row.groupCount} 件")
@@ -186,6 +227,50 @@ internal fun buildWidgetItemRemoteViews(
     views.setOnClickFillInIntent(R.id.widget_item_btn_done, doneFillIn)
 
     return views
+}
+
+private fun widgetStationAccentColorRes(bucket: Int): Int = when (bucket) {
+    0 -> R.color.widget_station_c0_accent
+    1 -> R.color.widget_station_c1_accent
+    2 -> R.color.widget_station_c2_accent
+    3 -> R.color.widget_station_c3_accent
+    4 -> R.color.widget_station_c4_accent
+    5 -> R.color.widget_station_c5_accent
+    6 -> R.color.widget_station_c6_accent
+    else -> R.color.widget_station_c7_accent
+}
+
+private fun widgetSingleRowBgRes(bucket: Int): Int = when (bucket) {
+    0 -> R.drawable.widget_row_bg_c0
+    1 -> R.drawable.widget_row_bg_c1
+    2 -> R.drawable.widget_row_bg_c2
+    3 -> R.drawable.widget_row_bg_c3
+    4 -> R.drawable.widget_row_bg_c4
+    5 -> R.drawable.widget_row_bg_c5
+    6 -> R.drawable.widget_row_bg_c6
+    else -> R.drawable.widget_row_bg_c7
+}
+
+private fun widgetGroupTopBgRes(bucket: Int): Int = when (bucket) {
+    0 -> R.drawable.widget_group_top_bg_c0
+    1 -> R.drawable.widget_group_top_bg_c1
+    2 -> R.drawable.widget_group_top_bg_c2
+    3 -> R.drawable.widget_group_top_bg_c3
+    4 -> R.drawable.widget_group_top_bg_c4
+    5 -> R.drawable.widget_group_top_bg_c5
+    6 -> R.drawable.widget_group_top_bg_c6
+    else -> R.drawable.widget_group_top_bg_c7
+}
+
+private fun widgetCountPillBgRes(bucket: Int): Int = when (bucket) {
+    0 -> R.drawable.widget_count_pill_bg_c0
+    1 -> R.drawable.widget_count_pill_bg_c1
+    2 -> R.drawable.widget_count_pill_bg_c2
+    3 -> R.drawable.widget_count_pill_bg_c3
+    4 -> R.drawable.widget_count_pill_bg_c4
+    5 -> R.drawable.widget_count_pill_bg_c5
+    6 -> R.drawable.widget_count_pill_bg_c6
+    else -> R.drawable.widget_count_pill_bg_c7
 }
 
 class PickupWidgetService : RemoteViewsService() {

@@ -3,7 +3,7 @@
     android:id="@+id/widget_item_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/widget_group_top_bg"
+    android:background="@drawable/widget_group_top_bg_c1"
     android:orientation="vertical">
 
     <LinearLayout
@@ -39,13 +39,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/widget_count_pill_bg"
+                android:background="@drawable/widget_count_pill_bg_c1"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:paddingHorizontal="6dp"
+                android:paddingHorizontal="7dp"
                 android:paddingVertical="2dp"
                 android:text="2 件"
-                android:textColor="@color/widget_accent_blue"
+                android:textColor="#FFFFFFFF"
                 android:textSize="10dp"
                 android:textStyle="bold" />
         </LinearLayout>
