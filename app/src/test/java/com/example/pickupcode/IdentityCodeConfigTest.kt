@@ -16,6 +16,7 @@ import com.example.pickupcode.widget.PickupWidgetProvider
 import com.example.pickupcode.widget.WidgetRowPosition
 import com.example.pickupcode.widget.WidgetSnapshot
 import com.example.pickupcode.widget.buildGroupedWidgetRows
+import com.example.pickupcode.widget.resolveWidgetStationColorBucket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -155,6 +156,14 @@ class IdentityCodeConfigTest {
             fullRows.map { it.position }
         )
         assertEquals(listOf(1, 2, 2, 3, 3, 3), fullRows.map { it.groupCount })
+        assertEquals(listOf(1, 2, 2, 3, 3, 3), fullRows.map { it.colorBucket })
+        // 快递房色板桶与主界面 stationAccentColor 8 组映射一致（0待分类 + 1..7循环）
+        assertEquals(0, resolveWidgetStationColorBucket(0))
+        assertEquals(1, resolveWidgetStationColorBucket(1))
+        assertEquals(7, resolveWidgetStationColorBucket(7))
+        assertEquals(1, resolveWidgetStationColorBucket(8))
+        assertEquals(6, resolveWidgetStationColorBucket(6))
+        assertEquals(6, resolveWidgetStationColorBucket(13))
         // 同一条记录在分组位置变化时（如 GROUP_TOP -> SINGLE）拥有不同 collectionId，避免桌面视图复用错乱
         val singleAgain = buildGroupedWidgetRows(
             listOf("② 2号快递房" to listOf(item(2L, 2, "2-1-1001")))

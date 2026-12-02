@@ -19,4 +19,21 @@
     <color name="widget_text_secondary">#FF64748B</color>
     <color name="widget_accent_blue">#FF007AFF</color>
     <color name="widget_accent_green">#FF34C759</color>
+    <!-- 与主界面 Color.kt stationAccentColor 1:1 对齐的 8 组快递房分色与顶部渐变色板 -->
+    <color name="widget_station_c0_accent">#FFD97706</color>
+    <color name="widget_station_c0_top">#F2FEF3DC</color>
+    <color name="widget_station_c1_accent">#FF007AFF</color>
+    <color name="widget_station_c1_top">#F2DEEEFF</color>
+    <color name="widget_station_c2_accent">#FF28B446</color>
+    <color name="widget_station_c2_top">#F2E0F7E6</color>
+    <color name="widget_station_c3_accent">#FFFF8800</color>
+    <color name="widget_station_c3_top">#F2FFF0DB</color>
+    <color name="widget_station_c4_accent">#FF5856D6</color>
+    <color name="widget_station_c4_top">#F2EAEAFD</color>
+    <color name="widget_station_c5_accent">#FF0099B8</color>
+    <color name="widget_station_c5_top">#F2DCF4F9</color>
+    <color name="widget_station_c6_accent">#FF9B38D0</color>
+    <color name="widget_station_c6_top">#F2F5E5FC</color>
+    <color name="widget_station_c7_accent">#FFE8254D</color>
+    <color name="widget_station_c7_top">#F2FCE3E9</color>
 </resources>
