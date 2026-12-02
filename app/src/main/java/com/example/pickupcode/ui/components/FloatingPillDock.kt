@@ -178,12 +178,14 @@ internal data class DockSpringSpec(
 
 internal val DOCK_TRAVEL_SPRING = DockSpringSpec.fromDurationAndBounce(0.38f, bounce = 0.08f)
 internal val DOCK_FOLLOW_SPRING = DockSpringSpec(stiffness = 1024f, dampingRatio = 0.90f)
-internal val DOCK_LIFT_SPRING = DockSpringSpec.fromDurationAndBounce(0.25f, bounce = 0f)
+internal val DOCK_LIFT_UP_SPRING = DockSpringSpec.fromDurationAndBounce(0.28f, bounce = 0.14f)
+internal val DOCK_LIFT_DROP_SPRING = DockSpringSpec.fromDurationAndBounce(0.42f, bounce = 0.24f)
 internal val DOCK_JELLY_SPRING = DockSpringSpec(stiffness = 100f, dampingRatio = 0.40f)
-internal val DOCK_PRESS_SPRING = DockSpringSpec(stiffness = 311f, dampingRatio = 0.593f)
+internal val DOCK_PRESS_SPRING = DockSpringSpec(stiffness = 340f, dampingRatio = 0.70f)
+internal val DOCK_RELEASE_SPRING = DockSpringSpec.fromDurationAndBounce(0.40f, bounce = 0.24f)
 internal val DOCK_TRACK_SPRING = DockSpringSpec.fromDurationAndBounce(0.12f, bounce = 0f)
 internal val DOCK_GLOW_IN_SPRING = DockSpringSpec.fromDurationAndBounce(0.10f, bounce = 0f)
-internal val DOCK_GLOW_OUT_SPRING = DockSpringSpec.fromDurationAndBounce(0.50f, bounce = 0f)
+internal val DOCK_GLOW_OUT_SPRING = DockSpringSpec.fromDurationAndBounce(0.46f, bounce = 0f)
 
 /**
  * 精确解析解阻尼谐振弹簧（支持实时读取精确速度 velocity 与加速度 acceleration，120Hz 任意帧长无条件稳定）
@@ -313,7 +315,8 @@ internal fun computeLensRectPx(
     maxLensOffsetPx: Float,
     lensGrowthPx: Float
 ): Rect {
-    val safeLift = lift.coerceIn(0f, 1.15f)
+    // 允许长按回弹末端出现极轻微的负向压缩缓冲（-0.18..1.15），让液滴落回托盘具有真实液体惯性
+    val safeLift = lift.coerceIn(-0.18f, 1.15f)
     val growth = lensGrowthPx * 2f * safeLift
     val width = ((tabWidthPx + growth) * (1f + stretch)).coerceAtLeast(tabWidthPx * 0.6f)
     val height = ((innerHeightPx + growth) * (1f - stretch * JELLY_ASPECT)).coerceAtLeast(innerHeightPx * 0.6f)
@@ -379,7 +382,7 @@ internal class DockPhysicsController(initialPosition: Float) {
     fun onExternalTabChanged(targetPos: Float) {
         if (!pointerActive && abs(lens.target - targetPos) > 0.001f) {
             dropping = true
-            lift.springTo(1f, DOCK_LIFT_SPRING)
+            lift.springTo(1f, DOCK_LIFT_UP_SPRING)
             lens.springTo(targetPos, DOCK_TRAVEL_SPRING)
             wake()
         }
@@ -392,7 +395,7 @@ internal class DockPhysicsController(initialPosition: Float) {
         glowSpread.jumpTo(0f)
         glow.springTo(1f, DOCK_GLOW_IN_SPRING)
         swell.springTo(1f, DOCK_PRESS_SPRING)
-        lift.springTo(1f, DOCK_LIFT_SPRING)
+        lift.springTo(1f, DOCK_LIFT_UP_SPRING)
         lens.springTo(targetPos, DOCK_TRAVEL_SPRING)
         wake()
     }
@@ -412,8 +415,8 @@ internal class DockPhysicsController(initialPosition: Float) {
         pointerActive = false
         dropping = true
         lens.springTo(finalTargetPos, DOCK_TRAVEL_SPRING)
-        swell.springTo(0f, DOCK_PRESS_SPRING)
-        stretch.springTo(0f, DOCK_PRESS_SPRING)
+        swell.springTo(0f, DOCK_RELEASE_SPRING)
+        stretch.springTo(0f, DOCK_RELEASE_SPRING)
         glow.springTo(0f, DOCK_GLOW_OUT_SPRING)
         glowSpread.springTo(1f, DOCK_GLOW_OUT_SPRING)
         maybeDropLift()
@@ -424,7 +427,7 @@ internal class DockPhysicsController(initialPosition: Float) {
         if (!dropping || pointerActive || lift.value < LIFT_SNAP) return
         if (abs(lens.target - lens.value) > LIFT_RELEASE) return
         dropping = false
-        lift.springTo(0f, DOCK_LIFT_SPRING)
+        lift.springTo(0f, DOCK_LIFT_DROP_SPRING)
     }
 
     fun step(dtSec: Float) {
@@ -700,8 +703,11 @@ private fun LiquidGlassNavigationDock(
     val tick = physics.frameTick
 
     val lensValue = physics.lens.value
-    val liftValue = physics.lift.value.coerceIn(0f, 1.15f)
+    val liftValue = physics.lift.value.coerceIn(-0.18f, 1.15f)
     val clampedLift = liftValue.coerceIn(0f, 1f)
+    // Hermite smoothstep 光学淡入/淡出曲线：抬起末段通透、回弹落位尾段丝滑消融，无突兀跳变
+    val opticalLift = clampedLift * clampedLift * (3f - 2f * clampedLift)
+    val isLensRaised = clampedLift > 0.001f
     val jellyValue = physics.jelly.value
     val swellValue = physics.swell.value
     val stretchValue = physics.stretch.value
@@ -731,6 +737,8 @@ private fun LiquidGlassNavigationDock(
     val lensTopPx = lensRect.top.roundToInt()
     val lensWidthPx = lensRect.width.roundToInt().coerceAtLeast(1)
     val lensHeightPx = lensRect.height.roundToInt().coerceAtLeast(1)
+    val lensSubOffsetX = lensRect.left - lensLeftPx
+    val lensSubOffsetY = lensRect.top - lensTopPx
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val inactiveColor = if (isDark) {
@@ -756,21 +764,21 @@ private fun LiquidGlassNavigationDock(
     val lensContentShader = rememberLiquidGlassRuntimeShader()
     var dockRootOrigin by remember { mutableStateOf(Offset.Zero) }
 
-    // 静止期选中浅底托盘（随 lift 抬起逐渐融为透明水晶水滴）
+    // 静止期选中浅底托盘（按 S 曲线与抬起水滴无缝互溶，回弹末端无发灰重叠与突兀切变）
     val platterBaseColor = if (isDark) {
         Color.White.copy(alpha = 0.14f)
     } else {
         Color(0xFF0F172A).copy(alpha = 0.085f)
     }
-    val platterTint = platterBaseColor.copy(alpha = platterBaseColor.alpha * (1f - clampedLift))
+    val platterTint = platterBaseColor.copy(alpha = platterBaseColor.alpha * (1f - opticalLift))
 
     val lensBevelPx = with(density) { 6.5.dp.toPx() }
-    val lensRefractionPx = with(density) { (-4.5f * clampedLift).dp.toPx() }
-    val lensDispersionPx = with(density) { (6.5f * clampedLift).dp.toPx() }
+    val lensRefractionPx = with(density) { (-4.5f * opticalLift).dp.toPx() }
+    val lensDispersionPx = with(density) { (6.5f * opticalLift).dp.toPx() }
     val lensRimWidthPx = with(density) { 1.4.dp.toPx() }
     val lensLineWidthPx = with(density) { 0.67.dp.toPx() }
 
-    val raisedLensRenderEffect = if (clampedLift > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val raisedLensRenderEffect = if (isLensRaised && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         createLiquidGlassRenderEffect(
             shader = lensShader,
             blurEffect = null,
@@ -780,28 +788,28 @@ private fun LiquidGlassNavigationDock(
             bevelPx = lensBevelPx,
             refractionPx = lensRefractionPx,
             dispersionPx = lensDispersionPx,
-            saturation = 1.04f,
-            brightness = if (isDark) 1f + 0.22f * clampedLift else 1f + 0.04f * clampedLift,
+            saturation = 1f + 0.04f * opticalLift,
+            brightness = if (isDark) 1f + 0.22f * opticalLift else 1f + 0.04f * opticalLift,
             tint = Color.Transparent,
             contrast = 0f,
-            rimStrength = (if (isDark) 0.40f else 0.70f) * clampedLift,
+            rimStrength = (if (isDark) 0.40f else 0.70f) * opticalLift,
             rimWidthPx = lensRimWidthPx,
             rimTail = 0.18f,
             rimFocus = 0f,
             rimAdded = 0.36f,
-            endShade = 0.03f * clampedLift,
+            endShade = 0.03f * opticalLift,
             lineWidthPx = lensLineWidthPx,
-            hairline = (if (isDark) 0.22f else 0.14f) * clampedLift,
-            hairlineSide = (if (isDark) 0.22f else 0.16f) * clampedLift
+            hairline = (if (isDark) 0.22f else 0.14f) * opticalLift,
+            hairlineSide = (if (isDark) 0.22f else 0.16f) * opticalLift
         )
     } else {
         null
     }
 
     val lensContentBevelPx = with(density) { 11.2.dp.toPx() }
-    val lensContentRefractionPx = with(density) { (14f * clampedLift).dp.toPx() }
-    val lensContentDispersionPx = with(density) { (3.6f * clampedLift).dp.toPx() }
-    val lensContentRenderEffect = if (clampedLift > 0.02f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val lensContentRefractionPx = with(density) { (14f * opticalLift).dp.toPx() }
+    val lensContentDispersionPx = with(density) { (3.6f * opticalLift).dp.toPx() }
+    val lensContentRenderEffect = if (isLensRaised && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         createLiquidGlassRenderEffect(
             shader = lensContentShader,
             blurEffect = null,
@@ -812,7 +820,7 @@ private fun LiquidGlassNavigationDock(
             refractionPx = lensContentRefractionPx,
             dispersionPx = lensContentDispersionPx,
             saturation = 1.0f,
-            brightness = if (isDark) 1f + 0.24f * clampedLift else 1.0f,
+            brightness = if (isDark) 1f + 0.24f * opticalLift else 1.0f,
             tint = Color.Transparent,
             contrast = 0f,
             rimStrength = 0f,
@@ -963,19 +971,19 @@ private fun LiquidGlassNavigationDock(
                 .padding(DOCK_INNER_PADDING)
         ) {
             val lensPath = Path().apply {
-                val r = lensHeightPx * 0.5f
+                val r = lensRect.height * 0.5f
                 addRoundRect(
                     RoundRect(
-                        left = lensLeftPx.toFloat(),
-                        top = lensTopPx.toFloat(),
-                        right = (lensLeftPx + lensWidthPx).toFloat(),
-                        bottom = (lensTopPx + lensHeightPx).toFloat(),
+                        left = lensRect.left,
+                        top = lensRect.top,
+                        right = lensRect.right,
+                        bottom = lensRect.bottom,
                         cornerRadius = CornerRadius(r, r)
                     )
                 )
             }
 
-            // 层 1：静止期选中磨砂托盘（随水滴抬起平滑消融为透明，使用非截断精确布局居中）
+            // 层 1：静止期选中磨砂托盘（随水滴抬起按 S 曲线消融，叠加亚像素平移消除缓落尾段 1px 抖动）
             if (platterTint.alpha > 0.002f) {
                 Box(
                     modifier = Modifier
@@ -985,28 +993,32 @@ private fun LiquidGlassNavigationDock(
                             widthPx = lensWidthPx,
                             heightPx = lensHeightPx
                         )
+                        .graphicsLayer {
+                            translationX = lensSubOffsetX
+                            translationY = lensSubOffsetY
+                        }
                         .background(color = platterTint, shape = AppleCorners.PillShape)
                 )
             }
 
-            // 层 2：抬起的 3D 水晶水滴透镜（_GlassLens：突破 54dp 内区约束上下对称居中 + 外折放大 + 6.5dp 棱边色散）
-            if (clampedLift > 0.005f) {
+            // 层 2：抬起的 3D 水晶水滴透镜（统一 isLensRaised 生命周期，杜绝尾段闪现降级白框）
+            if (isLensRaised) {
                 var lensRootOrigin by remember { mutableStateOf(Offset.Unspecified) }
-                val shadowAlpha = (if (isDark) 0.18f else 0.055f) * clampedLift
+                val shadowAlpha = (if (isDark) 0.18f else 0.055f) * opticalLift
                 val lensFallBackRim = if (isDark) {
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.42f * clampedLift),
-                            Color.White.copy(alpha = 0.06f * clampedLift),
-                            Color.White.copy(alpha = 0.26f * clampedLift)
+                            Color.White.copy(alpha = 0.42f * opticalLift),
+                            Color.White.copy(alpha = 0.06f * opticalLift),
+                            Color.White.copy(alpha = 0.26f * opticalLift)
                         )
                     )
                 } else {
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.92f * clampedLift),
-                            Color(0xFF007AFF).copy(alpha = 0.08f * clampedLift),
-                            Color.White.copy(alpha = 0.65f * clampedLift)
+                            Color.White.copy(alpha = 0.92f * opticalLift),
+                            Color(0xFF007AFF).copy(alpha = 0.08f * opticalLift),
+                            Color.White.copy(alpha = 0.65f * opticalLift)
                         )
                     )
                 }
@@ -1019,11 +1031,15 @@ private fun LiquidGlassNavigationDock(
                             widthPx = lensWidthPx,
                             heightPx = lensHeightPx
                         )
+                        .graphicsLayer {
+                            translationX = lensSubOffsetX
+                            translationY = lensSubOffsetY
+                        }
                         .onGloballyPositioned { coords ->
                             lensRootOrigin = coords.positionInRoot()
                         }
                         .shadow(
-                            elevation = (5f * clampedLift).dp,
+                            elevation = (5f * opticalLift).dp,
                             shape = AppleCorners.PillShape,
                             clip = false,
                             ambientColor = Color.Black.copy(alpha = shadowAlpha),
@@ -1048,10 +1064,10 @@ private fun LiquidGlassNavigationDock(
                                         } else {
                                             Offset(
                                                 x = dockRootOrigin.x + dockWidthPx * 0.5f +
-                                                    ((innerPadPx + lensLeftPx) - dockWidthPx * 0.5f) * dockScaleX +
+                                                    ((innerPadPx + lensRect.left) - dockWidthPx * 0.5f) * dockScaleX +
                                                     stretchValue,
                                                 y = dockRootOrigin.y + dockHeightPx * 0.5f +
-                                                    ((innerPadPx + lensTopPx) - dockHeightPx * 0.5f) * dockScaleY
+                                                    ((innerPadPx + lensRect.top) - dockHeightPx * 0.5f) * dockScaleY
                                             )
                                         }
                                         val pageOffX = origin.x - backdropState.hostRootOrigin.x
@@ -1069,8 +1085,8 @@ private fun LiquidGlassNavigationDock(
                                         }
                                     }
                                     translate(
-                                        left = -(innerPadPx + lensLeftPx),
-                                        top = -(innerPadPx + lensTopPx)
+                                        left = -(innerPadPx + lensRect.left),
+                                        top = -(innerPadPx + lensRect.top)
                                     ) {
                                         drawLayer(dockGlassLayer)
                                     }
@@ -1084,9 +1100,9 @@ private fun LiquidGlassNavigationDock(
                                 .background(
                                     brush = Brush.verticalGradient(
                                         listOf(
-                                            Color.White.copy(alpha = (if (isDark) 0.18f else 0.42f) * clampedLift),
+                                            Color.White.copy(alpha = (if (isDark) 0.18f else 0.42f) * opticalLift),
                                             Color.Transparent,
-                                            Color.White.copy(alpha = (if (isDark) 0.10f else 0.22f) * clampedLift)
+                                            Color.White.copy(alpha = (if (isDark) 0.10f else 0.22f) * opticalLift)
                                         )
                                     )
                                 )
@@ -1114,12 +1130,13 @@ private fun LiquidGlassNavigationDock(
                     }
             )
 
-            // 层 3B：透镜内侧剪裁（ClipOp.Intersect）— 强调色 + 随抬起实时放大至 1.16× + AGSL 棱边色散弯曲
+            // 层 3B：透镜内侧剪裁（ClipOp.Intersect）— 强调色 + 含微回弹缓冲的 1.16× 实时放大 + AGSL 棱边色散弯曲
+            val iconMagnification = 1f + LENS_MAGNIFY * liftValue.coerceIn(-0.10f, 1.15f)
             if (lensContentRenderEffect != null) {
-                // 离屏录制 1.16× 放大后的强调色图标与文字（不直接绘制到屏幕上），交由水滴透镜着色器弯曲折射后输出
+                // 离屏录制放大后的强调色图标与文字（不直接绘制到屏幕上），交由水滴透镜着色器弯曲折射后输出
                 DockTabItemsRow(
                     iconAndLabelColor = primaryColor,
-                    magnification = 1f + LENS_MAGNIFY * clampedLift,
+                    magnification = iconMagnification,
                     gearRotation = gearRotation,
                     modifier = Modifier
                         .fillMaxSize()
@@ -1138,12 +1155,14 @@ private fun LiquidGlassNavigationDock(
                             heightPx = lensHeightPx
                         )
                         .graphicsLayer {
+                            translationX = lensSubOffsetX
+                            translationY = lensSubOffsetY
                             clip = true
                             shape = AppleCorners.PillShape
                             renderEffect = lensContentRenderEffect
                         }
                         .drawBehind {
-                            translate(left = -lensLeftPx.toFloat(), top = -lensTopPx.toFloat()) {
+                            translate(left = -lensRect.left, top = -lensRect.top) {
                                 drawLayer(magnifiedItemsLayer)
                             }
                         }
@@ -1151,7 +1170,7 @@ private fun LiquidGlassNavigationDock(
             } else {
                 DockTabItemsRow(
                     iconAndLabelColor = primaryColor,
-                    magnification = 1f + LENS_MAGNIFY * clampedLift,
+                    magnification = iconMagnification,
                     gearRotation = gearRotation,
                     modifier = Modifier
                         .fillMaxSize()
@@ -1318,10 +1337,10 @@ private fun CenterAddCircleButton(
                     liftSpring.step(dt)
                     pullXSpring.step(dt)
                     pullYSpring.step(dt)
-                    // 快点时先弹升至峰值再回落，与 FlClash ElasticPress._settle 完全一致
+                    // 快点时先弹升至峰值再以柔和同步回弹曲线落回
                     if (releasing && liftSpring.value >= LIFT_SNAP) {
                         releasing = false
-                        liftSpring.springTo(0f, DOCK_PRESS_SPRING)
+                        liftSpring.springTo(0f, DOCK_RELEASE_SPRING)
                     }
                     buttonTick++
                 }
@@ -1396,12 +1415,12 @@ private fun CenterAddCircleButton(
                         wakeChannel.trySend(Unit)
                     }
 
-                    pullXSpring.springTo(0f, DOCK_PRESS_SPRING)
-                    pullYSpring.springTo(0f, DOCK_PRESS_SPRING)
+                    pullXSpring.springTo(0f, DOCK_RELEASE_SPRING)
+                    pullYSpring.springTo(0f, DOCK_RELEASE_SPRING)
                     releasing = true
                     if (liftSpring.value >= LIFT_SNAP) {
                         releasing = false
-                        liftSpring.springTo(0f, DOCK_PRESS_SPRING)
+                        liftSpring.springTo(0f, DOCK_RELEASE_SPRING)
                     }
                     wakeChannel.trySend(Unit)
 

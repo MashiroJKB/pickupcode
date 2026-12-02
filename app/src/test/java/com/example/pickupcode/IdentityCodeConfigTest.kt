@@ -191,7 +191,7 @@ class IdentityCodeConfigTest {
         assertEquals(75f, (liftedStretched.top + liftedStretched.bottom) * 0.5f, 0.01f)
         assertEquals(400f, (liftedStretched.left + liftedStretched.right) * 0.5f, 0.01f)
 
-        // 3. 精确阻尼弹簧稳定收敛且不出现失控越界，DockPhysicsController 快点松手后维持抬起直到抵达目标再缓落
+        // 3. 精确阻尼弹簧稳定收敛且不出现失控越界；长按松手时水滴与底栏同步柔和回弹并具备轻微液态落位缓冲
         val spring = PhysicsSpring(0f)
         spring.springTo(1f, DOCK_TRAVEL_SPRING)
         var maxOvershoot = 0f
@@ -203,6 +203,25 @@ class IdentityCodeConfigTest {
         }
         assertEquals(1f, spring.value, 0.005f)
         assertTrue(maxOvershoot < 0.02f)
+
+        val longPressController = DockPhysicsController(0f)
+        longPressController.onPointerDown(0f, androidx.compose.ui.geometry.Offset(50f, 50f))
+        repeat(90) { longPressController.step(1f / 120f) }
+        assertTrue(longPressController.lift.value >= 0.98f)
+        assertTrue(longPressController.swell.value >= 0.98f)
+        longPressController.onPointerRelease(0f)
+        // 长按松手瞬间 lift 与 swell 立即同步进入回弹（目标均为 0）
+        assertEquals(0f, longPressController.lift.target, 0.001f)
+        assertEquals(0f, longPressController.swell.target, 0.001f)
+        var minLiftDuringRebound = 1f
+        repeat(180) {
+            longPressController.step(1f / 120f)
+            minLiftDuringRebound = minOf(minLiftDuringRebound, longPressController.lift.value)
+        }
+        // 具备柔和弹性落位缓冲（略低于 0 但无剧烈弹跳），最终收敛回 0
+        assertTrue(minLiftDuringRebound < 0f && minLiftDuringRebound > -0.08f)
+        assertEquals(0f, longPressController.lift.value, 0.01f)
+        assertEquals(0f, longPressController.swell.value, 0.01f)
 
         val controller = DockPhysicsController(0f)
         controller.onPointerDown(1f, androidx.compose.ui.geometry.Offset(50f, 50f))
