@@ -125,6 +125,7 @@
             android:divider="@android:color/transparent"
             android:dividerHeight="0dp"
             android:fadingEdgeLength="8dp"
+            android:listSelector="@android:color/transparent"
             android:requiresFadingEdge="vertical"
             android:scrollbars="none" />
 

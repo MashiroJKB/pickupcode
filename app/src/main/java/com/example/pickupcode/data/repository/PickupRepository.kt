@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import kotlin.math.abs
 
 /**
  * 核心数据仓库
@@ -73,9 +74,7 @@ class PickupRepository(
 
         ingestMutex.withLock {
             var affectedCount = 0
-            val windowStart = minOf(messageTimestamp, System.currentTimeMillis()) -
-                RETENTION_SEVEN_DAYS_MILLIS -
-                DEDUPE_BUFFER_MILLIS
+            val windowStart = minOf(messageTimestamp, System.currentTimeMillis()) - RETENTION_SEVEN_DAYS_MILLIS
 
             for (parsed in effectiveParsedList) {
                 val recentCandidates = pickupDao.findRecentByCode(
@@ -541,7 +540,7 @@ class PickupRepository(
         ingestMutex.withLock {
             val recentCandidates = pickupDao.findRecentByCode(
                 code = cleanCode,
-                sinceTimestamp = now - RETENTION_SEVEN_DAYS_MILLIS - DEDUPE_BUFFER_MILLIS
+                sinceTimestamp = now - RETENTION_SEVEN_DAYS_MILLIS
             )
             val existingPending = recentCandidates.firstOrNull { candidate ->
                 !candidate.isPickedUp && candidate.stationNumber == safeStation
@@ -591,37 +590,41 @@ class PickupRepository(
     }
 
     companion object {
-        // 扫描去重窗口覆盖最近 7 天（并预留 24 小时边界缓冲），历史已取记录永久保存在本地数据库
+        // 严格 7 天内去重窗口（满 7 天后即便取件码相同也视为新包裹正常录入；历史已取记录永久保存在本地数据库）
         const val RETENTION_SEVEN_DAYS_MILLIS = 7L * 24L * 60L * 60L * 1000L
-        private const val DEDUPE_BUFFER_MILLIS = 24L * 60L * 60L * 1000L
         private const val PICKED_UP_REUSE_GRACE_MILLIS = 60_000L
         private const val MAX_MMS_TEXT_PART_BYTES = 8 * 1024
 
         /**
          * 去重匹配策略：
-         * 1. 先检查同快递房（或任一方待分类）的已取件记录：若本次短信时间戳早于或等于该记录的取件时间+容差，
-         *    说明这是历史已取旧短信的重扫，优先命中该已取记录并直接跳过，避免污染后续复用同码的新待取包裹；
-         * 2. 否则再匹配同快递房的未取件记录用于原地合并更新；无匹配则返回 null 作为新包裹入库。
+         * 1. 仅对与本次短信时间间隔严格小于 7 天的候选记录去重；间隔 >= 7 天一律视为驿站复用的新快递，直接作为新包裹入库；
+         * 2. 7 天内先检查同快递房（或任一方待分类）的已取件记录：若本次短信时间戳早于或等于取件时间+1 分钟容差，
+         *    说明是旧已取短信重扫，优先命中并跳过，避免污染后续复用同码的新待取包裹；若晚于取件时间+1 分钟则放行入库；
+         * 3. 否则再匹配 7 天内同快递房的未取件记录用于原地合并更新；无匹配则返回 null 作为新包裹入库。
          */
         internal fun resolveDuplicateMatch(
             recentCandidates: List<PickupItemEntity>,
             parsedStationNumber: Int,
             messageTimestamp: Long
         ): PickupItemEntity? {
+            fun withinSevenDays(existing: PickupItemEntity): Boolean =
+                abs(messageTimestamp - existing.createdAt) < RETENTION_SEVEN_DAYS_MILLIS
+
             fun stationMatches(existing: PickupItemEntity): Boolean =
                 existing.stationNumber == parsedStationNumber ||
                     existing.stationNumber == 0 ||
                     parsedStationNumber == 0
 
             val blockingPickedUp = recentCandidates.firstOrNull { existing ->
-                existing.isPickedUp &&
+                withinSevenDays(existing) &&
+                    existing.isPickedUp &&
                     stationMatches(existing) &&
                     shouldSkipPickedUpDuplicate(messageTimestamp, existing.pickedUpAt)
             }
             if (blockingPickedUp != null) return blockingPickedUp
 
             return recentCandidates.firstOrNull { existing ->
-                !existing.isPickedUp && stationMatches(existing)
+                withinSevenDays(existing) && !existing.isPickedUp && stationMatches(existing)
             }
         }
 
