@@ -1,6 +1,6 @@
 # 「取件码」（`PickupCode`）Android 原生应用完整产品与技术规范文档（PRD）
 
-> **目标版本**：`3.0.3`（`versionCode = 57`）  
+> **目标版本**：`3.0.4`（`versionCode = 58`）  
 > **文档定位**：本文档为面向 AI 编码引擎与原生 Android 工程师的**1:1 复现级完整工程规格说明书**，完整沉淀了产品定位、视觉规范、交互细节、动画参数、解析引擎、桌面生态及全部已知避坑约束，阅读本文档即可从零完整重构出一模一样的应用程序。
 
 ---
@@ -32,7 +32,7 @@
 
 ### 2.1 SDK 与核心依赖版本
 - **包名（`applicationId` / `namespace`）**：`com.example.pickupcode`
-- **版本配置**：`versionCode = 57`，`versionName = "3.0.3"`
+- **版本配置**：`versionCode = 58`，`versionName = "3.0.4"`
 - **SDK 配置**：`minSdk = 29`（Android 10）、`targetSdk = 35`、`compileSdk = 37`、`buildToolsVersion = "36.0.0"`、`JavaVersion.VERSION_17`
 - **Gradle 与插件版本**（`gradle/libs.versions.toml`）：
   - AGP：`9.5.1`（`com.android.application`）
@@ -205,7 +205,7 @@ app/src/main/
 - `BackHandler` 优先级：处于设置页时按返回退出设置页；处于 `SHARE_SELECT` 时按返回退出分享模式；处于 `PICKUP_SELECT` 时按返回清空当前普通勾选。
 
 ### 4.2 身份码 / 取件码快捷入口（`IdentityCodeBannersSection`）
-设置页中有 5 个独立开关，固定按 **菜鸟APP → 菜鸟身份码 → 淘宝身份码 → 拼多多取件码 → 京东身份码** 顺序排列：菜鸟APP（默认关闭）、菜鸟身份码（默认关闭）、淘宝身份码（默认开启）、拼多多取件码（默认关闭）、京东身份码（默认关闭）。
+设置页中有 6 个独立开关，固定按 **菜鸟APP → 菜鸟身份码 → 淘宝身份码 → 拼多多取件码 → 京东身份码 → 抖音订单** 顺序排列：默认开启除「菜鸟身份码」外的全部 5 项（菜鸟APP、淘宝身份码、拼多多取件码、京东身份码、抖音订单默认开启；菜鸟身份码默认关闭）。
 1. **开启 0 个**：隐藏入口区块。
 2. **开启 1 个（完整单栏 Banner）**：
    - `liquidGlass(OuterCard, tintColor = brandPrimary)`，水平内边距 `18.dp`、垂直 `14.dp`，按压缩放 `0.97f`。

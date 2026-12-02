@@ -84,22 +84,22 @@ enum class HomeSectionType(
 /**
  * 应用全局设置快照
  * - stationCountPrompted: 新安装时是否已询问过学校快递房数量
- * - showCainiaoAppIdentityBanner: 是否开启「菜鸟APP」快捷入口
- * - showCainiaoIdentityBanner: 是否开启「菜鸟身份码」Banner
+ * - showCainiaoAppIdentityBanner: 是否开启「菜鸟APP」快捷入口（默认开启）
+ * - showCainiaoIdentityBanner: 是否开启「菜鸟身份码」Banner（默认关闭）
  * - showTaobaoIdentityBanner: 是否开启「淘宝身份码」Banner（默认开启）
- * - showPinduoduoIdentityBanner: 是否开启「拼多多取件码」Banner
- * - showJdIdentityBanner: 是否开启「京东身份码」Banner
- * - showDouyinIdentityBanner: 是否开启「抖音订单」Banner
+ * - showPinduoduoIdentityBanner: 是否开启「拼多多取件码」Banner（默认开启）
+ * - showJdIdentityBanner: 是否开启「京东身份码」Banner（默认开启）
+ * - showDouyinIdentityBanner: 是否开启「抖音订单」Banner（默认开启）
  * - homeSectionOrder: 首页「身份码/取件码」「取件码区域」「历史包裹」模块展示顺序
  */
 data class AppSettings(
     val stationCountPrompted: Boolean = false,
-    val showCainiaoAppIdentityBanner: Boolean = false,
+    val showCainiaoAppIdentityBanner: Boolean = true,
     val showCainiaoIdentityBanner: Boolean = false,
     val showTaobaoIdentityBanner: Boolean = true,
-    val showPinduoduoIdentityBanner: Boolean = false,
-    val showJdIdentityBanner: Boolean = false,
-    val showDouyinIdentityBanner: Boolean = false,
+    val showPinduoduoIdentityBanner: Boolean = true,
+    val showJdIdentityBanner: Boolean = true,
+    val showDouyinIdentityBanner: Boolean = true,
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
 )
@@ -109,12 +109,12 @@ class SettingsDataStore(private val context: Context) {
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val rulesJson = prefs[KEY_STATION_RULES_JSON]
         val stationCountPrompted = prefs[KEY_STATION_COUNT_PROMPTED] ?: (rulesJson != null)
-        val showCainiaoApp = prefs[KEY_SHOW_CAINIAO_APP_IDENTITY] ?: false
+        val showCainiaoApp = prefs[KEY_SHOW_CAINIAO_APP_IDENTITY] ?: true
         val showCainiao = prefs[KEY_SHOW_CAINIAO_IDENTITY] ?: false
         val showTaobao = prefs[KEY_SHOW_TAOBAO_IDENTITY] ?: true
-        val showPinduoduo = prefs[KEY_SHOW_PINDUODUO_IDENTITY] ?: false
-        val showJd = prefs[KEY_SHOW_JD_IDENTITY] ?: false
-        val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: false
+        val showPinduoduo = prefs[KEY_SHOW_PINDUODUO_IDENTITY] ?: true
+        val showJd = prefs[KEY_SHOW_JD_IDENTITY] ?: true
+        val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: true
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
