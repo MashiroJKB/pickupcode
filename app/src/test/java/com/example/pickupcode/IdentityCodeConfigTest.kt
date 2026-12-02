@@ -185,15 +185,24 @@ class IdentityCodeConfigTest {
             maxLensOffsetPx = 500f,
             lensGrowthPx = 24f
         )
-        // 抬起后基准宽 348 * 1.15 > 348，基准高 198 * (1 - 0.15*1.4) < 198
+        // 抬起后基准宽 348 * 1.15 > 348，基准高 198 * (1 - 0.15*1.25) < 198，且上下严格对称居中于 innerHeightPx / 2
         assertTrue(liftedStretched.width > 348f)
         assertTrue(liftedStretched.height < 198f)
+        assertEquals(75f, (liftedStretched.top + liftedStretched.bottom) * 0.5f, 0.01f)
+        assertEquals(400f, (liftedStretched.left + liftedStretched.right) * 0.5f, 0.01f)
 
-        // 3. 精确阻尼弹簧稳定收敛，且 DockPhysicsController 在快点松手后维持抬起直到抵达目标再缓落
+        // 3. 精确阻尼弹簧稳定收敛且不出现失控越界，DockPhysicsController 快点松手后维持抬起直到抵达目标再缓落
         val spring = PhysicsSpring(0f)
         spring.springTo(1f, DOCK_TRAVEL_SPRING)
-        repeat(180) { spring.step(1f / 120f) }
+        var maxOvershoot = 0f
+        repeat(180) {
+            spring.step(1f / 120f)
+            if (spring.value > 1f) {
+                maxOvershoot = maxOf(maxOvershoot, spring.value - 1f)
+            }
+        }
         assertEquals(1f, spring.value, 0.005f)
+        assertTrue(maxOvershoot < 0.02f)
 
         val controller = DockPhysicsController(0f)
         controller.onPointerDown(1f, androidx.compose.ui.geometry.Offset(50f, 50f))

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +69,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -78,13 +78,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pickupcode.ui.theme.AppleBlueDark
@@ -135,22 +136,22 @@ private val TAB_SLOT_WIDTH = 107.dp
 private val CENTER_ADD_SIZE = 50.dp
 private val CENTER_ADD_GAP = 7.dp
 
-// 严格对齐 FlClash（prism_ui/lib/navigation_dock.dart）核心物理常量
-private const val LENS_GROWTH_DP = 8f
+// 严格对齐 FlClash（prism_ui/lib/navigation_dock.dart）核心物理常量并适配双标签 171dp 跨距
+private const val LENS_GROWTH_DP = 7.5f
 private const val LENS_MAGNIFY = 0.16f
 private const val LIFT_SNAP = 0.975f
 private const val LIFT_RELEASE = 0.04f
 private const val JELLY_SPEED = 3.0f
 private const val JELLY_STRETCH = 0.20f
 private const val JELLY_BRAKE = 25.0f
-private const val JELLY_SQUASH = 0.15f
-private const val JELLY_ASPECT = 1.4f
+private const val JELLY_SQUASH = 0.12f
+private const val JELLY_ASPECT = 1.25f
 private const val JELLY_REST = 3e-3f
 private const val GLOW_REACH_DP = 28f
 private const val GLOW_GROWTH = 3.0f
 private const val GLOW_PEAK = 0.075f
 private const val GLOW_WASH = 0.7f
-private const val OVERDRAG_LIMIT = 0.35f
+private const val MAX_OVERDRAG_DP = 14f
 private const val PULL_LIMIT_RATIO = 7f / 32f
 private const val PULL_STRETCH = 0.5f
 private const val PRESS_GROWTH_RATIO = 1f / 8f
@@ -175,7 +176,7 @@ internal data class DockSpringSpec(
     }
 }
 
-internal val DOCK_TRAVEL_SPRING = DockSpringSpec.fromDurationAndBounce(0.40f, bounce = 0.15f)
+internal val DOCK_TRAVEL_SPRING = DockSpringSpec.fromDurationAndBounce(0.38f, bounce = 0.08f)
 internal val DOCK_FOLLOW_SPRING = DockSpringSpec(stiffness = 1024f, dampingRatio = 0.90f)
 internal val DOCK_LIFT_SPRING = DockSpringSpec.fromDurationAndBounce(0.25f, bounce = 0f)
 internal val DOCK_JELLY_SPRING = DockSpringSpec(stiffness = 100f, dampingRatio = 0.40f)
@@ -659,6 +660,7 @@ private fun LiquidGlassNavigationDock(
     val innerHeightPx = dockHeightPx - innerPadPx * 2f
     val maxLensOffsetPx = (innerWidthPx - tabWidthPx).coerceAtLeast(1f)
     val lensGrowthPx = with(density) { LENS_GROWTH_DP.dp.toPx() }
+    val overdragLimitPos = with(density) { MAX_OVERDRAG_DP.dp.toPx() } / maxLensOffsetPx
     val pullLimitPx = dockHeightPx * PULL_LIMIT_RATIO
     val dragSlopPx = with(density) { 10.dp.toPx() }
     val maxPressGrowthPx = with(density) { MAX_PRESS_GROWTH_DP.dp.toPx() }
@@ -715,7 +717,7 @@ private fun LiquidGlassNavigationDock(
     val glowStrength = GLOW_PEAK * glowValue * glowValue
     val glowRadiusDp = (GLOW_REACH_DP * (1f + GLOW_GROWTH * glowSpreadValue)).dp
 
-    // 精确水滴透镜矩形（相对底栏内区 5dp 偏移，抬起时四周各膨胀 +8dp 并按果冻曲线伸缩）
+    // 精确水滴透镜矩形（相对底栏内区 5dp 偏移，抬起时四周各膨胀 +7.5dp，上下对称溢出底栏 2.5dp）
     val lensRect = computeLensRectPx(
         position = lensValue,
         stretch = jellyValue,
@@ -725,6 +727,10 @@ private fun LiquidGlassNavigationDock(
         maxLensOffsetPx = maxLensOffsetPx,
         lensGrowthPx = lensGrowthPx
     )
+    val lensLeftPx = lensRect.left.roundToInt()
+    val lensTopPx = lensRect.top.roundToInt()
+    val lensWidthPx = lensRect.width.roundToInt().coerceAtLeast(1)
+    val lensHeightPx = lensRect.height.roundToInt().coerceAtLeast(1)
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val inactiveColor = if (isDark) {
@@ -758,35 +764,35 @@ private fun LiquidGlassNavigationDock(
     }
     val platterTint = platterBaseColor.copy(alpha = platterBaseColor.alpha * (1f - clampedLift))
 
-    val lensBevelPx = with(density) { 5.5.dp.toPx() }
-    val lensRefractionPx = with(density) { (-4.3f * clampedLift).dp.toPx() }
+    val lensBevelPx = with(density) { 6.5.dp.toPx() }
+    val lensRefractionPx = with(density) { (-4.5f * clampedLift).dp.toPx() }
     val lensDispersionPx = with(density) { (6.5f * clampedLift).dp.toPx() }
-    val lensRimWidthPx = with(density) { 1.1.dp.toPx() }
+    val lensRimWidthPx = with(density) { 1.4.dp.toPx() }
     val lensLineWidthPx = with(density) { 0.67.dp.toPx() }
 
     val raisedLensRenderEffect = if (clampedLift > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         createLiquidGlassRenderEffect(
             shader = lensShader,
             blurEffect = null,
-            widthPx = lensRect.width,
-            heightPx = lensRect.height,
-            radiusPx = lensRect.height * 0.5f,
+            widthPx = lensWidthPx.toFloat(),
+            heightPx = lensHeightPx.toFloat(),
+            radiusPx = lensHeightPx * 0.5f,
             bevelPx = lensBevelPx,
             refractionPx = lensRefractionPx,
             dispersionPx = lensDispersionPx,
-            saturation = 1.0f,
-            brightness = if (isDark) 1f + 0.28f * clampedLift else 1.0f,
+            saturation = 1.04f,
+            brightness = if (isDark) 1f + 0.22f * clampedLift else 1f + 0.04f * clampedLift,
             tint = Color.Transparent,
             contrast = 0f,
-            rimStrength = (if (isDark) 0.34f else 0.62f) * clampedLift,
+            rimStrength = (if (isDark) 0.40f else 0.70f) * clampedLift,
             rimWidthPx = lensRimWidthPx,
-            rimTail = 0f,
+            rimTail = 0.18f,
             rimFocus = 0f,
-            rimAdded = 0.28f,
-            endShade = 0.045f * clampedLift,
+            rimAdded = 0.36f,
+            endShade = 0.03f * clampedLift,
             lineWidthPx = lensLineWidthPx,
-            hairline = 0.42f * clampedLift,
-            hairlineSide = 0.42f * clampedLift
+            hairline = (if (isDark) 0.22f else 0.14f) * clampedLift,
+            hairlineSide = (if (isDark) 0.22f else 0.16f) * clampedLift
         )
     } else {
         null
@@ -799,9 +805,9 @@ private fun LiquidGlassNavigationDock(
         createLiquidGlassRenderEffect(
             shader = lensContentShader,
             blurEffect = null,
-            widthPx = lensRect.width,
-            heightPx = lensRect.height,
-            radiusPx = lensRect.height * 0.5f,
+            widthPx = lensWidthPx.toFloat(),
+            heightPx = lensHeightPx.toFloat(),
+            radiusPx = lensHeightPx * 0.5f,
             bevelPx = lensContentBevelPx,
             refractionPx = lensContentRefractionPx,
             dispersionPx = lensContentDispersionPx,
@@ -857,6 +863,14 @@ private fun LiquidGlassNavigationDock(
                     val initialTab = if (downX < dockWidthPx * 0.5f) AppTab.HOME else AppTab.SETTINGS
                     var trackedTab = initialTab
                     val startX = downX
+                    val activeTabCenterX = innerPadPx + tabWidthPx * 0.5f +
+                        (if (latestCurrentTab == AppTab.HOME) 0f else maxLensOffsetPx)
+                    // 在已选标签偏边缘按下微动时保留抓取偏置并在跨栏滑移中自然消解，杜绝水滴骤然左/右跳移
+                    val initialGrabOffsetPx = if (initialTab == latestCurrentTab) {
+                        (downX - activeTabCenterX).coerceIn(-tabWidthPx * 0.35f, tabWidthPx * 0.35f)
+                    } else {
+                        0f
+                    }
                     var lastPosition = down.position
                     var isDragging = false
                     var releasedCleanly = false
@@ -886,11 +900,13 @@ private fun LiquidGlassNavigationDock(
                         }
                         if (isDragging) {
                             change.consume()
-                            val localX = change.position.x - innerPadPx - tabWidthPx * 0.5f
+                            val grabFade = (1f - abs(deltaX) / (tabWidthPx * 0.75f)).coerceIn(0f, 1f)
+                            val effectiveX = change.position.x - initialGrabOffsetPx * grabFade
+                            val localX = effectiveX - innerPadPx - tabWidthPx * 0.5f
                             val rawPos = localX / maxLensOffsetPx
                             val bandedPos = when {
-                                rawPos < 0f -> rubberBandDragOffset(rawPos, OVERDRAG_LIMIT)
-                                rawPos > 1f -> 1f + rubberBandDragOffset(rawPos - 1f, OVERDRAG_LIMIT)
+                                rawPos < 0f -> rubberBandDragOffset(rawPos, overdragLimitPos)
+                                rawPos > 1f -> 1f + rubberBandDragOffset(rawPos - 1f, overdragLimitPos)
                                 else -> rawPos
                             }
                             val edgeOvershoot = change.position.x - change.position.x.coerceIn(0f, dockWidthPx)
@@ -947,41 +963,36 @@ private fun LiquidGlassNavigationDock(
                 .padding(DOCK_INNER_PADDING)
         ) {
             val lensPath = Path().apply {
-                val r = lensRect.height * 0.5f
+                val r = lensHeightPx * 0.5f
                 addRoundRect(
                     RoundRect(
-                        left = lensRect.left,
-                        top = lensRect.top,
-                        right = lensRect.right,
-                        bottom = lensRect.bottom,
+                        left = lensLeftPx.toFloat(),
+                        top = lensTopPx.toFloat(),
+                        right = (lensLeftPx + lensWidthPx).toFloat(),
+                        bottom = (lensTopPx + lensHeightPx).toFloat(),
                         cornerRadius = CornerRadius(r, r)
                     )
                 )
             }
 
-            // 层 1：静止期选中磨砂托盘（随水滴抬起平滑消融为透明）
+            // 层 1：静止期选中磨砂托盘（随水滴抬起平滑消融为透明，使用非截断精确布局居中）
             if (platterTint.alpha > 0.002f) {
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = lensRect.left.roundToInt(),
-                                y = lensRect.top.roundToInt()
-                            )
-                        }
-                        .size(
-                            width = with(density) { lensRect.width.toDp() },
-                            height = with(density) { lensRect.height.toDp() }
+                        .placeUnboundedRect(
+                            leftPx = lensLeftPx,
+                            topPx = lensTopPx,
+                            widthPx = lensWidthPx,
+                            heightPx = lensHeightPx
                         )
                         .background(color = platterTint, shape = AppleCorners.PillShape)
                 )
             }
 
-            // 层 2：抬起的 3D 水晶水滴透镜（_GlassLens：外折放大 -4.3dp + 6.5dp 棱边色散 + 浮空阴影）
+            // 层 2：抬起的 3D 水晶水滴透镜（_GlassLens：突破 54dp 内区约束上下对称居中 + 外折放大 + 6.5dp 棱边色散）
             if (clampedLift > 0.005f) {
-                val lensWidthDp = with(density) { lensRect.width.toDp() }
-                val lensHeightDp = with(density) { lensRect.height.toDp() }
-                val shadowAlpha = (if (isDark) 0.24f else 0.10f) * clampedLift
+                var lensRootOrigin by remember { mutableStateOf(Offset.Unspecified) }
+                val shadowAlpha = (if (isDark) 0.18f else 0.055f) * clampedLift
                 val lensFallBackRim = if (isDark) {
                     Brush.verticalGradient(
                         listOf(
@@ -1002,15 +1013,17 @@ private fun LiquidGlassNavigationDock(
 
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = lensRect.left.roundToInt(),
-                                y = lensRect.top.roundToInt()
-                            )
+                        .placeUnboundedRect(
+                            leftPx = lensLeftPx,
+                            topPx = lensTopPx,
+                            widthPx = lensWidthPx,
+                            heightPx = lensHeightPx
+                        )
+                        .onGloballyPositioned { coords ->
+                            lensRootOrigin = coords.positionInRoot()
                         }
-                        .size(width = lensWidthDp, height = lensHeightDp)
                         .shadow(
-                            elevation = (8f * clampedLift).dp,
+                            elevation = (5f * clampedLift).dp,
                             shape = AppleCorners.PillShape,
                             clip = false,
                             ambientColor = Color.Black.copy(alpha = shadowAlpha),
@@ -1027,19 +1040,37 @@ private fun LiquidGlassNavigationDock(
                                     renderEffect = raisedLensRenderEffect
                                 }
                                 .drawBehind {
-                                    // 先画页面真实背景（覆盖水滴溢出底栏上下边缘的 3dp 区域），再叠底栏磨砂玻璃
+                                    // 先画页面真实背景（按精确逆缩放对齐水滴溢出底栏上下 2.5dp 区域），再叠底栏磨砂玻璃
                                     if (backdropState != null) {
-                                        val pageOffX = (dockRootOrigin.x - backdropState.hostRootOrigin.x) +
-                                            innerPadPx + lensRect.left
-                                        val pageOffY = (dockRootOrigin.y - backdropState.hostRootOrigin.y) +
-                                            innerPadPx + lensRect.top
-                                        translate(left = -pageOffX, top = -pageOffY) {
-                                            drawLayer(backdropState.layer)
+                                        backdropState.drawInvalidationProvider()
+                                        val origin = if (lensRootOrigin != Offset.Unspecified) {
+                                            lensRootOrigin
+                                        } else {
+                                            Offset(
+                                                x = dockRootOrigin.x + dockWidthPx * 0.5f +
+                                                    ((innerPadPx + lensLeftPx) - dockWidthPx * 0.5f) * dockScaleX +
+                                                    stretchValue,
+                                                y = dockRootOrigin.y + dockHeightPx * 0.5f +
+                                                    ((innerPadPx + lensTopPx) - dockHeightPx * 0.5f) * dockScaleY
+                                            )
+                                        }
+                                        val pageOffX = origin.x - backdropState.hostRootOrigin.x
+                                        val pageOffY = origin.y - backdropState.hostRootOrigin.y
+                                        val invScaleX = 1f / dockScaleX.coerceAtLeast(0.5f)
+                                        val invScaleY = 1f / dockScaleY.coerceAtLeast(0.5f)
+                                        scale(
+                                            scaleX = invScaleX,
+                                            scaleY = invScaleY,
+                                            pivot = Offset.Zero
+                                        ) {
+                                            translate(left = -pageOffX, top = -pageOffY) {
+                                                drawLayer(backdropState.layer)
+                                            }
                                         }
                                     }
                                     translate(
-                                        left = -(innerPadPx + lensRect.left),
-                                        top = -(innerPadPx + lensRect.top)
+                                        left = -(innerPadPx + lensLeftPx),
+                                        top = -(innerPadPx + lensTopPx)
                                     ) {
                                         drawLayer(dockGlassLayer)
                                     }
@@ -1100,15 +1131,11 @@ private fun LiquidGlassNavigationDock(
                 )
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = lensRect.left.roundToInt(),
-                                y = lensRect.top.roundToInt()
-                            )
-                        }
-                        .size(
-                            width = with(density) { lensRect.width.toDp() },
-                            height = with(density) { lensRect.height.toDp() }
+                        .placeUnboundedRect(
+                            leftPx = lensLeftPx,
+                            topPx = lensTopPx,
+                            widthPx = lensWidthPx,
+                            heightPx = lensHeightPx
                         )
                         .graphicsLayer {
                             clip = true
@@ -1116,7 +1143,7 @@ private fun LiquidGlassNavigationDock(
                             renderEffect = lensContentRenderEffect
                         }
                         .drawBehind {
-                            translate(left = -lensRect.left, top = -lensRect.top) {
+                            translate(left = -lensLeftPx.toFloat(), top = -lensTopPx.toFloat()) {
                                 drawLayer(magnifiedItemsLayer)
                             }
                         }
@@ -1150,6 +1177,24 @@ private fun LiquidGlassNavigationDock(
                 )
             }
         }
+    }
+}
+
+/**
+ * 突破父容器高度/宽度约束（如底栏 54dp 内区），以精确像素尺寸与偏移定位抬起的水滴透镜，
+ * 避免 Compose Modifier.size 被父约束截断导致水滴上浮偏移或底部裁切。
+ */
+private fun Modifier.placeUnboundedRect(
+    leftPx: Int,
+    topPx: Int,
+    widthPx: Int,
+    heightPx: Int
+): Modifier = this.layout { measurable, _ ->
+    val w = widthPx.coerceAtLeast(1)
+    val h = heightPx.coerceAtLeast(1)
+    val placeable = measurable.measure(Constraints.fixed(w, h))
+    layout(0, 0) {
+        placeable.place(x = leftPx, y = topPx)
     }
 }
 
