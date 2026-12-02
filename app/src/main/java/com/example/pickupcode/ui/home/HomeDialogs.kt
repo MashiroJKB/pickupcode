@@ -2041,7 +2041,8 @@ fun PickedUpHistoryDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp),
+                        .heightIn(max = 420.dp)
+                        .clip(AppleCorners.InnerCardShape),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(

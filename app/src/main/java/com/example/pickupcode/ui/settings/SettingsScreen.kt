@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -165,6 +166,7 @@ fun SettingsScreen(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val isDark = isSystemInDarkTheme()
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
     val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
@@ -181,9 +183,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.0.8" }
+            info.versionName.orEmpty().ifBlank { "3.0.9" }
         } catch (_: Exception) {
-            "3.0.8"
+            "3.0.9"
         }
     }
 
@@ -228,7 +230,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 12.dp,
+            top = statusBarTop + 12.dp,
             bottom = 112.dp + navBarBottom
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
