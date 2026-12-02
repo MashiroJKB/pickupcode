@@ -306,10 +306,9 @@ fun HomeScreen(
                                     onClickProductRemark = onClickProductRemark,
                                     onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
                                     modifier = Modifier.animateItem(
-                                        placementSpec = spring(
-                                            dampingRatio = 0.86f,
-                                            stiffness = 400f
-                                        )
+                                        fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                        placementSpec = null,
+                                        fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                                     )
                                 )
                             }
@@ -324,10 +323,9 @@ fun HomeScreen(
                                 isDark = isDark,
                                 onClick = onOpenHistoryPackages,
                                 modifier = Modifier.animateItem(
-                                    placementSpec = spring(
-                                        dampingRatio = 0.86f,
-                                        stiffness = 400f
-                                    )
+                                    fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                    placementSpec = null,
+                                    fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                                 )
                             )
                         }
@@ -536,27 +534,41 @@ private fun HomeTopHeader(
                                     }
                                     .padding(horizontal = 11.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (areAllStationsCollapsed) {
-                                        Icons.Rounded.UnfoldMore
-                                    } else {
-                                        Icons.Rounded.UnfoldLess
+                                AnimatedContent(
+                                    targetState = areAllStationsCollapsed,
+                                    transitionSpec = {
+                                        fadeIn(
+                                            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                                        ) togetherWith fadeOut(
+                                            animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing)
+                                        ) using SizeTransform(clip = false)
                                     },
-                                    contentDescription = if (areAllStationsCollapsed) "一键展开" else "一键收起",
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = if (areAllStationsCollapsed) "展开" else "收起",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    ),
-                                    color = primaryColor,
-                                    softWrap = false,
-                                    maxLines = 1
-                                )
+                                    label = "collapse_all_button_content"
+                                ) { collapsed ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = if (collapsed) {
+                                                Icons.Rounded.UnfoldMore
+                                            } else {
+                                                Icons.Rounded.UnfoldLess
+                                            },
+                                            contentDescription = if (collapsed) "一键展开" else "一键收起",
+                                            tint = primaryColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = if (collapsed) "展开" else "收起",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            ),
+                                            color = primaryColor,
+                                            softWrap = false,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         } else {
                             Box(

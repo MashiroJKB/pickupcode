@@ -1,6 +1,7 @@
 package com.example.pickupcode
 
 import android.content.Intent
+import com.example.pickupcode.data.local.AppSettings
 import com.example.pickupcode.data.local.PickupItemEntity
 import com.example.pickupcode.ui.components.AppTab
 import com.example.pickupcode.ui.components.DOCK_TRAVEL_SPRING
@@ -13,8 +14,10 @@ import com.example.pickupcode.ui.components.computeWobbleTarget
 import com.example.pickupcode.ui.components.rubberBandDragOffset
 import com.example.pickupcode.widget.PickupWidgetProvider
 import com.example.pickupcode.widget.WidgetRowPosition
+import com.example.pickupcode.widget.WidgetSnapshot
 import com.example.pickupcode.widget.buildGroupedWidgetRows
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,6 +44,25 @@ class IdentityCodeConfigTest {
         assertEquals("京东身份码", IdentityCodeType.JD.title)
         assertEquals("抖音订单", IdentityCodeType.DOUYIN.title)
         assertEquals("com.cainiao.wireless", TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE)
+    }
+
+    @Test
+    fun `enables all identity shortcuts by default except cainiao identity code`() {
+        val defaults = AppSettings()
+        assertTrue(defaults.showCainiaoAppIdentityBanner)
+        assertFalse(defaults.showCainiaoIdentityBanner)
+        assertTrue(defaults.showTaobaoIdentityBanner)
+        assertTrue(defaults.showPinduoduoIdentityBanner)
+        assertTrue(defaults.showJdIdentityBanner)
+        assertTrue(defaults.showDouyinIdentityBanner)
+
+        val widgetDefaults = WidgetSnapshot(totalPendingCount = 0, rows = emptyList())
+        assertTrue(widgetDefaults.showCainiaoApp)
+        assertFalse(widgetDefaults.showCainiao)
+        assertTrue(widgetDefaults.showTaobao)
+        assertTrue(widgetDefaults.showPinduoduo)
+        assertTrue(widgetDefaults.showJd)
+        assertTrue(widgetDefaults.showDouyin)
     }
 
     @Test

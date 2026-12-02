@@ -2,7 +2,6 @@ package com.example.pickupcode.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -149,7 +148,7 @@ fun StationGroupCard(
     val triangleRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 270f,
         animationSpec = spring(
-            dampingRatio = 0.84f,
+            dampingRatio = 0.88f,
             stiffness = 460f
         ),
         label = "station_expand_triangle_rotation"
@@ -161,12 +160,6 @@ fun StationGroupCard(
             .liquidGlass(
                 cornerRadius = AppleCorners.OuterCard,
                 tintColor = accentColor
-            )
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = 420f
-                )
             )
             .padding(14.dp)
     ) {
@@ -317,14 +310,16 @@ fun StationGroupCard(
             }
         }
 
+        // 单一高度动画源 + 无过冲阻尼弹簧，避免与外层或列表位移弹簧叠加导致快速收起/展开时卡片重叠
         AnimatedVisibility(
             visible = isExpanded,
             enter = fadeIn(
                 animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
             ) + expandVertically(
                 expandFrom = Alignment.Top,
+                clip = true,
                 animationSpec = spring(
-                    dampingRatio = 0.88f,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = 440f
                 )
             ),
@@ -332,8 +327,9 @@ fun StationGroupCard(
                 animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
             ) + shrinkVertically(
                 shrinkTowards = Alignment.Top,
+                clip = true,
                 animationSpec = spring(
-                    dampingRatio = 0.92f,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = 480f
                 )
             )

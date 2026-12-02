@@ -36,12 +36,12 @@ internal data class WidgetDisplayRow(
 internal data class WidgetSnapshot(
     val totalPendingCount: Int,
     val rows: List<WidgetDisplayRow>,
-    val showCainiaoApp: Boolean = false,
+    val showCainiaoApp: Boolean = true,
     val showCainiao: Boolean = false,
     val showTaobao: Boolean = true,
-    val showPinduoduo: Boolean = false,
-    val showJd: Boolean = false,
-    val showDouyin: Boolean = false
+    val showPinduoduo: Boolean = true,
+    val showJd: Boolean = true,
+    val showDouyin: Boolean = true
 )
 
 private const val MAX_WIDGET_ROWS = 100
