@@ -4,17 +4,16 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -43,19 +42,24 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +73,62 @@ import com.example.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import com.example.pickupcode.ui.theme.liquidGlass
 import com.example.pickupcode.ui.theme.liquidGlassInnerCard
 import com.example.pickupcode.ui.theme.stationAccentColor
+import kotlin.math.PI
+import kotlin.math.roundToInt
+
+private const val FOLME_VISIBILITY_THRESHOLD = 0.0015f
+
+/**
+ * 源自 Miuix（GlassMotion.kt / Folme）的参数化物理弹簧构造函数：
+ * 通过阻尼比 damping 与响应周期 response（秒）推导 stiffness = (2π / response)²。
+ */
+internal fun folmeSpringSpec(
+    damping: Float,
+    response: Float,
+    visibilityThreshold: Float = FOLME_VISIBILITY_THRESHOLD
+): SpringSpec<Float> {
+    val safeResponse = response.coerceAtLeast(0.05f)
+    val omega = (2.0 * PI / safeResponse).toFloat()
+    return spring(
+        dampingRatio = damping.coerceIn(0.2f, 2f),
+        stiffness = omega * omega,
+        visibilityThreshold = visibilityThreshold
+    )
+}
+
+internal data class StationElasticTransform(
+    val heightFraction: Float,
+    val contentScaleX: Float,
+    val contentScaleY: Float,
+    val contentOffsetDp: Float,
+    val contentAlpha: Float,
+    val cardSquishScaleX: Float,
+    val cardSquishScaleY: Float
+)
+
+/**
+ * 将单一连续 Folme 弹簧进度（含展开 >1.0 正向弹力过冲与收起 <0.0 负向压缩缓冲）映射为各层物理变换：
+ * - 展开过冲阶段（progress > 1）：卡片高度随弹簧自然拉长，内部取件码同步微伸与体积守恒微收，杜绝底边空隙；
+ * - 收起缓冲阶段（progress < 0）：高度平滑收至 0 后，整卡以顶部为锚点产生柔和的果冻压缩回弹，告别 0px 撞墙感。
+ */
+internal fun computeStationElasticTransform(progress: Float): StationElasticTransform {
+    val clamped = progress.coerceIn(0f, 1f)
+    val expandOvershoot = (progress - 1f).coerceIn(0f, 0.25f)
+    val collapseSquish = (-progress).coerceIn(0f, 0.12f)
+    return StationElasticTransform(
+        heightFraction = progress.coerceAtLeast(0f),
+        contentScaleX = 0.965f + 0.035f * clamped - expandOvershoot * 0.14f,
+        contentScaleY = 0.92f + 0.08f * clamped + expandOvershoot * 0.72f,
+        contentOffsetDp = -(1f - clamped) * 14f + expandOvershoot * 6f,
+        contentAlpha = ((clamped - 0.06f) / 0.52f).coerceIn(0f, 1f),
+        cardSquishScaleX = 1f + collapseSquish * 0.36f,
+        cardSquishScaleY = 1f - collapseSquish * 1.05f
+    )
+}
+
+private val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response = 0.42f)
+private val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
+private val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
 
 /**
  * 统一的快递房前缀序号/实心圆组件（主页与设置页识别规则共用）
@@ -144,19 +204,31 @@ fun StationGroupCard(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val accentColor = stationAccentColor(badgeNumber ?: stationNumber, isDark)
-    // 展开为倒三角（180° ▼ 尖朝下），收起时顺时针旋转 90° 至左三角（270° ◀ 尖朝左），展开时逆时针回转
-    val triangleRotation by animateFloatAsState(
+    // 展开为倒三角（180° ▼ 尖朝下），收起时顺时针旋转 90° 至左三角（270° ◀ 尖朝左），采用 Folme 弹力弹簧与卡片同步呼应
+    val triangleRotationState = animateFloatAsState(
         targetValue = if (isExpanded) 180f else 270f,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = 460f
-        ),
+        animationSpec = STATION_TRIANGLE_SPRING,
         label = "station_expand_triangle_rotation"
     )
+    // 单一连续 Folme 弹力弹簧进度（展开过冲约 +6.2%，收起落地微缓冲约 -3.8%），全程仅在 layout/graphicsLayer 阶段读取零重组
+    val expandProgressState = animateFloatAsState(
+        targetValue = if (isExpanded) 1f else 0f,
+        animationSpec = if (isExpanded) STATION_EXPAND_SPRING else STATION_COLLAPSE_SPRING,
+        label = "station_elastic_expand_progress"
+    )
+    val showExpandedBody by remember(isExpanded) {
+        derivedStateOf { isExpanded || expandProgressState.value > 0.002f }
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                val transform = computeStationElasticTransform(expandProgressState.value)
+                transformOrigin = TransformOrigin(0.5f, 0f)
+                scaleX = transform.cardSquishScaleX
+                scaleY = transform.cardSquishScaleY
+            }
             .liquidGlass(
                 cornerRadius = AppleCorners.OuterCard,
                 tintColor = accentColor
@@ -286,7 +358,7 @@ fun StationGroupCard(
                         modifier = Modifier
                             .size(10.dp)
                             .graphicsLayer {
-                                rotationZ = triangleRotation
+                                rotationZ = triangleRotationState.value
                             }
                     ) {
                         val cx = size.width * 0.5f
@@ -310,48 +382,50 @@ fun StationGroupCard(
             }
         }
 
-        // 单一高度动画源 + 无过冲阻尼弹簧，避免与外层或列表位移弹簧叠加导致快速收起/展开时卡片重叠
-        AnimatedVisibility(
-            visible = isExpanded,
-            enter = fadeIn(
-                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-            ) + expandVertically(
-                expandFrom = Alignment.Top,
-                clip = true,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = 440f
-                )
-            ),
-            exit = fadeOut(
-                animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
-            ) + shrinkVertically(
-                shrinkTowards = Alignment.Top,
-                clip = true,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = 480f
-                )
-            )
-        ) {
-            Column(
+        // 单一 Folme 弹力弹簧驱动展开/收起（支持连点零重叠即时反转、展开过冲微伸、收起压缩缓冲）
+        if (showExpandedBody) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+                    .clipToBounds()
+                    .layout { measurable, constraints ->
+                        val transform = computeStationElasticTransform(expandProgressState.value)
+                        val placeable = measurable.measure(constraints)
+                        val animatedHeight = (placeable.height * transform.heightFraction)
+                            .roundToInt()
+                            .coerceAtLeast(0)
+                        layout(placeable.width, animatedHeight) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
+                    .graphicsLayer {
+                        val transform = computeStationElasticTransform(expandProgressState.value)
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        scaleX = transform.contentScaleX
+                        scaleY = transform.contentScaleY
+                        translationY = transform.contentOffsetDp.dp.toPx()
+                        alpha = transform.contentAlpha
+                    }
             ) {
-                for (item in items) {
-                    key(item.id) {
-                        PickupItemCard(
-                            item = item,
-                            isSelected = item.id in selectedItemIds,
-                            isShareSelectionMode = isShareSelectionMode,
-                            accentColor = accentColor,
-                            onToggleSelect = { onToggleSelectItem(item) },
-                            onLongPress = { onLongPressItem(item) },
-                            onClickMoreActions = { onClickMoreActions(item) },
-                            onClickProductRemark = { onClickProductRemark(item) }
-                        )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    for (item in items) {
+                        key(item.id) {
+                            PickupItemCard(
+                                item = item,
+                                isSelected = item.id in selectedItemIds,
+                                isShareSelectionMode = isShareSelectionMode,
+                                accentColor = accentColor,
+                                onToggleSelect = { onToggleSelectItem(item) },
+                                onLongPress = { onLongPressItem(item) },
+                                onClickMoreActions = { onClickMoreActions(item) },
+                                onClickProductRemark = { onClickProductRemark(item) }
+                            )
+                        }
                     }
                 }
             }

@@ -10,7 +10,9 @@ import com.example.pickupcode.ui.components.IdentityCodeType
 import com.example.pickupcode.ui.components.PhysicsSpring
 import com.example.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import com.example.pickupcode.ui.components.computeLensRectPx
+import com.example.pickupcode.ui.components.computeStationElasticTransform
 import com.example.pickupcode.ui.components.computeWobbleTarget
+import com.example.pickupcode.ui.components.folmeSpringSpec
 import com.example.pickupcode.ui.components.rubberBandDragOffset
 import com.example.pickupcode.widget.PickupWidgetProvider
 import com.example.pickupcode.widget.WidgetRowPosition
@@ -281,5 +283,40 @@ class IdentityCodeConfigTest {
         assertTrue(small > 0f && small < huge && huge < limit)
         assertEquals(-small, rubberBandDragOffset(-10f, limit), 0.0001f)
         assertEquals(0f, rubberBandDragOffset(0f, limit), 0.0001f)
+    }
+
+    @Test
+    fun `validates Folme elastic station accordion spring spec and overshoot transforms`() {
+        // 1. Folme 弹簧参数推导精确（stiffness = (2π / response)^2）
+        val expandSpec = folmeSpringSpec(damping = 0.66f, response = 0.42f)
+        assertEquals(0.66f, expandSpec.dampingRatio, 0.0001f)
+        assertTrue(expandSpec.stiffness in 220f..228f)
+
+        // 2. 静止展开（progress = 1）与静止收起（progress = 0）均为标准恒等变换
+        val restExpanded = computeStationElasticTransform(1f)
+        assertEquals(1f, restExpanded.heightFraction, 0.0001f)
+        assertEquals(1f, restExpanded.contentScaleX, 0.0001f)
+        assertEquals(1f, restExpanded.contentScaleY, 0.0001f)
+        assertEquals(0f, restExpanded.contentOffsetDp, 0.0001f)
+        assertEquals(1f, restExpanded.contentAlpha, 0.0001f)
+        assertEquals(1f, restExpanded.cardSquishScaleY, 0.0001f)
+
+        val restCollapsed = computeStationElasticTransform(0f)
+        assertEquals(0f, restCollapsed.heightFraction, 0.0001f)
+        assertEquals(0f, restCollapsed.contentAlpha, 0.0001f)
+        assertEquals(1f, restCollapsed.cardSquishScaleY, 0.0001f)
+
+        // 3. 展开过冲（progress = 1.06）触发高度拉长与内容同步微伸，杜绝底边空洞
+        val overshoot = computeStationElasticTransform(1.06f)
+        assertTrue(overshoot.heightFraction > 1.05f)
+        assertTrue(overshoot.contentScaleY > 1.02f)
+        assertTrue(overshoot.contentScaleX < 1f)
+        assertEquals(1f, overshoot.cardSquishScaleY, 0.0001f)
+
+        // 4. 收起落地负缓冲（progress = -0.04）保持高度 >= 0 同时触发整卡柔性微压回弹
+        val squish = computeStationElasticTransform(-0.04f)
+        assertEquals(0f, squish.heightFraction, 0.0001f)
+        assertTrue(squish.cardSquishScaleY < 0.97f && squish.cardSquishScaleY > 0.90f)
+        assertTrue(squish.cardSquishScaleX > 1.005f)
     }
 }
