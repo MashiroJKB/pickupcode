@@ -105,20 +105,27 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- 列表容器：拉伸组件高度时仅扩展可视列表行区域，绝不缩放单条卡片与字号 -->
+    <!-- 列表容器：14dp 同心圆角轮廓裁切 + 纵向柔化渐隐，确保上下滚动或未显全的取件码条过渡边缘圆润无直角硬切 -->
     <FrameLayout
         android:id="@+id/widget_list_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:background="@drawable/widget_list_clip_mask"
+        android:clipChildren="true"
+        android:clipToOutline="true"
+        android:clipToPadding="true">
 
         <ListView
             android:id="@+id/widget_list_view"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="top"
+            android:cacheColorHint="@android:color/transparent"
             android:divider="@android:color/transparent"
             android:dividerHeight="0dp"
+            android:fadingEdgeLength="8dp"
+            android:requiresFadingEdge="vertical"
             android:scrollbars="none" />
 
         <TextView
