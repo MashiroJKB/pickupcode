@@ -361,5 +361,14 @@ class PickupMessageParserTest {
         )
         assertEquals(newPendingRow.id, matchForNewSms?.id)
         assertEquals(false, matchForNewSms?.isPickedUp)
+
+        // 满 7 天后再次收到同取件码新短信（即使 7 天前旧包裹尚未点已取或已取无时间戳），必须返回 null 作为新快递正常录入
+        val day10Ts = day3Ts + com.example.pickupcode.data.repository.PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val matchAfterSevenDays = com.example.pickupcode.data.repository.PickupRepository.resolveDuplicateMatch(
+            recentCandidates = candidatesDesc,
+            parsedStationNumber = 1,
+            messageTimestamp = day10Ts
+        )
+        assertEquals(null, matchAfterSevenDays)
     }
 }
