@@ -1,12 +1,67 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <corners android:radius="24dp" />
-    <gradient
-        android:angle="270"
-        android:startColor="@color/widget_glass_bg_start"
-        android:endColor="@color/widget_glass_bg_end" />
-    <stroke
-        android:width="1dp"
-        android:color="@color/widget_glass_border" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 底层：主界面同源顶部微蓝纵深渐变底色 -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient
+                android:angle="270"
+                android:centerColor="@color/widget_glass_bg_center"
+                android:centerY="0.34"
+                android:endColor="@color/widget_glass_bg_end"
+                android:startColor="@color/widget_glass_bg_start" />
+        </shape>
+    </item>
+
+    <!-- 顶部左侧：Apple Blue 柔光径向渐变（复刻主界面 LiquidGlassBackdrop 左上蓝晕） -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient
+                android:centerX="0.18"
+                android:centerY="0.06"
+                android:endColor="#00000000"
+                android:gradientRadius="210dp"
+                android:startColor="@color/widget_glow_top_left"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <!-- 顶部右侧：暖橙阳光径向渐变（复刻主界面 LiquidGlassBackdrop 右上暖光） -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient
+                android:centerX="0.88"
+                android:centerY="0.06"
+                android:endColor="#00000000"
+                android:gradientRadius="185dp"
+                android:startColor="@color/widget_glow_top_right"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <!-- 底部左侧：清新翠绿环境微光 -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient
+                android:centerX="0.22"
+                android:centerY="0.96"
+                android:endColor="#00000000"
+                android:gradientRadius="180dp"
+                android:startColor="@color/widget_glow_bottom"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <!-- 外层液态玻璃镜面描边 -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/widget_glass_border" />
+        </shape>
+    </item>
+</layer-list>
