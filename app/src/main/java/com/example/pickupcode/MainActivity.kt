@@ -24,9 +24,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +49,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -512,10 +522,45 @@ fun PickupMainApp(
                 }
         ) {
             LiquidGlassBackdrop {
+                val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                // 主界面与设置页改为全屏贯通滚动，顶部状态栏区域叠加纯透明 DstIn 柔化渐隐，彻底消除状态栏下沿直角硬切
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        .drawWithCache {
+                            val topPadPx = statusBarTop.toPx()
+                            val fadeEndPx = topPadPx + 10.dp.toPx()
+                            val topFadeBrush = if (fadeEndPx > 1f) {
+                                val clearStop = ((topPadPx * 0.42f) / fadeEndPx).coerceIn(0f, 0.72f)
+                                val midStop1 = (clearStop + (1f - clearStop) * 0.35f).coerceIn(clearStop, 0.99f)
+                                val midStop2 = (clearStop + (1f - clearStop) * 0.72f).coerceIn(midStop1, 0.995f)
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    clearStop to Color.Transparent,
+                                    midStop1 to Color.Black.copy(alpha = 0.28f),
+                                    midStop2 to Color.Black.copy(alpha = 0.78f),
+                                    1f to Color.Black,
+                                    startY = 0f,
+                                    endY = fadeEndPx
+                                )
+                            } else {
+                                null
+                            }
+                            onDrawWithContent {
+                                drawContent()
+                                if (topFadeBrush != null) {
+                                    drawRect(
+                                        brush = topFadeBrush,
+                                        topLeft = Offset.Zero,
+                                        size = Size(size.width, fadeEndPx),
+                                        blendMode = BlendMode.DstIn
+                                    )
+                                }
+                            }
+                        }
                 ) {
                     // 1. 首页图层
                     if (settingsProgress < 1f) {
