@@ -19,13 +19,17 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,6 +41,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +61,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -63,10 +72,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -104,8 +113,10 @@ import io.github.mashirojkb.pickupcode.util.PickupShareHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsState
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
 
@@ -192,6 +203,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PickupMainApp(
     viewModel: PickupViewModel,
@@ -218,6 +230,61 @@ fun PickupMainApp(
     var shareSelectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showShareMethodDialog by remember { mutableStateOf(false) }
     var isGeneratingShareImage by remember { mutableStateOf(false) }
+    val pagerState = rememberPagerState(
+        initialPage = currentTab.ordinal,
+        pageCount = { AppTab.entries.size }
+    )
+    // 首帧仅渲染首页保证冷启动零延迟，首帧绘制完毕后立即预热设置页，确保每次左右切换零冷重组卡顿
+    var isPagerWarmedUp by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        isPagerWarmedUp = true
+    }
+    var isProgrammaticPageSwitch by remember { mutableStateOf(false) }
+    var pageSwitchJob by remember { mutableStateOf<Job?>(null) }
+
+    val navigateToTab: (AppTab) -> Unit = { targetTab ->
+        if (targetTab == AppTab.SETTINGS) {
+            viewModel.clearSelection()
+            isShareSelectionMode = false
+            shareSelectedIds = emptySet()
+        }
+        currentTab = targetTab
+        val targetIndex = targetTab.ordinal
+        val alreadySettled = pagerState.currentPage == targetIndex &&
+            abs(pagerState.currentPageOffsetFraction) < 0.001f &&
+            pageSwitchJob?.isActive != true
+        if (!alreadySettled) {
+            pageSwitchJob?.cancel()
+            isProgrammaticPageSwitch = true
+            val job = coroutineScope.launch(start = CoroutineStart.LAZY) {
+                val self = coroutineContext[Job]
+                try {
+                    pagerState.springAnimateToPage(targetIndex)
+                } finally {
+                    if (pageSwitchJob === self) {
+                        isProgrammaticPageSwitch = false
+                        pageSwitchJob = null
+                    }
+                }
+            }
+            pageSwitchJob = job
+            job.start()
+        }
+    }
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage to pagerState.isScrollInProgress }
+            .collect { (settled, scrolling) ->
+                if (!scrolling && !isProgrammaticPageSwitch) {
+                    val settledTab = AppTab.entries.getOrElse(settled) { AppTab.HOME }
+                    if (currentTab != settledTab) {
+                        currentTab = settledTab
+                    }
+                }
+            }
+    }
+
     val lastToastHolder = remember { object { var text = "" } }
     if (capsuleToast != null) {
         lastToastHolder.text = capsuleToast.orEmpty()
@@ -242,12 +309,12 @@ fun PickupMainApp(
 
     LaunchedEffect(openHomeSignal) {
         if (openHomeSignal > 0 && currentTab != AppTab.HOME) {
-            currentTab = AppTab.HOME
+            navigateToTab(AppTab.HOME)
         }
     }
 
     BackHandler(enabled = showSettingsScreen) {
-        currentTab = AppTab.HOME
+        navigateToTab(AppTab.HOME)
     }
     BackHandler(enabled = !showSettingsScreen && isShareSelectionMode) {
         isShareSelectionMode = false
@@ -516,16 +583,6 @@ fun PickupMainApp(
         }
     }
 
-    val settingsProgressState = animateFloatAsState(
-        targetValue = if (showSettingsScreen) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = 340f
-        ),
-        label = "settings_transition_progress"
-    )
-    val settingsProgress = settingsProgressState.value
-
     // 实时液态玻璃背景采集层：录制底层页面内容，供同级悬浮底栏与轻提示实现真实 GPU 光学折射
     val backdropLayer = rememberGraphicsLayer()
     val backdropState = remember(backdropLayer) { LiquidGlassBackdropState(backdropLayer) }
@@ -540,12 +597,13 @@ fun PickupMainApp(
         settingsListState.firstVisibleItemIndex
         settingsListState.firstVisibleItemScrollOffset
         settingsListState.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size }
-        settingsProgressState.value
+        pagerState.currentPage
+        pagerState.currentPageOffsetFraction
         backdropContentVersion
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 层级 1：主内容与光影背景录制层（首页与设置平级双标签切换）
+        // 层级 1：主内容与光影背景录制层（首页与设置平级水平滑动双页，借鉴 Miuix / KernelSU 预热 Pager + 临界阻尼弹簧）
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -561,7 +619,9 @@ fun PickupMainApp(
         ) {
             LiquidGlassBackdrop {
                 val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                // 主界面与设置页改为全屏贯通滚动，顶部状态栏区域叠加纯透明 DstIn 柔化渐隐，彻底消除状态栏下沿直角硬切
+                val defaultOverscroll = LocalOverscrollConfiguration.current
+                val pagerSwipeEnabled = !isShareSelectionMode && activeSelectedCount == 0
+                // 主界面与设置页全屏贯通滚动，顶部状态栏区域叠加纯透明 DstIn 柔化渐隐，彻底消除状态栏下沿直角硬切
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -600,152 +660,138 @@ fun PickupMainApp(
                             }
                         }
                 ) {
-                    // 1. 首页图层
-                    if (settingsProgress < 1f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    alpha = (1f - settingsProgress).coerceIn(0f, 1f)
-                                    translationX = -settingsProgress * 24.dp.toPx()
-                                }
-                                .then(
-                                    if (showSettingsScreen) {
-                                        Modifier.pointerInput(Unit) {
-                                            awaitPointerEventScope {
-                                                while (true) {
-                                                    val event = awaitPointerEvent()
-                                                    event.changes.forEach { it.consume() }
-                                                }
-                                            }
+                    // 仅关闭水平 Pager 边缘拉伸形变，内部垂直 LazyColumn 恢复系统原生阻尼过滚
+                    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = if (isPagerWarmedUp) 1 else 0,
+                            pageSpacing = 12.dp,
+                            userScrollEnabled = pagerSwipeEnabled,
+                            flingBehavior = PagerDefaults.flingBehavior(
+                                state = pagerState,
+                                snapAnimationSpec = PAGE_SWITCH_SPRING_SPEC
+                            ),
+                            key = { page -> AppTab.entries[page].name },
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            CompositionLocalProvider(LocalOverscrollConfiguration provides defaultOverscroll) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            val pageOffset = (pagerState.currentPage - page) +
+                                                pagerState.currentPageOffsetFraction
+                                            val visuals = computePageTransitionVisuals(pageOffset)
+                                            alpha = visuals.alpha
+                                            scaleX = visuals.scale
+                                            scaleY = visuals.scale
+                                            transformOrigin = TransformOrigin(visuals.pivotFractionX, 0.5f)
                                         }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                        ) {
-                            HomeScreen(
-                                items = items,
-                                stationRules = settings.stationRules,
-                                pickupSortMode = settings.pickupSortMode,
-                                manualPickupOrder = settings.manualPickupOrder,
-                                homeSectionOrder = settings.homeSectionOrder,
-                                isDataReady = isItemsLoaded && isSettingsLoaded,
-                                selectedItemIds = selectedItemIds,
-                                isShareSelectionMode = isShareSelectionMode,
-                                shareSelectedIds = shareSelectedIds,
-                                showCainiaoAppIdentityBanner = settings.showCainiaoAppIdentityBanner,
-                                showCainiaoIdentityBanner = settings.showCainiaoIdentityBanner,
-                                showTaobaoIdentityBanner = settings.showTaobaoIdentityBanner,
-                                showPinduoduoIdentityBanner = settings.showPinduoduoIdentityBanner,
-                                showJdIdentityBanner = settings.showJdIdentityBanner,
-                                showDouyinIdentityBanner = settings.showDouyinIdentityBanner,
-                                hasSmsPermission = hasSmsPermission,
-                                onEnterShareMode = {
-                                    if (pendingItems.isEmpty()) {
-                                        viewModel.showCapsuleToast("暂无待取快递可分享")
-                                    } else if (activeSelectedItems.isNotEmpty()) {
-                                        showShareMethodDialog = true
-                                    } else {
-                                        shareSelectedIds = emptySet()
-                                        isShareSelectionMode = true
-                                    }
-                                },
-                                onConfirmShare = {
-                                    if (activeShareSelectedItems.isNotEmpty()) {
-                                        showShareMethodDialog = true
-                                    }
-                                },
-                                onExitShareMode = {
-                                    isShareSelectionMode = false
-                                    shareSelectedIds = emptySet()
-                                },
-                                onToggleSelectAllForShare = {
-                                    val allIds = pendingItems.asSequence().map { it.id }.toSet()
-                                    shareSelectedIds = if (allIds.isNotEmpty() && allIds.all { it in shareSelectedIds }) {
-                                        emptySet()
-                                    } else {
-                                        allIds
-                                    }
-                                },
-                                onToggleSelectAllForPickup = viewModel::toggleSelectAllPending,
-                                onClearPickupSelection = viewModel::clearSelection,
-                                onToggleShareItem = { item ->
-                                    shareSelectedIds = if (item.id in shareSelectedIds) {
-                                        shareSelectedIds - item.id
-                                    } else {
-                                        shareSelectedIds + item.id
-                                    }
-                                },
-                                onRequestSmsPermission = requestSmsPermissions,
-                                onQuickAddClick = {
-                                    quickAddTargetStation = null
-                                    showAddOrPasteDialog = true
-                                },
-                                onQuickAddToStation = { stationNumber ->
-                                    quickAddTargetStation = stationNumber
-                                    showAddOrPasteDialog = true
-                                },
-                                onToggleSelectItem = viewModel::toggleSelectItem,
-                                onLongPressItem = { activeLongPressItem = it },
-                                onClickMoreActions = { activeDetailItem = it },
-                                onClickProductRemark = { activeEditProductItem = it },
-                                onReorderStationItems = viewModel::reorderStationPickupCodes,
-                                onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
-                                onFeedbackMessage = viewModel::showCapsuleToast,
-                                listState = homeListState
-                            )
-                        }
-                    }
+                                ) {
+                                    when (AppTab.entries[page]) {
+                                        AppTab.HOME -> {
+                                            HomeScreen(
+                                                items = items,
+                                                stationRules = settings.stationRules,
+                                                pickupSortMode = settings.pickupSortMode,
+                                                manualPickupOrder = settings.manualPickupOrder,
+                                                homeSectionOrder = settings.homeSectionOrder,
+                                                isDataReady = isItemsLoaded && isSettingsLoaded,
+                                                selectedItemIds = selectedItemIds,
+                                                isShareSelectionMode = isShareSelectionMode,
+                                                shareSelectedIds = shareSelectedIds,
+                                                showCainiaoAppIdentityBanner = settings.showCainiaoAppIdentityBanner,
+                                                showCainiaoIdentityBanner = settings.showCainiaoIdentityBanner,
+                                                showTaobaoIdentityBanner = settings.showTaobaoIdentityBanner,
+                                                showPinduoduoIdentityBanner = settings.showPinduoduoIdentityBanner,
+                                                showJdIdentityBanner = settings.showJdIdentityBanner,
+                                                showDouyinIdentityBanner = settings.showDouyinIdentityBanner,
+                                                hasSmsPermission = hasSmsPermission,
+                                                onEnterShareMode = {
+                                                    if (pendingItems.isEmpty()) {
+                                                        viewModel.showCapsuleToast("暂无待取快递可分享")
+                                                    } else if (activeSelectedItems.isNotEmpty()) {
+                                                        showShareMethodDialog = true
+                                                    } else {
+                                                        shareSelectedIds = emptySet()
+                                                        isShareSelectionMode = true
+                                                    }
+                                                },
+                                                onConfirmShare = {
+                                                    if (activeShareSelectedItems.isNotEmpty()) {
+                                                        showShareMethodDialog = true
+                                                    }
+                                                },
+                                                onExitShareMode = {
+                                                    isShareSelectionMode = false
+                                                    shareSelectedIds = emptySet()
+                                                },
+                                                onToggleSelectAllForShare = {
+                                                    val allIds = pendingItems.asSequence().map { it.id }.toSet()
+                                                    shareSelectedIds = if (allIds.isNotEmpty() && allIds.all { it in shareSelectedIds }) {
+                                                        emptySet()
+                                                    } else {
+                                                        allIds
+                                                    }
+                                                },
+                                                onToggleSelectAllForPickup = viewModel::toggleSelectAllPending,
+                                                onClearPickupSelection = viewModel::clearSelection,
+                                                onToggleShareItem = { item ->
+                                                    shareSelectedIds = if (item.id in shareSelectedIds) {
+                                                        shareSelectedIds - item.id
+                                                    } else {
+                                                        shareSelectedIds + item.id
+                                                    }
+                                                },
+                                                onRequestSmsPermission = requestSmsPermissions,
+                                                onQuickAddClick = {
+                                                    quickAddTargetStation = null
+                                                    showAddOrPasteDialog = true
+                                                },
+                                                onQuickAddToStation = { stationNumber ->
+                                                    quickAddTargetStation = stationNumber
+                                                    showAddOrPasteDialog = true
+                                                },
+                                                onToggleSelectItem = viewModel::toggleSelectItem,
+                                                onLongPressItem = { activeLongPressItem = it },
+                                                onClickMoreActions = { activeDetailItem = it },
+                                                onClickProductRemark = { activeEditProductItem = it },
+                                                onReorderStationItems = viewModel::reorderStationPickupCodes,
+                                                onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
+                                                onFeedbackMessage = viewModel::showCapsuleToast,
+                                                listState = homeListState
+                                            )
+                                        }
 
-                    // 2. 设置页图层
-                    if (settingsProgress > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    alpha = settingsProgress.coerceIn(0f, 1f)
-                                    translationX = (1f - settingsProgress) * 28.dp.toPx()
-                                }
-                                .then(
-                                    if (!showSettingsScreen) {
-                                        Modifier.pointerInput(Unit) {
-                                            awaitPointerEventScope {
-                                                while (true) {
-                                                    val event = awaitPointerEvent()
-                                                    event.changes.forEach { it.consume() }
-                                                }
-                                            }
+                                        AppTab.SETTINGS -> {
+                                            SettingsScreen(
+                                                settings = settings,
+                                                hasSmsPermission = hasSmsPermission,
+                                                onRequestSmsPermission = requestSmsPermissions,
+                                                onToggleCainiaoAppBanner = viewModel::setShowCainiaoAppIdentityBanner,
+                                                onToggleCainiaoBanner = viewModel::setShowCainiaoIdentityBanner,
+                                                onToggleTaobaoBanner = viewModel::setShowTaobaoIdentityBanner,
+                                                onTogglePinduoduoBanner = viewModel::setShowPinduoduoIdentityBanner,
+                                                onToggleJdBanner = viewModel::setShowJdIdentityBanner,
+                                                onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
+                                                onSelectPickupSortMode = viewModel::setPickupSortMode,
+                                                onReorderHomeSections = viewModel::reorderHomeSections,
+                                                onAddStation = viewModel::addStationRule,
+                                                onDeleteStation = viewModel::deleteStationRule,
+                                                onReorderStations = viewModel::reorderStationRules,
+                                                onAddStationKeyword = viewModel::addStationKeyword,
+                                                onRemoveStationKeyword = viewModel::removeStationKeyword,
+                                                onUpdateStationRuleInfo = viewModel::updateStationRuleInfo,
+                                                onResetStationRules = viewModel::resetStationRules,
+                                                onExportStationRules = { viewModel.exportStationRulesToClipboard(context) },
+                                                onImportStationRules = viewModel::importStationRulesFromText,
+                                                onFeedbackMessage = viewModel::showCapsuleToast,
+                                                listState = settingsListState
+                                            )
                                         }
-                                    } else {
-                                        Modifier
                                     }
-                                )
-                        ) {
-                            SettingsScreen(
-                                settings = settings,
-                                hasSmsPermission = hasSmsPermission,
-                                onRequestSmsPermission = requestSmsPermissions,
-                                onToggleCainiaoAppBanner = viewModel::setShowCainiaoAppIdentityBanner,
-                                onToggleCainiaoBanner = viewModel::setShowCainiaoIdentityBanner,
-                                onToggleTaobaoBanner = viewModel::setShowTaobaoIdentityBanner,
-                                onTogglePinduoduoBanner = viewModel::setShowPinduoduoIdentityBanner,
-                                onToggleJdBanner = viewModel::setShowJdIdentityBanner,
-                                onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
-                                onSelectPickupSortMode = viewModel::setPickupSortMode,
-                                onReorderHomeSections = viewModel::reorderHomeSections,
-                                onAddStation = viewModel::addStationRule,
-                                onDeleteStation = viewModel::deleteStationRule,
-                                onReorderStations = viewModel::reorderStationRules,
-                                onAddStationKeyword = viewModel::addStationKeyword,
-                                onRemoveStationKeyword = viewModel::removeStationKeyword,
-                                onUpdateStationRuleInfo = viewModel::updateStationRuleInfo,
-                                onResetStationRules = viewModel::resetStationRules,
-                                onExportStationRules = { viewModel.exportStationRulesToClipboard(context) },
-                                onImportStationRules = viewModel::importStationRulesFromText,
-                                onFeedbackMessage = viewModel::showCapsuleToast,
-                                listState = settingsListState
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -761,14 +807,7 @@ fun PickupMainApp(
                     canUndo = undoableItemIds.isNotEmpty(),
                     isShareSelectionMode = isShareSelectionMode,
                     shareSelectedCount = activeShareSelectedItems.size,
-                    onSelectTab = { targetTab ->
-                        if (targetTab == AppTab.SETTINGS) {
-                            viewModel.clearSelection()
-                            isShareSelectionMode = false
-                            shareSelectedIds = emptySet()
-                        }
-                        currentTab = targetTab
-                    },
+                    onSelectTab = navigateToTab,
                     onReselectTab = { tab ->
                         scrollToTopJob?.cancel()
                         scrollToTopJob = coroutineScope.launch {
@@ -785,6 +824,15 @@ fun PickupMainApp(
                     onConfirmPickedUp = viewModel::confirmSelectedPickedUp,
                     onDeleteSelected = viewModel::deleteSelectedItems,
                     onUndoPickedUp = viewModel::undoRecentPickedUp,
+                    pagerProgressProvider = {
+                        (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    },
+                    pagerSettledProgressProvider = {
+                        pagerState.settledPage.toFloat().coerceIn(0f, 1f)
+                    },
+                    isPagerSwipeActiveProvider = {
+                        pagerState.isScrollInProgress && !isProgrammaticPageSwitch
+                    },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
@@ -881,11 +929,11 @@ fun PickupMainApp(
             },
             onPasteParse = { rawText, preferredStation ->
                 viewModel.pasteAndParseSms(rawText, preferredStation)
-                if (currentTab != AppTab.HOME) currentTab = AppTab.HOME
+                if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
             },
             onManualAdd = { code, stationNumber, productName ->
                 viewModel.addManualPickupCode(code, stationNumber, productName)
-                if (currentTab != AppTab.HOME) currentTab = AppTab.HOME
+                if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
             }
         )
     }
@@ -995,6 +1043,77 @@ private fun checkSmsPermission(context: Context): Boolean {
 }
 
 private val SMOOTH_SCROLL_TOP_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+/**
+ * 借鉴 compose-miuix-ui/miuix（HyperOS Folme）的页面切换物理弹簧参数：
+ * 临界阻尼（dampingRatio = 1.0f）配合 stiffness = 380f，约 360ms 与底部液态玻璃导航栏同步落位，
+ * 起步利落、减速丝滑、严格 0px 过冲撞边停顿。
+ */
+internal val PAGE_SWITCH_SPRING_SPEC: SpringSpec<Float> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 380f,
+    visibilityThreshold = 0.5f
+)
+
+internal data class PageTransitionVisuals(
+    val alpha: Float,
+    val scale: Float,
+    val pivotFractionX: Float
+)
+
+/**
+ * 水平切页时仅在 GPU graphicsLayer 绘制阶段执行的微景深曲线（零重组、零 shadowElevation 白框）：
+ * 静止时 100% 不透明与 1.0× 原尺寸，滑移边缘呈现柔和 2.4% 纵深呼吸与轻柔亮度退让。
+ */
+internal fun computePageTransitionVisuals(pageOffset: Float): PageTransitionVisuals {
+    val clamped = pageOffset.coerceIn(-1f, 1f)
+    val absOffset = abs(clamped)
+    val alpha = (1f - absOffset * absOffset * 0.22f).coerceIn(0.78f, 1f)
+    val scale = (1f - absOffset * 0.024f).coerceIn(0.976f, 1f)
+    val pivotX = when {
+        clamped > 0.0001f -> 0.85f
+        clamped < -0.0001f -> 0.15f
+        else -> 0.5f
+    }
+    return PageTransitionVisuals(
+        alpha = alpha,
+        scale = scale,
+        pivotFractionX = pivotX
+    )
+}
+
+/**
+ * 借鉴 miuix PagerGestureUtils.springAnimateToPage：
+ * 在 MutatePriority.UserInput 锁定下使用物理弹簧按精确像素差滑向目标页，
+ * 支持飞行途中无缝反向切换与手指随时接管。
+ */
+private suspend fun PagerState.springAnimateToPage(targetPage: Int) {
+    if (pageCount <= 0) return
+    val destination = targetPage.coerceIn(0, pageCount - 1)
+    scroll(MutatePriority.UserInput) {
+        val pageSpan = layoutInfo.pageSize + layoutInfo.pageSpacing
+        if (pageSpan > 0) {
+            val distance = (destination - currentPage - currentPageOffsetFraction) * pageSpan
+            if (abs(distance) > 0.5f) {
+                var consumed = 0f
+                animate(
+                    initialValue = 0f,
+                    targetValue = distance,
+                    animationSpec = PAGE_SWITCH_SPRING_SPEC
+                ) { value, _ ->
+                    consumed += scrollBy(value - consumed)
+                }
+                val residual = distance - consumed
+                if (abs(residual) > 0.01f) {
+                    scrollBy(residual)
+                }
+            }
+        }
+    }
+    if (currentPage != destination || abs(currentPageOffsetFraction) > 0.001f) {
+        scrollToPage(destination)
+    }
+}
 
 /**
  * 基于已记录的各列表项精确像素高度计算当前位置到顶部的总滚动距离，

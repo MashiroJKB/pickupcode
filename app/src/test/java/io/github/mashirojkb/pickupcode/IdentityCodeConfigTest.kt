@@ -448,4 +448,45 @@ class IdentityCodeConfigTest {
         assertEquals(9f, offPressed.thumbLeftPx, 0.001f)
         assertEquals(141f, onPressed.thumbLeftPx + onPressed.thumbWidthPx, 0.001f)
     }
+
+    @Test
+    fun `validates page transition visuals and bidirectional dock pager sync`() {
+        // 1. 切页物理弹簧必须保持临界阻尼（零过冲撞边停顿）
+        assertEquals(1.0f, PAGE_SWITCH_SPRING_SPEC.dampingRatio, 0.0001f)
+        assertTrue(PAGE_SWITCH_SPRING_SPEC.stiffness >= 300f)
+
+        // 2. 静止页 100% 不透明与原尺寸，边缘呈对称微景深呼吸且锚点朝向两页接缝
+        val rest = computePageTransitionVisuals(0f)
+        assertEquals(1f, rest.alpha, 0.0001f)
+        assertEquals(1f, rest.scale, 0.0001f)
+        assertEquals(0.5f, rest.pivotFractionX, 0.0001f)
+
+        val leftHalf = computePageTransitionVisuals(0.5f)
+        val rightHalf = computePageTransitionVisuals(-0.5f)
+        assertEquals(leftHalf.alpha, rightHalf.alpha, 0.0001f)
+        assertEquals(leftHalf.scale, rightHalf.scale, 0.0001f)
+        assertTrue(leftHalf.alpha in 0.90f..0.98f)
+        assertTrue(leftHalf.scale in 0.98f..0.995f)
+        assertEquals(0.85f, leftHalf.pivotFractionX, 0.0001f)
+        assertEquals(0.15f, rightHalf.pivotFractionX, 0.0001f)
+
+        val clampedEdge = computePageTransitionVisuals(3.5f)
+        assertEquals(0.78f, clampedEdge.alpha, 0.0001f)
+        assertEquals(0.976f, clampedEdge.scale, 0.0001f)
+
+        // 3. 页面水平跟手滑动时底栏透镜实时跟滑，松手落页后同目标 onExternalTabChanged 不触发二次抬起回弹
+        val dock = DockPhysicsController(initialPosition = 0f)
+        dock.onExternalPagerTrack(0.65f)
+        assertTrue(dock.isTrackingPager)
+        assertEquals(0.65f, dock.lens.target, 0.001f)
+        assertEquals(0f, dock.lift.target, 0.001f)
+
+        dock.onExternalPagerRelease(1f)
+        assertFalse(dock.isTrackingPager)
+        assertEquals(1f, dock.lens.target, 0.001f)
+
+        dock.onExternalTabChanged(1f)
+        assertEquals(0f, dock.lift.target, 0.001f)
+        assertFalse(dock.dropping)
+    }
 }

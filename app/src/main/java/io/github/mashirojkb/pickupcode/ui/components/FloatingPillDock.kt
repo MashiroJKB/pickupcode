@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -369,6 +370,7 @@ internal class DockPhysicsController(initialPosition: Float) {
 
     var pointerActive: Boolean = false
     var dropping: Boolean = false
+    var isTrackingPager: Boolean = false
     var glowCenter by mutableStateOf(Offset.Unspecified)
     var frameTick by mutableLongStateOf(0L)
         private set
@@ -394,7 +396,7 @@ internal class DockPhysicsController(initialPosition: Float) {
             dropping
 
     fun onExternalTabChanged(targetPos: Float) {
-        if (!pointerActive && abs(lens.target - targetPos) > 0.001f) {
+        if (!pointerActive && !isTrackingPager && abs(lens.target - targetPos) > 0.001f) {
             dropping = true
             lift.springTo(1f, DOCK_LIFT_UP_SPRING)
             lens.springTo(targetPos, DOCK_TRAVEL_SPRING)
@@ -402,8 +404,32 @@ internal class DockPhysicsController(initialPosition: Float) {
         }
     }
 
+    fun onExternalPagerTrack(progress: Float) {
+        if (pointerActive) return
+        isTrackingPager = true
+        dropping = false
+        val clamped = progress.coerceIn(0f, 1f)
+        if (abs(lens.target - clamped) > 0.0008f) {
+            lens.springTo(clamped, DOCK_FOLLOW_SPRING)
+            wake()
+        }
+    }
+
+    fun onExternalPagerRelease(settledTargetPos: Float) {
+        if (!isTrackingPager) return
+        isTrackingPager = false
+        if (!pointerActive) {
+            val clamped = settledTargetPos.coerceIn(0f, 1f)
+            if (abs(lens.value - clamped) > 0.001f || abs(lens.target - clamped) > 0.001f) {
+                lens.springTo(clamped, DOCK_TRAVEL_SPRING)
+                wake()
+            }
+        }
+    }
+
     fun onPointerDown(targetPos: Float, localPos: Offset) {
         pointerActive = true
+        isTrackingPager = false
         dropping = false
         glowCenter = localPos
         glowSpread.jumpTo(0f)
@@ -482,7 +508,10 @@ fun HomeBottomFloatingBar(
     onConfirmPickedUp: () -> Unit,
     onDeleteSelected: () -> Unit,
     onUndoPickedUp: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pagerProgressProvider: (() -> Float)? = null,
+    pagerSettledProgressProvider: (() -> Float)? = null,
+    isPagerSwipeActiveProvider: (() -> Boolean)? = null
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
@@ -593,7 +622,10 @@ fun HomeBottomFloatingBar(
                             currentTab = currentTab,
                             onSelectTab = onSelectTab,
                             onReselectTab = onReselectTab,
-                            onQuickAddClick = onQuickAddClick
+                            onQuickAddClick = onQuickAddClick,
+                            pagerProgressProvider = pagerProgressProvider,
+                            pagerSettledProgressProvider = pagerSettledProgressProvider,
+                            isPagerSwipeActiveProvider = isPagerSwipeActiveProvider
                         )
                     }
 
@@ -658,7 +690,10 @@ private fun LiquidGlassNavigationDock(
     currentTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
-    onQuickAddClick: () -> Unit
+    onQuickAddClick: () -> Unit,
+    pagerProgressProvider: (() -> Float)? = null,
+    pagerSettledProgressProvider: (() -> Float)? = null,
+    isPagerSwipeActiveProvider: (() -> Boolean)? = null
 ) {
     val isDark = isSystemInDarkTheme()
     val density = LocalDensity.current
@@ -702,6 +737,22 @@ private fun LiquidGlassNavigationDock(
 
     LaunchedEffect(currentTab) {
         physics.onExternalTabChanged(if (currentTab == AppTab.HOME) 0f else 1f)
+    }
+
+    // 页面水平跟手滑动时实时同步底部液态玻璃透镜位置，落页后无缝衔接目标页，绝不二次回弹
+    LaunchedEffect(pagerProgressProvider, pagerSettledProgressProvider, isPagerSwipeActiveProvider) {
+        val progressFn = pagerProgressProvider ?: return@LaunchedEffect
+        val settledFn = pagerSettledProgressProvider ?: return@LaunchedEffect
+        val swipeActiveFn = isPagerSwipeActiveProvider ?: return@LaunchedEffect
+        snapshotFlow {
+            Triple(swipeActiveFn(), progressFn(), settledFn())
+        }.collect { (active, liveProgress, settledProgress) ->
+            if (active) {
+                physics.onExternalPagerTrack(liveProgress)
+            } else if (physics.isTrackingPager) {
+                physics.onExternalPagerRelease(settledProgress)
+            }
+        }
     }
 
     // 120Hz 按需帧物理引擎（仅弹簧活跃期步进，静止自动挂起零耗电）
