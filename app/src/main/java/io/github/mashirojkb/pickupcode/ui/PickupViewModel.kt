@@ -65,6 +65,9 @@ class PickupViewModel(
     private val _capsuleToastMessage = MutableStateFlow<String?>(null)
     val capsuleToastMessage: StateFlow<String?> = _capsuleToastMessage.asStateFlow()
 
+    private val _isRefreshingSms = MutableStateFlow(false)
+    val isRefreshingSms: StateFlow<Boolean> = _isRefreshingSms.asStateFlow()
+
     private var toastJob: Job? = null
     private var undoTimerJob: Job? = null
     private var undoGeneration: Long = 0L
@@ -96,6 +99,34 @@ class PickupViewModel(
                 }
             } finally {
                 isSmsScanRunning = false
+            }
+        }
+    }
+
+    /**
+     * 首页下拉手动刷新：重新扫描最近 7 天短信并给出明确胶囊反馈
+     */
+    fun refreshSmsManually(context: Context) {
+        if (_isRefreshingSms.value) return
+        viewModelScope.launch {
+            _isRefreshingSms.value = true
+            isSmsScanRunning = true
+            val startedAt = System.currentTimeMillis()
+            try {
+                val count = repository.scanRecentSmsInbox(context)
+                lastSmsScanCompletedAtMs = System.currentTimeMillis()
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed < 420L) {
+                    delay(420L - elapsed)
+                }
+                if (count > 0) {
+                    showCapsuleToast("已同步 $count 条新取件码")
+                } else {
+                    showCapsuleToast("已是最新，暂无新取件码")
+                }
+            } finally {
+                isSmsScanRunning = false
+                _isRefreshingSms.value = false
             }
         }
     }
@@ -192,6 +223,37 @@ class PickupViewModel(
     }
 
     /**
+     * 同快递房一键全部已取（复用 3 秒底部「撤销已取」防误操作）
+     */
+    fun markStationItemsPickedUp(stationDisplayName: String, stationItems: List<PickupItemEntity>) {
+        val idsToConfirm = stationItems.asSequence()
+            .filter { !it.isPickedUp }
+            .map { it.id }
+            .toList()
+        if (idsToConfirm.isEmpty()) return
+
+        val idSet = idsToConfirm.toSet()
+        _selectedItemIds.value = _selectedItemIds.value - idSet
+        val generation = ++undoGeneration
+        undoTimerJob?.cancel()
+        _undoableItemIds.value = emptyList()
+
+        viewModelScope.launch {
+            repository.confirmPickedUpBatch(idsToConfirm)
+            showCapsuleToast("已将「$stationDisplayName」全部 ${idsToConfirm.size} 件标为已取")
+            if (undoGeneration != generation) return@launch
+            _undoableItemIds.value = idsToConfirm
+            undoTimerJob?.cancel()
+            undoTimerJob = viewModelScope.launch {
+                delay(3000L)
+                if (undoGeneration == generation) {
+                    _undoableItemIds.value = emptyList()
+                }
+            }
+        }
+    }
+
+    /**
      * 3 秒内点击底部中间「撤销」按钮：恢复刚刚确认已取的快递
      */
     fun undoRecentPickedUp() {
@@ -226,6 +288,17 @@ class PickupViewModel(
     }
 
     fun updateStationNumber(itemId: Long, stationNumber: Int) {
+        updateStationNumberAndRememberKeyword(itemId, stationNumber, keywordToRemember = null)
+    }
+
+    /**
+     * 修改取件码归属快递房，并可选同时记住驿站关键词并立即重算其余未分类包裹
+     */
+    fun updateStationNumberAndRememberKeyword(
+        itemId: Long,
+        stationNumber: Int,
+        keywordToRemember: String?
+    ) {
         viewModelScope.launch {
             repository.updateStationNumber(itemId, stationNumber)
             val label = if (stationNumber > 0) {
@@ -234,7 +307,37 @@ class PickupViewModel(
             } else {
                 "待分类快递房"
             }
+            val trimmedKw = keywordToRemember?.trim().orEmpty()
+            if (stationNumber > 0 && trimmedKw.isNotEmpty()) {
+                val existingKeywords = settingsState.value.stationRules
+                    .firstOrNull { it.stationNumber == stationNumber }
+                    ?.keywords
+                    .orEmpty()
+                if (existingKeywords.none { it.equals(trimmedKw, ignoreCase = true) }) {
+                    settingsDataStore.addKeywordToStation(stationNumber, trimmedKw)
+                    repository.reapplyStationRules()
+                    showCapsuleToast("已归入 $label 并记住关键词「$trimmedKw」")
+                    return@launch
+                }
+            }
             showCapsuleToast("已归入 $label")
+        }
+    }
+
+    /**
+     * 清空全部已取历史包裹
+     */
+    fun clearAllPickedUpHistory() {
+        undoGeneration++
+        undoTimerJob?.cancel()
+        _undoableItemIds.value = emptyList()
+        viewModelScope.launch {
+            val deleted = repository.clearAllPickedUpHistory()
+            if (deleted > 0) {
+                showCapsuleToast("已清空 $deleted 条历史包裹")
+            } else {
+                showCapsuleToast("暂无历史包裹可清空")
+            }
         }
     }
 

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -44,34 +45,49 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.tanh
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
@@ -128,13 +144,19 @@ fun HomeScreen(
     onLongPressItem: (PickupItemEntity) -> Unit,
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
+    onMarkStationAllPickedUp: (stationDisplayName: String, stationItems: List<PickupItemEntity>) -> Unit = { _, _ -> },
     onReorderStationItems: (List<Long>) -> Unit = {},
+    isRefreshingSms: Boolean = false,
+    onRefreshSms: () -> Unit = {},
     onOpenHistoryPackages: () -> Unit,
     onFeedbackMessage: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -210,9 +232,117 @@ fun HomeScreen(
     val areAllStationsCollapsed = allStationNumbers.isNotEmpty() &&
         allStationNumbers.all { it in collapsedStationNumbers }
 
+    // 首页液态玻璃下拉刷新（仅在列表顶部垂直下拉时生效，绝不抢占水平切页或手动排序拖拽）
+    val triggerPullPx = remember(density) { with(density) { 68.dp.toPx() } }
+    val restingPullPx = remember(density) { with(density) { 54.dp.toPx() } }
+    val maxPullPx = remember(density) { with(density) { 112.dp.toPx() } }
+    val pullOffsetAnim = remember { Animatable(0f) }
+    var rawPullDistancePx by remember { mutableFloatStateOf(0f) }
+    var crossedTriggerHaptic by remember { mutableStateOf(false) }
+    val pullRefreshEnabled = !isShareSelectionMode && selectedItemIds.isEmpty()
+    val latestPullRefreshEnabled by rememberUpdatedState(pullRefreshEnabled)
+    val latestIsRefreshing by rememberUpdatedState(isRefreshingSms)
+    val latestOnRefreshSms by rememberUpdatedState(onRefreshSms)
+
+    LaunchedEffect(isRefreshingSms) {
+        if (isRefreshingSms) {
+            pullOffsetAnim.animateTo(
+                targetValue = restingPullPx,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
+            )
+        } else {
+            rawPullDistancePx = 0f
+            crossedTriggerHaptic = false
+            if (pullOffsetAnim.value > 0.5f) {
+                pullOffsetAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
+                )
+            }
+        }
+    }
+
+    val pullNestedScroll = remember(listState, triggerPullPx, restingPullPx, maxPullPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f && rawPullDistancePx > 0f && !latestIsRefreshing) {
+                    val prev = rawPullDistancePx
+                    val next = (prev + available.y).coerceAtLeast(0f)
+                    rawPullDistancePx = next
+                    val damped = computePullRefreshOffsetPx(next, maxPullPx)
+                    if (damped < triggerPullPx) {
+                        crossedTriggerHaptic = false
+                    }
+                    coroutineScope.launch { pullOffsetAnim.snapTo(damped) }
+                    return Offset(0f, next - prev)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput &&
+                    available.y > 0f &&
+                    latestPullRefreshEnabled &&
+                    !latestIsRefreshing &&
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    rawPullDistancePx = (rawPullDistancePx + available.y).coerceAtMost(maxPullPx * 4f)
+                    val damped = computePullRefreshOffsetPx(rawPullDistancePx, maxPullPx)
+                    if (damped >= triggerPullPx && !crossedTriggerHaptic) {
+                        crossedTriggerHaptic = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    coroutineScope.launch { pullOffsetAnim.snapTo(damped) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (rawPullDistancePx > 0f && !latestIsRefreshing) {
+                    val damped = computePullRefreshOffsetPx(rawPullDistancePx, maxPullPx)
+                    rawPullDistancePx = 0f
+                    crossedTriggerHaptic = false
+                    if (damped >= triggerPullPx && latestPullRefreshEnabled) {
+                        coroutineScope.launch {
+                            pullOffsetAnim.animateTo(
+                                targetValue = restingPullPx,
+                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
+                            )
+                        }
+                        latestOnRefreshSms()
+                    } else {
+                        coroutineScope.launch {
+                            pullOffsetAnim.animateTo(
+                                targetValue = 0f,
+                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
+                            )
+                        }
+                    }
+                    return Velocity(0f, available.y)
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(pullNestedScroll)
+    ) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationY = pullOffsetAnim.value * 0.42f
+            },
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -313,6 +443,9 @@ fun HomeScreen(
                                     onClickMoreActions = onClickMoreActions,
                                     onClickProductRemark = onClickProductRemark,
                                     onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
+                                    onMarkStationAllPickedUp = {
+                                        onMarkStationAllPickedUp(section.displayName, section.items)
+                                    },
                                     onReorderItems = onReorderStationItems,
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
@@ -343,6 +476,85 @@ fun HomeScreen(
             }
         }
     }
+
+        // 顶部液态玻璃下拉刷新胶囊（零 shadowElevation，derivedStateOf 仅在阈值跨越时切文案，下拉位移全程 graphicsLayer 零重组）
+        val showPullIndicator by remember(isRefreshingSms) {
+            derivedStateOf { isRefreshingSms || pullOffsetAnim.value > 2f }
+        }
+        val readyToRefresh by remember(isRefreshingSms, triggerPullPx) {
+            derivedStateOf { isRefreshingSms || pullOffsetAnim.value >= triggerPullPx }
+        }
+        if (showPullIndicator) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusBarTop + 6.dp)
+                    .graphicsLayer {
+                        val visualProgress = (pullOffsetAnim.value / restingPullPx).coerceIn(0f, 1f)
+                        alpha = visualProgress
+                        scaleX = 0.86f + 0.14f * visualProgress
+                        scaleY = 0.86f + 0.14f * visualProgress
+                        translationY = (pullOffsetAnim.value * 0.24f - 10.dp.toPx() * (1f - visualProgress))
+                    }
+                    .liquidGlass(
+                        cornerRadius = AppleCorners.Pill,
+                        tintColor = if (readyToRefresh) MaterialTheme.colorScheme.primary else Color.Transparent
+                    )
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                if (isRefreshingSms) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = if (readyToRefresh) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .size(15.dp)
+                            .graphicsLayer {
+                                rotationZ = (pullOffsetAnim.value / triggerPullPx).coerceIn(0f, 1.2f) * 180f
+                            }
+                    )
+                }
+                Text(
+                    text = when {
+                        isRefreshingSms -> "正在扫描短信..."
+                        readyToRefresh -> "松手立即扫描"
+                        else -> "下拉扫描短信"
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    ),
+                    color = if (readyToRefresh) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 首页下拉刷新双曲正切橡皮筋阻尼位移曲线：小幅下拉跟手，逼近上限平缓收束不拉飞。
+ */
+internal fun computePullRefreshOffsetPx(rawPullPx: Float, maxPullPx: Float): Float {
+    if (rawPullPx <= 0f || maxPullPx <= 0f) return 0f
+    return maxPullPx * tanh(rawPullPx / (maxPullPx * 1.45f))
 }
 
 private enum class HomeHeaderMode {

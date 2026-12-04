@@ -589,6 +589,10 @@ class PickupRepository(
         pickupDao.deleteByIds(ids)
     }
 
+    suspend fun clearAllPickedUpHistory(): Int = withContext(Dispatchers.IO) {
+        pickupDao.deleteAllPickedUp()
+    }
+
     companion object {
         // 严格 7 天内去重窗口（满 7 天后即便取件码相同也视为新包裹正常录入；历史已取记录永久保存在本地数据库）
         const val RETENTION_SEVEN_DAYS_MILLIS = 7L * 24L * 60L * 60L * 1000L

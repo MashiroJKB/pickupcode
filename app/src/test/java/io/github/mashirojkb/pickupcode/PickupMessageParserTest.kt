@@ -431,4 +431,44 @@ class PickupMessageParserTest {
         )
         assertEquals(null, matchAfterSevenDays)
     }
+
+    @Test
+    fun `diagnoses rule simulation and suggests station keywords accurately`() {
+        val rules = listOf(
+            io.github.mashirojkb.pickupcode.data.local.StationRule(
+                stationNumber = 2,
+                displayName = "2号驿站",
+                keywords = listOf("南门菜鸟驿站", "2号房")
+            )
+        )
+
+        // 1. 命中自定义关键词
+        val matched = PickupMessageParser.diagnose(
+            "【菜鸟驿站】您的包裹已到南门菜鸟驿站，请凭取件码 38-6-4013 领取。",
+            rules
+        )
+        assertEquals(io.github.mashirojkb.pickupcode.data.parser.ParseDiagnoseStatus.MATCHED, matched.status)
+        assertEquals(listOf("38-6-4013"), matched.codes)
+        assertEquals(2, matched.stationNumber)
+        assertEquals("南门菜鸟驿站", matched.matchedKeyword)
+        assertEquals(false, matched.matchedByBuiltinRegex)
+
+        // 2. 未命中关键词归入待分类，同时自动推荐驿站关键词（绝不包含取件码）
+        val unclassified = PickupMessageParser.diagnose(
+            "【北苑自提站】包裹已放至北苑东门丰巢柜，取件码 882310 请及时领取。",
+            rules
+        )
+        assertEquals(io.github.mashirojkb.pickupcode.data.parser.ParseDiagnoseStatus.MATCHED, unclassified.status)
+        assertEquals(0, unclassified.stationNumber)
+        assertEquals(listOf("882310"), unclassified.codes)
+        assertTrue(unclassified.suggestedKeywords.any { it.contains("丰巢柜") || it.contains("北苑") })
+        assertTrue(unclassified.suggestedKeywords.none { it == "882310" })
+
+        // 3. 验证码被精准诊断过滤
+        val verification = PickupMessageParser.diagnose("【某平台】您的登录验证码是 682914，请勿泄露。", rules)
+        assertEquals(
+            io.github.mashirojkb.pickupcode.data.parser.ParseDiagnoseStatus.FILTERED_VERIFICATION,
+            verification.status
+        )
+    }
 }
