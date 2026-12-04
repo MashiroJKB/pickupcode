@@ -79,13 +79,13 @@
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.example.pickupcode.widget.ACTION_LAUNCH_CAINIAO_APP" />
-                <action android:name="com.example.pickupcode.widget.ACTION_LAUNCH_CAINIAO" />
-                <action android:name="com.example.pickupcode.widget.ACTION_LAUNCH_TAOBAO" />
-                <action android:name="com.example.pickupcode.widget.ACTION_LAUNCH_PINDUODUO" />
-                <action android:name="com.example.pickupcode.widget.ACTION_LAUNCH_JD" />
-                <action android:name="com.example.pickupcode.widget.ACTION_LAUNCH_DOUYIN" />
-                <action android:name="com.example.pickupcode.widget.ACTION_ITEM_CLICK" />
+                <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_CAINIAO_APP" />
+                <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_CAINIAO" />
+                <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_TAOBAO" />
+                <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_PINDUODUO" />
+                <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_JD" />
+                <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_DOUYIN" />
+                <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_ITEM_CLICK" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

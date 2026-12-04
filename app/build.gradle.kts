@@ -5,16 +5,16 @@ plugins {
 }
 
 android {
-    namespace = "com.example.pickupcode"
+    namespace = "io.github.mashirojkb.pickupcode"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.example.pickupcode"
+        applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 67
-        versionName = "3.1.13"
+        versionCode = 68
+        versionName = "3.1.14"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
