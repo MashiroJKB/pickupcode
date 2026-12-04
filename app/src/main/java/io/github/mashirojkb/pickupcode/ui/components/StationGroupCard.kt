@@ -2,9 +2,12 @@ package io.github.mashirojkb.pickupcode.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -20,7 +23,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,16 +52,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -68,8 +71,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -85,8 +92,11 @@ import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
+import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.tanh
 
 private const val FOLME_VISIBILITY_THRESHOLD = 0.0015f
 
@@ -141,6 +151,115 @@ internal fun computeStationElasticTransform(progress: Float): StationElasticTran
 private val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response = 0.42f)
 private val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
 private val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
+private val REORDER_DISPLACE_SPRING = spring<Float>(
+    dampingRatio = 0.84f,
+    stiffness = Spring.StiffnessMediumLow
+)
+private val REORDER_SETTLE_SPRING = spring<Float>(
+    dampingRatio = 0.86f,
+    stiffness = Spring.StiffnessMediumLow
+)
+
+/**
+ * 源自 Calvin-LL/Reorderable（ReorderableList.kt）的垂直列表区间模型：
+ * 记录每张卡片在父 Column 内的真实像素区间，支持不等高卡片（含/不含商品备注）精准计算让位与落槽偏移。
+ */
+internal data class ReorderItemInterval(
+    val start: Float,
+    val size: Float
+) {
+    val center: Float get() = start + size * 0.5f
+    val end: Float get() = start + size
+}
+
+/**
+ * 计算拖拽项越界柔和橡皮筋阻尼位移：
+ * 在列表首尾边界内保持 1:1 绝对跟手；越过首/尾边界时通过 tanh 平滑衰减，防止卡片拖出外层玻璃框被裁切。
+ */
+internal fun clampReorderDragOffset(
+    rawOffset: Float,
+    minOffset: Float,
+    maxOffset: Float,
+    overdragLimitPx: Float
+): Float {
+    val safeLimit = overdragLimitPx.coerceAtLeast(0f)
+    return when {
+        rawOffset < minOffset -> {
+            if (safeLimit <= 0f) minOffset
+            else minOffset - safeLimit * tanh(((minOffset - rawOffset) / (safeLimit * 2.2f)).toDouble()).toFloat()
+        }
+        rawOffset > maxOffset -> {
+            if (safeLimit <= 0f) maxOffset
+            else maxOffset + safeLimit * tanh(((rawOffset - maxOffset) / (safeLimit * 2.2f)).toDouble()).toFloat()
+        }
+        else -> rawOffset
+    }
+}
+
+/**
+ * 根据当前拖拽项的位置计算所有非拖拽项的目标让位偏移（像素），与 Calvin-LL/Reorderable 中线判定一致。
+ */
+internal fun computeReorderNeighborTargetOffsets(
+    intervals: List<ReorderItemInterval>,
+    draggingIndex: Int,
+    draggingOffset: Float,
+    spacingPx: Float
+): List<Float> {
+    if (draggingIndex !in intervals.indices) return List(intervals.size) { 0f }
+    val dragged = intervals[draggingIndex]
+    val currentStart = dragged.start + draggingOffset
+    val currentEnd = currentStart + dragged.size
+    val shiftAmount = dragged.size + spacingPx
+
+    return List(intervals.size) { j ->
+        if (j == draggingIndex) {
+            draggingOffset
+        } else {
+            val interval = intervals[j]
+            when {
+                currentStart < dragged.start && interval.center in currentStart..dragged.start -> shiftAmount
+                currentStart > dragged.start && interval.center in dragged.end..currentEnd -> -shiftAmount
+                else -> 0f
+            }
+        }
+    }
+}
+
+/**
+ * 根据松手瞬间的位置计算目标落槽下标与精确落槽位移（适配不等高卡片）。
+ */
+internal fun computeReorderSettleTarget(
+    intervals: List<ReorderItemInterval>,
+    draggingIndex: Int,
+    draggingOffset: Float
+): Pair<Int, Float> {
+    if (draggingIndex !in intervals.indices) return draggingIndex to 0f
+    val dragged = intervals[draggingIndex]
+    val currentStart = dragged.start + draggingOffset
+    val currentEnd = currentStart + dragged.size
+
+    val targetIndex = when {
+        currentStart < dragged.start -> {
+            intervals.indices.firstOrNull { j ->
+                j != draggingIndex && intervals[j].center >= currentStart && intervals[j].center < dragged.start
+            }
+        }
+        currentStart > dragged.start -> {
+            intervals.indices.lastOrNull { j ->
+                j != draggingIndex && intervals[j].center > dragged.end && intervals[j].center <= currentEnd
+            }
+        }
+        else -> null
+    } ?: return draggingIndex to 0f
+
+    val delta = intervals[targetIndex].start - dragged.start
+    val settleOffset = if (delta > 0f) {
+        intervals[targetIndex].end - dragged.end
+    } else {
+        delta
+    }
+    return targetIndex to settleOffset
+}
 
 /**
  * 快递房分组卡片（支持 120Hz 平滑高度过渡）
@@ -167,23 +286,35 @@ fun StationGroupCard(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
     val accentColor = stationAccentColor(stationNumber, isDark)
     val allowManualDrag = isManualSortMode && !isShareSelectionMode && items.size > 1
     var localItems by remember(stationNumber) { mutableStateOf(items) }
     var draggingItemId by remember(stationNumber) { mutableStateOf<Long?>(null) }
-    var dragOffsetY by remember(stationNumber) { mutableFloatStateOf(0f) }
-    var itemRowHeightPx by remember(stationNumber) { mutableIntStateOf(with(density) { 68.dp.roundToPx() }) }
+    var settlingItemId by remember(stationNumber) { mutableStateOf<Long?>(null) }
+    val itemIntervals = remember(stationNumber) { mutableStateMapOf<Long, ReorderItemInterval>() }
+    val itemOffsets = remember(stationNumber) { mutableMapOf<Long, Animatable<Float, AnimationVector1D>>() }
     val itemSpacingPx = remember(density) { with(density) { 9.dp.toPx() } }
+    val overdragLimitPx = remember(density) { with(density) { 6.dp.toPx() } }
     val latestOnReorderItems by rememberUpdatedState(onReorderItems)
-    val latestPersistedIds by rememberUpdatedState(items.map { it.id })
+
+    val isReorderActive = draggingItemId != null || settlingItemId != null
+
+    fun offsetAnimFor(id: Long): Animatable<Float, AnimationVector1D> =
+        itemOffsets.getOrPut(id) { Animatable(0f) }
 
     LaunchedEffect(items, allowManualDrag) {
-        if (draggingItemId == null || !allowManualDrag) {
+        if (draggingItemId == null && settlingItemId == null) {
             localItems = items
-            if (!allowManualDrag) {
-                draggingItemId = null
-                dragOffsetY = 0f
-            }
+            val validIds = items.asSequence().map { it.id }.toSet()
+            itemOffsets.keys.retainAll(validIds)
+            itemIntervals.keys.retainAll(validIds)
+            itemOffsets.values.forEach { it.snapTo(0f) }
+        } else if (!allowManualDrag) {
+            draggingItemId = null
+            settlingItemId = null
+            localItems = items
+            itemOffsets.values.forEach { it.snapTo(0f) }
         }
     }
     // 展开为倒三角（180° ▼ 尖朝下），收起时顺时针旋转 90° 至左三角（270° ◀ 尖朝左），采用 Folme 弹力弹簧与卡片同步呼应
@@ -356,12 +487,12 @@ fun StationGroupCard(
             }
         }
 
-        // 单一 Folme 弹力弹簧驱动展开/收起（支持连点零重叠即时反转、展开过冲微伸、收起压缩缓冲）
+        // 单一 Folme 弹力弹簧驱动展开/收起：仅在折叠/展开过渡期间开启裁切，静止展开及手动拖拽排序时关闭裁切，
+        // 避免拖拽抬起放大与柔和投影被内框左右裁平
         if (showExpandedBody) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clipToBounds()
                     .layout { measurable, constraints ->
                         val transform = computeStationElasticTransform(expandProgressState.value)
                         val placeable = measurable.measure(constraints)
@@ -373,12 +504,14 @@ fun StationGroupCard(
                         }
                     }
                     .graphicsLayer {
-                        val transform = computeStationElasticTransform(expandProgressState.value)
+                        val progress = expandProgressState.value
+                        val transform = computeStationElasticTransform(progress)
                         transformOrigin = TransformOrigin(0.5f, 0f)
                         scaleX = transform.contentScaleX
                         scaleY = transform.contentScaleY
                         translationY = transform.contentOffsetDp.dp.toPx()
                         alpha = transform.contentAlpha
+                        clip = !isReorderActive && abs(progress - 1f) > 0.002f
                     }
             ) {
                 Column(
@@ -390,73 +523,154 @@ fun StationGroupCard(
                     val displayedItems = if (allowManualDrag) localItems else items
                     for (item in displayedItems) {
                         key(item.id) {
+                            val itemOffsetAnim = remember(stationNumber, item.id) { offsetAnimFor(item.id) }
                             val isDragging = draggingItemId == item.id
+                            val isElevated = isDragging || settlingItemId == item.id
                             val dragScale by animateFloatAsState(
-                                targetValue = if (isDragging) 1.025f else 1f,
+                                targetValue = if (isDragging) 1.022f else 1f,
                                 animationSpec = spring(
-                                    dampingRatio = 0.85f,
-                                    stiffness = 500f
+                                    dampingRatio = 0.78f,
+                                    stiffness = 460f
                                 ),
                                 label = "pickup_item_drag_scale"
                             )
+                            val dragShadowElevation by animateDpAsState(
+                                targetValue = if (isDragging) 10.dp else 0.dp,
+                                animationSpec = spring(
+                                    dampingRatio = 0.85f,
+                                    stiffness = 440f
+                                ),
+                                label = "pickup_item_drag_shadow"
+                            )
+
                             val dragHandleModifier = if (allowManualDrag) {
                                 Modifier.pointerInput(item.id, allowManualDrag) {
-                                    detectVerticalDragGestures(
-                                        onDragStart = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            draggingItemId = item.id
-                                            dragOffsetY = 0f
-                                        },
-                                        onVerticalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            dragOffsetY += dragAmount
-                                            val stepPx = itemRowHeightPx + itemSpacingPx
-                                            if (stepPx > 0f) {
-                                                while (dragOffsetY > stepPx * 0.55f) {
-                                                    val idx = localItems.indexOfFirst { it.id == item.id }
-                                                    if (idx == -1 || idx >= localItems.lastIndex) break
-                                                    val mutable = localItems.toMutableList()
-                                                    val moved = mutable.removeAt(idx)
-                                                    mutable.add(idx + 1, moved)
-                                                    localItems = mutable
-                                                    dragOffsetY -= stepPx
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    awaitEachGesture {
+                                        // 第一时间消费 down，彻底阻断事件冒泡到外层 combinedClickable，
+                                        // 保证按住手柄区域绝不触发长按弹出菜单或点击勾选
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        down.consume()
+
+                                        if (draggingItemId != null || settlingItemId != null) {
+                                            return@awaitEachGesture
+                                        }
+
+                                        val startItems = localItems
+                                        val startIndex = startItems.indexOfFirst { it.id == item.id }
+                                        if (startIndex == -1) return@awaitEachGesture
+
+                                        val intervals = startItems.mapIndexed { idx, entry ->
+                                            itemIntervals[entry.id] ?: ReorderItemInterval(
+                                                start = idx * (68.dp.toPx() + itemSpacingPx),
+                                                size = 68.dp.toPx()
+                                            )
+                                        }
+                                        val draggedInterval = intervals[startIndex]
+                                        val firstStart = intervals.first().start
+                                        val lastEnd = intervals.last().end
+                                        val minOffset = firstStart - draggedInterval.start
+                                        val maxOffset = lastEnd - draggedInterval.end
+
+                                        draggingItemId = item.id
+                                        settlingItemId = item.id
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+
+                                        val velocityTracker = VelocityTracker()
+                                        velocityTracker.addPointerInputChange(down)
+                                        var rawAccumulatedOffset = 0f
+                                        var currentClampedOffset = 0f
+                                        val lastDisplaced = MutableList(startItems.size) { 0f }
+
+                                        val pointerId = down.id
+                                        try {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                                    ?: event.changes.firstOrNull()
+                                                    ?: break
+                                                if (!change.pressed) {
+                                                    change.consume()
+                                                    break
                                                 }
-                                                while (dragOffsetY < -stepPx * 0.55f) {
-                                                    val idx = localItems.indexOfFirst { it.id == item.id }
-                                                    if (idx <= 0) break
-                                                    val mutable = localItems.toMutableList()
-                                                    val moved = mutable.removeAt(idx)
-                                                    mutable.add(idx - 1, moved)
-                                                    localItems = mutable
-                                                    dragOffsetY += stepPx
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                }
-                                                val currentIdx = localItems.indexOfFirst { it.id == item.id }
-                                                if (currentIdx == 0 && dragOffsetY < -stepPx * 0.25f) {
-                                                    dragOffsetY = -stepPx * 0.25f
-                                                } else if (currentIdx == localItems.lastIndex && dragOffsetY > stepPx * 0.25f) {
-                                                    dragOffsetY = stepPx * 0.25f
+                                                val deltaY = change.positionChange().y
+                                                change.consume()
+                                                if (deltaY != 0f) {
+                                                    velocityTracker.addPointerInputChange(change)
+                                                    rawAccumulatedOffset += deltaY
+                                                    currentClampedOffset = clampReorderDragOffset(
+                                                        rawOffset = rawAccumulatedOffset,
+                                                        minOffset = minOffset,
+                                                        maxOffset = maxOffset,
+                                                        overdragLimitPx = overdragLimitPx
+                                                    )
+                                                    coroutineScope.launch {
+                                                        itemOffsetAnim.snapTo(currentClampedOffset)
+                                                    }
+
+                                                    val neighborTargets = computeReorderNeighborTargetOffsets(
+                                                        intervals = intervals,
+                                                        draggingIndex = startIndex,
+                                                        draggingOffset = currentClampedOffset,
+                                                        spacingPx = itemSpacingPx
+                                                    )
+                                                    var moved = false
+                                                    for (j in startItems.indices) {
+                                                        if (j == startIndex) continue
+                                                        val targetOffset = neighborTargets[j]
+                                                        if (lastDisplaced[j] != targetOffset) {
+                                                            lastDisplaced[j] = targetOffset
+                                                            val neighborAnim = offsetAnimFor(startItems[j].id)
+                                                            coroutineScope.launch {
+                                                                neighborAnim.animateTo(
+                                                                    targetValue = targetOffset,
+                                                                    animationSpec = REORDER_DISPLACE_SPRING
+                                                                )
+                                                            }
+                                                            moved = true
+                                                        }
+                                                    }
+                                                    if (moved) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
                                                 }
                                             }
-                                        },
-                                        onDragEnd = {
-                                            val finalIds = localItems.map { it.id }
+                                        } finally {
+                                            val releaseVelocityY = velocityTracker.calculateVelocity().y
+                                            val (targetIndex, settleOffset) = computeReorderSettleTarget(
+                                                intervals = intervals,
+                                                draggingIndex = startIndex,
+                                                draggingOffset = currentClampedOffset
+                                            )
                                             draggingItemId = null
-                                            dragOffsetY = 0f
-                                            if (finalIds != latestPersistedIds) {
-                                                latestOnReorderItems(finalIds)
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            val finalIds = localItems.map { it.id }
-                                            draggingItemId = null
-                                            dragOffsetY = 0f
-                                            if (finalIds != latestPersistedIds) {
-                                                latestOnReorderItems(finalIds)
+                                            coroutineScope.launch {
+                                                itemOffsetAnim.animateTo(
+                                                    targetValue = settleOffset,
+                                                    animationSpec = REORDER_SETTLE_SPRING,
+                                                    initialVelocity = releaseVelocityY
+                                                )
+                                                if (targetIndex != startIndex &&
+                                                    startIndex in localItems.indices &&
+                                                    targetIndex in localItems.indices
+                                                ) {
+                                                    val reordered = localItems.toMutableList()
+                                                    val movedItem = reordered.removeAt(startIndex)
+                                                    reordered.add(targetIndex, movedItem)
+                                                    // 先同步归零所有位移并提交新列表顺序，实现 0px 零闪烁无缝落槽
+                                                    for (entry in startItems) {
+                                                        offsetAnimFor(entry.id).snapTo(0f)
+                                                    }
+                                                    localItems = reordered
+                                                    settlingItemId = null
+                                                    latestOnReorderItems(reordered.map { it.id })
+                                                } else {
+                                                    for (entry in startItems) {
+                                                        offsetAnimFor(entry.id).snapTo(0f)
+                                                    }
+                                                    settlingItemId = null
+                                                }
                                             }
                                         }
-                                    )
+                                    }
                                 }
                             } else {
                                 Modifier
@@ -467,6 +681,7 @@ fun StationGroupCard(
                                 isSelected = item.id in selectedItemIds,
                                 isShareSelectionMode = isShareSelectionMode,
                                 showDragHandle = allowManualDrag,
+                                isDragging = isDragging,
                                 dragHandleModifier = dragHandleModifier,
                                 accentColor = accentColor,
                                 onToggleSelect = { onToggleSelectItem(item) },
@@ -474,18 +689,23 @@ fun StationGroupCard(
                                 onClickMoreActions = { onClickMoreActions(item) },
                                 onClickProductRemark = { onClickProductRemark(item) },
                                 modifier = Modifier
-                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .zIndex(if (isElevated) 2f else 0f)
                                     .onGloballyPositioned { coords ->
-                                        if (coords.size.height > 0) {
-                                            itemRowHeightPx = coords.size.height
+                                        if (!isReorderActive && coords.size.height > 0) {
+                                            itemIntervals[item.id] = ReorderItemInterval(
+                                                start = coords.positionInParent().y,
+                                                size = coords.size.height.toFloat()
+                                            )
                                         }
                                     }
                                     .graphicsLayer {
-                                        if (isDragging) {
-                                            translationY = dragOffsetY
-                                        }
+                                        translationY = itemOffsetAnim.value
                                         scaleX = dragScale
                                         scaleY = dragScale
+                                        shadowElevation = dragShadowElevation.toPx()
+                                        shape = AppleCorners.InnerCardShape
+                                        ambientShadowColor = accentColor.copy(alpha = 0.28f)
+                                        spotShadowColor = accentColor.copy(alpha = 0.32f)
                                     }
                             )
                         }
@@ -506,6 +726,7 @@ fun PickupItemCard(
     isSelected: Boolean,
     isShareSelectionMode: Boolean = false,
     showDragHandle: Boolean = false,
+    isDragging: Boolean = false,
     dragHandleModifier: Modifier = Modifier,
     accentColor: Color,
     onToggleSelect: () -> Unit,
@@ -672,13 +893,16 @@ fun PickupItemCard(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = dragHandleModifier
-                    .size(34.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
+                    .background(
+                        if (isDragging) accentColor.copy(alpha = 0.14f) else Color.Transparent
+                    )
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DragHandle,
                     contentDescription = "按住拖动排序",
-                    tint = accentColor.copy(alpha = 0.85f),
+                    tint = if (isDragging) accentColor else accentColor.copy(alpha = 0.85f),
                     modifier = Modifier.size(20.dp)
                 )
             }
