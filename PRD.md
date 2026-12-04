@@ -1,6 +1,6 @@
 # 「取件码」（`PickupCode`）Android 原生应用完整产品与技术规范文档（PRD）
 
-> **目标版本**：`3.4.3`（`versionCode = 79`）  
+> **目标版本**：`3.4.4`（`versionCode = 80`）  
 > **文档定位**：本文档为面向 AI 编码引擎与原生 Android 工程师的**1:1 复现级完整工程规格说明书**，完整沉淀了产品定位、视觉规范、交互细节、动画参数、解析引擎、桌面生态及全部已知避坑约束，阅读本文档即可从零完整重构出一模一样的应用程序。
 
 ---
@@ -32,7 +32,7 @@
 
 ### 2.1 SDK 与核心依赖版本
 - **包名（`applicationId` / `namespace`）**：`io.github.mashirojkb.pickupcode`
-- **版本配置**：`versionCode = 79`，`versionName = "3.4.3"`
+- **版本配置**：`versionCode = 80`，`versionName = "3.4.4"`
 - **SDK 配置**：`minSdk = 29`（Android 10）、`targetSdk = 35`、`compileSdk = 37`、`buildToolsVersion = "36.0.0"`、`JavaVersion.VERSION_17`
 - **Gradle 与插件版本**（`gradle/libs.versions.toml`）：
   - AGP：`9.5.1`（`com.android.application`）
@@ -113,7 +113,7 @@ app/src/main/
     │   └── theme/
     │       ├── Color.kt                # Apple HIG 浅/深色调色板 & 7色循环快递房主题色
     │       ├── LiquidGlass.kt          # 120Hz 高帧率预缓存 `liquidGlass`、`liquidGlassInnerCard`、`LiquidGlassBackdrop`
-    │       ├── Type.kt                 # 强光等宽特粗取件码排版 `PickupCodeMonospaceStyle` & `AppTypography`
+    │       ├── Type.kt                 # 全系统字体排版 `PickupCodeMonospaceStyle` & `AppTypography`
     │       └── Theme.kt                # `PickupCodeTheme(darkTheme)` Light/Dark ColorScheme
     ├── util/
     │   └── PickupShareHelper.kt        # 1080px 高清液态玻璃分享长图 Canvas 渲染与 `FileProvider` 系统分享拉起
@@ -179,7 +179,7 @@ app/src/main/
 3. **`LiquidGlassBackdrop`**：使用 `Modifier.drawWithCache` 缓存 4 个静态大半径 `RadialGradient` 光晕画刷，绘制在 `#EEF2F9`（浅） / `#0B0D13`（深）底色之上，零重绘帧率损耗。
 
 ### 3.4 排版与防孤儿行规范（`Type.kt`）
-- 取件码数字样式 `PickupCodeMonospaceStyle`：`FontFamily.Monospace` + `FontWeight.ExtraBold` + `21.sp` + `letterSpacing = 0.6.sp`。卡片展示时依据码长自动调节字号：`>= 14` 字符用 `18.sp`，`>= 11` 用 `20.sp`，其余用 `22.sp`。
+- 取件码数字样式 `PickupCodeMonospaceStyle`：`FontFamily.Default`（系统字体）+ `FontWeight.ExtraBold` + `21.sp` + `letterSpacing = 0.6.sp` + `fontFeatureSettings = "tnum"`。卡片展示时依据码长自动调节字号：`>= 14` 字符用 `18.sp`，`>= 11` 用 `20.sp`，其余用 `22.sp`。
 - 全应用所有按钮文字、状态徽章、Tab 标签统一添加 `softWrap = false, maxLines = 1`；长标题、备注、副标题统一 `maxLines = 1, overflow = TextOverflow.Ellipsis`（允许 2 行的引导说明除外），彻底避免出现单字或单标点换行产生的“孤儿行”。
 
 ---
