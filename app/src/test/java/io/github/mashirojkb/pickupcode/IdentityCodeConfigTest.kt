@@ -1,0 +1,343 @@
+package io.github.mashirojkb.pickupcode
+
+import android.content.Intent
+import io.github.mashirojkb.pickupcode.data.local.AppSettings
+import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.ui.components.AppTab
+import io.github.mashirojkb.pickupcode.ui.components.DOCK_TRAVEL_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.DockPhysicsController
+import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
+import io.github.mashirojkb.pickupcode.ui.components.PhysicsSpring
+import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
+import io.github.mashirojkb.pickupcode.ui.components.computeLensRectPx
+import io.github.mashirojkb.pickupcode.ui.components.computeStationBadgeLayout
+import io.github.mashirojkb.pickupcode.ui.components.computeStationElasticTransform
+import io.github.mashirojkb.pickupcode.ui.components.computeWobbleTarget
+import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
+import io.github.mashirojkb.pickupcode.ui.components.rubberBandDragOffset
+import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
+import io.github.mashirojkb.pickupcode.widget.WidgetRowPosition
+import io.github.mashirojkb.pickupcode.widget.WidgetSnapshot
+import io.github.mashirojkb.pickupcode.widget.buildGroupedWidgetRows
+import io.github.mashirojkb.pickupcode.widget.resolveWidgetStationColorBucket
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class IdentityCodeConfigTest {
+
+    @Test
+    fun `maintains exact six-brand identity code ordering`() {
+        assertEquals(
+            listOf(
+                IdentityCodeType.CAINIAO_APP,
+                IdentityCodeType.CAINIAO,
+                IdentityCodeType.TAOBAO,
+                IdentityCodeType.PINDUODUO,
+                IdentityCodeType.JD,
+                IdentityCodeType.DOUYIN
+            ),
+            IdentityCodeType.entries
+        )
+        assertEquals("菜鸟APP", IdentityCodeType.CAINIAO_APP.title)
+        assertEquals("菜鸟身份码", IdentityCodeType.CAINIAO.title)
+        assertEquals("淘宝身份码", IdentityCodeType.TAOBAO.title)
+        assertEquals("拼多多取件码", IdentityCodeType.PINDUODUO.title)
+        assertEquals("京东身份码", IdentityCodeType.JD.title)
+        assertEquals("抖音订单", IdentityCodeType.DOUYIN.title)
+        assertEquals("com.cainiao.wireless", TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE)
+    }
+
+    @Test
+    fun `enables all identity shortcuts by default except cainiao identity code`() {
+        val defaults = AppSettings()
+        assertTrue(defaults.showCainiaoAppIdentityBanner)
+        assertFalse(defaults.showCainiaoIdentityBanner)
+        assertTrue(defaults.showTaobaoIdentityBanner)
+        assertTrue(defaults.showPinduoduoIdentityBanner)
+        assertTrue(defaults.showJdIdentityBanner)
+        assertTrue(defaults.showDouyinIdentityBanner)
+
+        val widgetDefaults = WidgetSnapshot(totalPendingCount = 0, rows = emptyList())
+        assertTrue(widgetDefaults.showCainiaoApp)
+        assertFalse(widgetDefaults.showCainiao)
+        assertTrue(widgetDefaults.showTaobao)
+        assertTrue(widgetDefaults.showPinduoduo)
+        assertTrue(widgetDefaults.showJd)
+        assertTrue(widgetDefaults.showDouyin)
+    }
+
+    @Test
+    fun `exposes exact JD and Douyin deeplinks and packages`() {
+        assertEquals("com.jingdong.app.mall", TaobaoDeepLinkLauncher.JD_PACKAGE)
+        assertEquals(
+            "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22m%22%2C%22url%22%3A%22https%3A%2F%2Fconvenient-h5.jd.com%2FidentityCode%3Fchannel%3Dxueshengjirukou%22%7D",
+            TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK
+        )
+        assertTrue(TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK.startsWith("openapp.jdmobile://virtual?"))
+        assertEquals("com.ss.android.ugc.aweme", TaobaoDeepLinkLauncher.DOUYIN_PACKAGE)
+        assertEquals("snssdk1128://ecom_order_list", TaobaoDeepLinkLauncher.DOUYIN_ORDER_DEEPLINK)
+    }
+
+    @Test
+    fun `adapts desktop widget shortcut icon sizes and spacing by enabled count`() {
+        assertEquals(Triple(36f, 12f, 8f), PickupWidgetProvider.resolveWidgetShortcutLayout(1))
+        assertEquals(Triple(36f, 12f, 8f), PickupWidgetProvider.resolveWidgetShortcutLayout(2))
+        assertEquals(Triple(36f, 12f, 8f), PickupWidgetProvider.resolveWidgetShortcutLayout(3))
+        assertEquals(Triple(32f, 9f, 8f), PickupWidgetProvider.resolveWidgetShortcutLayout(4))
+        assertEquals(Triple(28f, 6f, 6f), PickupWidgetProvider.resolveWidgetShortcutLayout(5))
+        assertEquals(Triple(25f, 4f, 6f), PickupWidgetProvider.resolveWidgetShortcutLayout(6))
+    }
+
+    @Test
+    fun `includes clear-top flag on deeplink intents so warm background apps route to target screen`() {
+        val flags = TaobaoDeepLinkLauncher.DEEPLINK_INTENT_FLAGS
+        assertTrue(flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertTrue(flags and Intent.FLAG_ACTIVITY_CLEAR_TOP != 0)
+        assertEquals(0, flags and Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        assertEquals(0, flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    }
+
+    @Test
+    fun `parses and normalizes home section layout ordering`() {
+        val defaultOrder = io.github.mashirojkb.pickupcode.data.local.HomeSectionType.DEFAULT_ORDER
+        assertEquals(
+            listOf(
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.IDENTITY_CODES,
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.PICKUP_LIST,
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.HISTORY_PACKAGES
+            ),
+            defaultOrder
+        )
+        assertEquals(
+            listOf(
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.HISTORY_PACKAGES,
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.PICKUP_LIST,
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.IDENTITY_CODES
+            ),
+            io.github.mashirojkb.pickupcode.data.local.HomeSectionType.parseOrder("history_packages,pickup_list,identity_codes")
+        )
+        // 残缺或重复键自动补齐且去重
+        assertEquals(
+            listOf(
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.PICKUP_LIST,
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.IDENTITY_CODES,
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.HISTORY_PACKAGES
+            ),
+            io.github.mashirojkb.pickupcode.data.local.HomeSectionType.parseOrder("pickup_list,pickup_list,unknown")
+        )
+    }
+
+    @Test
+    fun `merges same-station widget rows and closes truncated groups cleanly`() {
+        fun item(id: Long, station: Int, code: String) = PickupItemEntity(
+            id = id,
+            code = code,
+            stationNumber = station,
+            rawMessage = "test-$code"
+        )
+
+        val groups = listOf(
+            "① 1号快递房" to listOf(item(1L, 1, "1-1-1001")),
+            "② 2号快递房" to listOf(item(2L, 2, "2-1-1001"), item(3L, 2, "2-1-1002")),
+            "③ 3号快递房" to listOf(item(4L, 3, "3-1-1001"), item(5L, 3, "3-1-1002"), item(6L, 3, "3-1-1003"))
+        )
+
+        val fullRows = buildGroupedWidgetRows(groups, maxRows = 100)
+        assertEquals(6, fullRows.size)
+        assertEquals(
+            listOf(
+                WidgetRowPosition.SINGLE,
+                WidgetRowPosition.GROUP_TOP,
+                WidgetRowPosition.GROUP_BOTTOM,
+                WidgetRowPosition.GROUP_TOP,
+                WidgetRowPosition.GROUP_MIDDLE,
+                WidgetRowPosition.GROUP_BOTTOM
+            ),
+            fullRows.map { it.position }
+        )
+        assertEquals(listOf(1, 2, 2, 3, 3, 3), fullRows.map { it.groupCount })
+        assertEquals(listOf(1, 2, 2, 3, 3, 3), fullRows.map { it.colorBucket })
+        // 快递房色板桶与主界面 stationAccentColor 8 组映射一致（0待分类 + 1..7循环）
+        assertEquals(0, resolveWidgetStationColorBucket(0))
+        assertEquals(1, resolveWidgetStationColorBucket(1))
+        assertEquals(7, resolveWidgetStationColorBucket(7))
+        assertEquals(1, resolveWidgetStationColorBucket(8))
+        assertEquals(6, resolveWidgetStationColorBucket(6))
+        assertEquals(6, resolveWidgetStationColorBucket(13))
+        // 同一条记录在分组位置变化时（如 GROUP_TOP -> SINGLE）拥有不同 collectionId，避免桌面视图复用错乱
+        val singleAgain = buildGroupedWidgetRows(
+            listOf("② 2号快递房" to listOf(item(2L, 2, "2-1-1001")))
+        ).single()
+        assertNotEquals(fullRows[1].stableCollectionId, singleAgain.stableCollectionId)
+
+        // 命中 maxRows=4 截断时，3号快递房仅能放 1 条，应自动收敛为 SINGLE 封口
+        val truncated4 = buildGroupedWidgetRows(groups, maxRows = 4)
+        assertEquals(4, truncated4.size)
+        assertEquals(WidgetRowPosition.SINGLE, truncated4[3].position)
+        assertEquals(3, truncated4[3].groupCount)
+
+        // 命中 maxRows=5 截断时，3号快递房能放 2 条，应自动收敛为 GROUP_TOP + GROUP_BOTTOM 封口
+        val truncated5 = buildGroupedWidgetRows(groups, maxRows = 5)
+        assertEquals(5, truncated5.size)
+        assertEquals(WidgetRowPosition.GROUP_TOP, truncated5[3].position)
+        assertEquals(WidgetRowPosition.GROUP_BOTTOM, truncated5[4].position)
+    }
+
+    @Test
+    fun `validates v3 floating liquid glass dock springs, velocity-wobble, and raised lens geometry`() {
+        assertEquals(listOf(AppTab.HOME, AppTab.SETTINGS), AppTab.entries)
+
+        // 1. 速度拉伸（正）与刹车挤压（负）物理方向正确
+        assertEquals(0f, computeWobbleTarget(velocity = 0f, acceleration = 0f), 0.0001f)
+        val fastStretch = computeWobbleTarget(velocity = 4.0f, acceleration = 5.0f)
+        assertTrue(fastStretch > 0.10f)
+        val brakeSquash = computeWobbleTarget(velocity = 0.2f, acceleration = -40.0f)
+        assertTrue(brakeSquash < -0.05f)
+
+        // 2. 水滴透镜抬起时四周向外膨胀且果冻形变保持 1.4x 纵向反变形
+        val restRect = computeLensRectPx(
+            position = 0f,
+            stretch = 0f,
+            lift = 0f,
+            tabWidthPx = 300f,
+            innerHeightPx = 150f,
+            maxLensOffsetPx = 500f,
+            lensGrowthPx = 24f
+        )
+        assertEquals(300f, restRect.width, 0.01f)
+        assertEquals(150f, restRect.height, 0.01f)
+
+        val liftedStretched = computeLensRectPx(
+            position = 0.5f,
+            stretch = 0.15f,
+            lift = 1f,
+            tabWidthPx = 300f,
+            innerHeightPx = 150f,
+            maxLensOffsetPx = 500f,
+            lensGrowthPx = 24f
+        )
+        // 抬起后基准宽 348 * 1.15 > 348，基准高 198 * (1 - 0.15*1.25) < 198，且上下严格对称居中于 innerHeightPx / 2
+        assertTrue(liftedStretched.width > 348f)
+        assertTrue(liftedStretched.height < 198f)
+        assertEquals(75f, (liftedStretched.top + liftedStretched.bottom) * 0.5f, 0.01f)
+        assertEquals(400f, (liftedStretched.left + liftedStretched.right) * 0.5f, 0.01f)
+
+        // 3. 锚点解析时间弹簧在 60Hz 与 120Hz 任意帧长下轨迹完全一致，且长按松手具备同步柔和回弹缓冲
+        val spring120 = PhysicsSpring(0f)
+        val spring60 = PhysicsSpring(0f)
+        spring120.springTo(1f, DOCK_TRAVEL_SPRING)
+        spring60.springTo(1f, DOCK_TRAVEL_SPRING)
+        repeat(24) { spring120.step(1f / 120f) }
+        repeat(12) { spring60.step(1f / 60f) }
+        assertEquals(spring120.value, spring60.value, 0.0005f)
+        assertEquals(spring120.velocity, spring60.velocity, 0.005f)
+
+        val spring = PhysicsSpring(0f)
+        spring.springTo(1f, DOCK_TRAVEL_SPRING)
+        var maxOvershoot = 0f
+        repeat(180) {
+            spring.step(1f / 120f)
+            if (spring.value > 1f) {
+                maxOvershoot = maxOf(maxOvershoot, spring.value - 1f)
+            }
+        }
+        assertEquals(1f, spring.value, 0.005f)
+        assertTrue(maxOvershoot < 0.025f)
+
+        val longPressController = DockPhysicsController(0f)
+        longPressController.onPointerDown(0f, androidx.compose.ui.geometry.Offset(50f, 50f))
+        repeat(90) { longPressController.step(1f / 120f) }
+        assertTrue(longPressController.lift.value >= 0.98f)
+        assertTrue(longPressController.swell.value >= 0.98f)
+        longPressController.onPointerRelease(0f)
+        // 长按松手瞬间 lift 与 swell 立即同步进入回弹（目标均为 0）
+        assertEquals(0f, longPressController.lift.target, 0.001f)
+        assertEquals(0f, longPressController.swell.target, 0.001f)
+        var minLiftDuringRebound = 1f
+        repeat(180) {
+            longPressController.step(1f / 120f)
+            minLiftDuringRebound = minOf(minLiftDuringRebound, longPressController.lift.value)
+        }
+        // 具备柔和弹性落位缓冲（略低于 0 但无剧烈弹跳），最终收敛回 0
+        assertTrue(minLiftDuringRebound < 0f && minLiftDuringRebound > -0.08f)
+        assertEquals(0f, longPressController.lift.value, 0.01f)
+        assertEquals(0f, longPressController.swell.value, 0.01f)
+
+        val controller = DockPhysicsController(0f)
+        controller.onPointerDown(1f, androidx.compose.ui.geometry.Offset(50f, 50f))
+        controller.step(1f / 120f)
+        controller.onPointerRelease(1f)
+        // 刚松手时尚未升至 0.975 且未到站，lift 目标仍维持 1.0
+        assertEquals(1f, controller.lift.target, 0.001f)
+        repeat(240) { controller.step(1f / 120f) }
+        // 抵达目标后自动触发回落，最终稳定在 (lens=1, lift=0)
+        assertEquals(1f, controller.lens.value, 0.01f)
+        assertEquals(0f, controller.lift.value, 0.01f)
+
+        // 4. 越界拖拽橡皮筋阻尼单调收敛且不越过上限
+        val limit = 18f
+        val small = rubberBandDragOffset(10f, limit)
+        val huge = rubberBandDragOffset(500f, limit)
+        assertTrue(small > 0f && small < huge && huge < limit)
+        assertEquals(-small, rubberBandDragOffset(-10f, limit), 0.0001f)
+        assertEquals(0f, rubberBandDragOffset(0f, limit), 0.0001f)
+    }
+
+    @Test
+    fun `validates Folme elastic station accordion spring spec and overshoot transforms`() {
+        // 1. Folme 弹簧参数推导精确（stiffness = (2π / response)^2）
+        val expandSpec = folmeSpringSpec(damping = 0.66f, response = 0.42f)
+        assertEquals(0.66f, expandSpec.dampingRatio, 0.0001f)
+        assertTrue(expandSpec.stiffness in 220f..228f)
+
+        // 2. 静止展开（progress = 1）与静止收起（progress = 0）均为标准恒等变换
+        val restExpanded = computeStationElasticTransform(1f)
+        assertEquals(1f, restExpanded.heightFraction, 0.0001f)
+        assertEquals(1f, restExpanded.contentScaleX, 0.0001f)
+        assertEquals(1f, restExpanded.contentScaleY, 0.0001f)
+        assertEquals(0f, restExpanded.contentOffsetDp, 0.0001f)
+        assertEquals(1f, restExpanded.contentAlpha, 0.0001f)
+        assertEquals(1f, restExpanded.cardSquishScaleY, 0.0001f)
+
+        val restCollapsed = computeStationElasticTransform(0f)
+        assertEquals(0f, restCollapsed.heightFraction, 0.0001f)
+        assertEquals(0f, restCollapsed.contentAlpha, 0.0001f)
+        assertEquals(1f, restCollapsed.cardSquishScaleY, 0.0001f)
+
+        // 3. 展开过冲（progress = 1.06）触发高度拉长与内容同步微伸，杜绝底边空洞
+        val overshoot = computeStationElasticTransform(1.06f)
+        assertTrue(overshoot.heightFraction > 1.05f)
+        assertTrue(overshoot.contentScaleY > 1.02f)
+        assertTrue(overshoot.contentScaleX < 1f)
+        assertEquals(1f, overshoot.cardSquishScaleY, 0.0001f)
+
+        // 4. 收起落地负缓冲（progress = -0.04）保持高度 >= 0 同时触发整卡柔性微压回弹
+        val squish = computeStationElasticTransform(-0.04f)
+        assertEquals(0f, squish.heightFraction, 0.0001f)
+        assertTrue(squish.cardSquishScaleY < 0.97f && squish.cardSquishScaleY > 0.90f)
+        assertTrue(squish.cardSquishScaleX > 1.005f)
+    }
+
+    @Test
+    fun `validates vector station badge geometry never clips outer ring across sizes and digits`() {
+        val boxPx = 66f // 22dp @ 3x density
+        val singleDigit = computeStationBadgeLayout(boxPx, "1")
+        val twoDigit = computeStationBadgeLayout(boxPx, "20")
+        val question = computeStationBadgeLayout(boxPx, "?")
+        val smallChip = computeStationBadgeLayout(48f, "12")
+
+        // 外圆描边最外沿严格落在容器内（保留 >= 5% 安全边距，彻底避免截断）
+        assertTrue(singleDigit.circleRadiusPx * 2f + singleDigit.strokeWidthPx <= boxPx * 0.91f)
+        assertTrue(twoDigit.circleRadiusPx * 2f + twoDigit.strokeWidthPx <= boxPx * 0.91f)
+        assertTrue(smallChip.circleRadiusPx * 2f + smallChip.strokeWidthPx <= 48f * 0.91f)
+
+        // 两位数自动收窄字号与字距，单位数与问号保持一致视觉比例
+        assertTrue(twoDigit.textSizePx < singleDigit.textSizePx)
+        assertTrue(twoDigit.letterSpacing < 0f)
+        assertEquals(singleDigit.textSizePx, question.textSizePx, 0.001f)
+        assertEquals(0f, singleDigit.letterSpacing, 0.001f)
+    }
+}

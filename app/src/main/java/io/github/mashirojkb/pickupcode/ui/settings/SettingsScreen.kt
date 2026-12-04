@@ -1,0 +1,1917 @@
+package io.github.mashirojkb.pickupcode.ui.settings
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import io.github.mashirojkb.pickupcode.R
+import io.github.mashirojkb.pickupcode.data.local.AppSettings
+import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
+import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.ui.components.AppBrandIcon
+import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
+import io.github.mashirojkb.pickupcode.ui.components.StationBadgeSymbol
+import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
+import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
+import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
+import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
+import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val GITHUB_REPO_URL = "https://github.com/MashiroJKB/pickupcode"
+private const val GITHUB_RELEASES_URL = "https://github.com/MashiroJKB/pickupcode/releases"
+private const val LANZOU_UPDATE_URL = "https://mashirojk.lanzoub.com/b00ctlhpta"
+private const val LANZOU_PASSWORD = "43tf"
+
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    hasSmsPermission: Boolean,
+    onRequestSmsPermission: () -> Unit,
+    onToggleCainiaoAppBanner: (Boolean) -> Unit,
+    onToggleCainiaoBanner: (Boolean) -> Unit,
+    onToggleTaobaoBanner: (Boolean) -> Unit,
+    onTogglePinduoduoBanner: (Boolean) -> Unit,
+    onToggleJdBanner: (Boolean) -> Unit,
+    onToggleDouyinBanner: (Boolean) -> Unit,
+    onReorderHomeSections: (List<HomeSectionType>) -> Unit,
+    onAddStation: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
+    onDeleteStation: (stationNumber: Int) -> Unit,
+    onReorderStations: (List<StationRule>) -> Unit,
+    onAddStationKeyword: (stationNumber: Int, keyword: String) -> Unit,
+    onRemoveStationKeyword: (stationNumber: Int, keyword: String) -> Unit,
+    onUpdateStationRuleInfo: (stationNumber: Int, newName: String, badgeNumber: Int?, keywords: List<String>, pendingNewKeyword: String) -> Unit,
+    onResetStationRules: () -> Unit,
+    onExportStationRules: () -> Unit,
+    onImportStationRules: (String) -> Unit,
+    onFeedbackMessage: (String) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val isDark = isSystemInDarkTheme()
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
+    val deleteRed = if (isDark) AppleRedDark else AppleRedLight
+
+    val appVersionName = remember(context) {
+        try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            info.versionName.orEmpty().ifBlank { "3.1.14" }
+        } catch (_: Exception) {
+            "3.1.14"
+        }
+    }
+
+    var editingStationNumber by remember { mutableStateOf<Int?>(null) }
+    var showAddStationDialog by remember { mutableStateOf(false) }
+    var showImportRulesDialog by remember { mutableStateOf(false) }
+    var showResetRulesConfirmDialog by remember { mutableStateOf(false) }
+    var showSupportPosterDialog by remember { mutableStateOf(false) }
+
+    // 支持按住拖动排序的本地规则列表状态
+    var localRules by remember { mutableStateOf(settings.stationRules) }
+    var draggingStationNumber by remember { mutableStateOf<Int?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var itemRowHeightPx by remember { mutableIntStateOf(with(density) { 52.dp.roundToPx() }) }
+    val itemSpacingPx = remember(density) { with(density) { 9.dp.toPx() } }
+    val latestOnReorderStations by rememberUpdatedState(onReorderStations)
+    val latestPersistedRules by rememberUpdatedState(settings.stationRules)
+
+    LaunchedEffect(settings.stationRules) {
+        if (draggingStationNumber == null) {
+            localRules = settings.stationRules
+        }
+    }
+
+    // 支持按住拖动排序的首页模块顺序状态（身份码/取件码、取件码区域、历史包裹）
+    var localHomeSections by remember { mutableStateOf(settings.homeSectionOrder) }
+    var draggingHomeSection by remember { mutableStateOf<HomeSectionType?>(null) }
+    var homeSectionDragOffsetY by remember { mutableFloatStateOf(0f) }
+    var homeSectionRowHeightPx by remember { mutableIntStateOf(with(density) { 58.dp.roundToPx() }) }
+    val latestOnReorderHomeSections by rememberUpdatedState(onReorderHomeSections)
+    val latestPersistedHomeSections by rememberUpdatedState(settings.homeSectionOrder)
+
+    LaunchedEffect(settings.homeSectionOrder) {
+        if (draggingHomeSection == null) {
+            localHomeSections = settings.homeSectionOrder
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = statusBarTop + 12.dp,
+            bottom = 112.dp + navBarBottom
+        ),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // 顶部栏：与首页「取件码」标题层级与基线 1:1 对齐（返回/切换由底部悬浮液态玻璃底栏统一承接）
+        item(key = "settings_header") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                ) {
+                    Text(
+                        text = "设置",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = "自定义首页布局、识别规则与快捷入口",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+
+        // 1. 首页布局排序卡片（位于设置页最顶部，长按拖动调整身份码、取件码区域、历史包裹上下顺序）
+        item(key = "home_layout_order_card") {
+            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .padding(18.dp)
+            ) {
+                Text(
+                    text = "首页布局排序",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+
+                Text(
+                    text = "长按并拖动条目可调整首页各区域展示顺序",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp, bottom = 12.dp)
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    localHomeSections.forEach { sectionType ->
+                        key(sectionType.key) {
+                            val isDragging = draggingHomeSection == sectionType
+                            val sectionAccent = when (sectionType) {
+                                HomeSectionType.IDENTITY_CODES -> blueAccent
+                                HomeSectionType.PICKUP_LIST -> statusAmber
+                                HomeSectionType.HISTORY_PACKAGES -> statusGreen
+                            }
+                            val dragScale by animateFloatAsState(
+                                targetValue = if (isDragging) 1.03f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.85f,
+                                    stiffness = 500f
+                                ),
+                                label = "home_section_drag_scale"
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .onGloballyPositioned { coords ->
+                                        if (coords.size.height > 0) {
+                                            homeSectionRowHeightPx = coords.size.height
+                                        }
+                                    }
+                                    .graphicsLayer {
+                                        if (isDragging) {
+                                            translationY = homeSectionDragOffsetY
+                                        }
+                                        scaleX = dragScale
+                                        scaleY = dragScale
+                                    }
+                                    .liquidGlassInnerCard(
+                                        cornerRadius = AppleCorners.InnerCard,
+                                        accentTint = sectionAccent
+                                    )
+                                    .pointerInput(sectionType) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                draggingHomeSection = sectionType
+                                                homeSectionDragOffsetY = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                homeSectionDragOffsetY += dragAmount.y
+                                                val stepPx = homeSectionRowHeightPx + itemSpacingPx
+                                                if (stepPx > 0f) {
+                                                    while (homeSectionDragOffsetY > stepPx * 0.55f) {
+                                                        val idx = localHomeSections.indexOf(sectionType)
+                                                        if (idx == -1 || idx >= localHomeSections.lastIndex) break
+                                                        val mutable = localHomeSections.toMutableList()
+                                                        val moved = mutable.removeAt(idx)
+                                                        mutable.add(idx + 1, moved)
+                                                        localHomeSections = mutable
+                                                        homeSectionDragOffsetY -= stepPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    while (homeSectionDragOffsetY < -stepPx * 0.55f) {
+                                                        val idx = localHomeSections.indexOf(sectionType)
+                                                        if (idx <= 0) break
+                                                        val mutable = localHomeSections.toMutableList()
+                                                        val moved = mutable.removeAt(idx)
+                                                        mutable.add(idx - 1, moved)
+                                                        localHomeSections = mutable
+                                                        homeSectionDragOffsetY += stepPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    val currentIdx = localHomeSections.indexOf(sectionType)
+                                                    if (currentIdx == 0 && homeSectionDragOffsetY < -stepPx * 0.25f) {
+                                                        homeSectionDragOffsetY = -stepPx * 0.25f
+                                                    } else if (currentIdx == localHomeSections.lastIndex && homeSectionDragOffsetY > stepPx * 0.25f) {
+                                                        homeSectionDragOffsetY = stepPx * 0.25f
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                draggingHomeSection = null
+                                                homeSectionDragOffsetY = 0f
+                                                if (localHomeSections != latestPersistedHomeSections) {
+                                                    latestOnReorderHomeSections(localHomeSections)
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                draggingHomeSection = null
+                                                homeSectionDragOffsetY = 0f
+                                                if (localHomeSections != latestPersistedHomeSections) {
+                                                    latestOnReorderHomeSections(localHomeSections)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(sectionAccent)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = sectionType.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = sectionType.subtitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Icon(
+                                    imageVector = Icons.Rounded.DragHandle,
+                                    contentDescription = "长按拖动排序",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. 仅当未开启短信读取权限时展示授权卡片
+        if (!hasSmsPermission) {
+            item(key = "sms_permission_card") {
+                PermissionStatusCard(
+                    title = "短信读取权限未开启",
+                    subtitle = "开启后自动扫描最近 7 天短信",
+                    accentColor = statusAmber,
+                    buttonText = "开启权限",
+                    onClick = onRequestSmsPermission,
+                    modifier = Modifier.animateItem()
+                )
+            }
+        }
+
+        // 3. 识别规则（支持按住并拖动排序，前缀 ①② 等与实心圆可在笔图标弹窗内自定义）
+        item(key = "station_rules_card") {
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .padding(18.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "识别规则",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(AppleCorners.PillShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                .clickable { showAddStationDialog = true }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "添加快递房",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "添加快递房",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(AppleCorners.PillShape)
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showResetRulesConfirmDialog = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = "重置默认",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "重置",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 识别规则一键导出 / 导入口令操作栏
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                                shape = AppleCorners.SmallElementShape
+                            )
+                            .clip(AppleCorners.SmallElementShape)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onExportStationRules()
+                            }
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileUpload,
+                            contentDescription = "导出规则口令",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "导出规则口令",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                                shape = AppleCorners.SmallElementShape
+                            )
+                            .clip(AppleCorners.SmallElementShape)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showImportRulesDialog = true
+                            }
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileDownload,
+                            contentDescription = "导入规则口令",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "导入规则口令",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (localRules.isEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "暂无快递房规则，可点击上方添加或重置",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    localRules.forEach { rule ->
+                        key(rule.stationNumber) {
+                            val isDragging = draggingStationNumber == rule.stationNumber
+                            val accent = stationAccentColor(rule.badgeNumber ?: rule.stationNumber, isDark)
+                            val dragScale by animateFloatAsState(
+                                targetValue = if (isDragging) 1.03f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.85f,
+                                    stiffness = 500f
+                                ),
+                                label = "station_drag_scale"
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .onGloballyPositioned { coords ->
+                                        if (coords.size.height > 0) {
+                                            itemRowHeightPx = coords.size.height
+                                        }
+                                    }
+                                    .graphicsLayer {
+                                        if (isDragging) {
+                                            translationY = dragOffsetY
+                                        }
+                                        scaleX = dragScale
+                                        scaleY = dragScale
+                                    }
+                                    .liquidGlassInnerCard(
+                                        cornerRadius = AppleCorners.InnerCard,
+                                        accentTint = accent
+                                    )
+                                    .pointerInput(rule.stationNumber) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                draggingStationNumber = rule.stationNumber
+                                                dragOffsetY = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragOffsetY += dragAmount.y
+                                                val stepPx = itemRowHeightPx + itemSpacingPx
+                                                if (stepPx > 0f) {
+                                                    while (dragOffsetY > stepPx * 0.55f) {
+                                                        val idx = localRules.indexOfFirst { it.stationNumber == rule.stationNumber }
+                                                        if (idx == -1 || idx >= localRules.lastIndex) break
+                                                        val mutable = localRules.toMutableList()
+                                                        val moved = mutable.removeAt(idx)
+                                                        mutable.add(idx + 1, moved)
+                                                        localRules = mutable
+                                                        dragOffsetY -= stepPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    while (dragOffsetY < -stepPx * 0.55f) {
+                                                        val idx = localRules.indexOfFirst { it.stationNumber == rule.stationNumber }
+                                                        if (idx <= 0) break
+                                                        val mutable = localRules.toMutableList()
+                                                        val moved = mutable.removeAt(idx)
+                                                        mutable.add(idx - 1, moved)
+                                                        localRules = mutable
+                                                        dragOffsetY += stepPx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                    val currentIdx = localRules.indexOfFirst { it.stationNumber == rule.stationNumber }
+                                                    if (currentIdx == 0 && dragOffsetY < -stepPx * 0.25f) {
+                                                        dragOffsetY = -stepPx * 0.25f
+                                                    } else if (currentIdx == localRules.lastIndex && dragOffsetY > stepPx * 0.25f) {
+                                                        dragOffsetY = stepPx * 0.25f
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                draggingStationNumber = null
+                                                dragOffsetY = 0f
+                                                if (localRules != latestPersistedRules) {
+                                                    latestOnReorderStations(localRules)
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                draggingStationNumber = null
+                                                dragOffsetY = 0f
+                                                if (localRules != latestPersistedRules) {
+                                                    latestOnReorderStations(localRules)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    StationBadgeSymbol(
+                                        badgeNumber = rule.badgeNumber,
+                                        accentColor = accent
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = rule.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    // 圆形笔图标按钮
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(accent.copy(alpha = 0.14f))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                editingStationNumber = rule.stationNumber
+                                            }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "编辑识别规则",
+                                            tint = accent,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+
+                                    // 圆形删除按钮
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(deleteRed.copy(alpha = 0.12f))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                draggingStationNumber = null
+                                                dragOffsetY = 0f
+                                                onDeleteStation(rule.stationNumber)
+                                            }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "删除快递房",
+                                            tint = deleteRed,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+            }
+        }
+
+        // 4. 身份码跳转链路卡片（菜鸟APP、菜鸟身份码、淘宝身份码、拼多多取件码、京东身份码五开关独立控制）
+        item(key = "identity_code_switches_card") {
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .padding(18.dp)
+            ) {
+                Text(
+                    text = "身份码跳转链路",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    IdentitySwitchRow(
+                        type = IdentityCodeType.CAINIAO_APP,
+                        checked = settings.showCainiaoAppIdentityBanner,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleCainiaoAppBanner(it)
+                        }
+                    )
+
+                    IdentitySwitchRow(
+                        type = IdentityCodeType.CAINIAO,
+                        checked = settings.showCainiaoIdentityBanner,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleCainiaoBanner(it)
+                        }
+                    )
+
+                    IdentitySwitchRow(
+                        type = IdentityCodeType.TAOBAO,
+                        checked = settings.showTaobaoIdentityBanner,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleTaobaoBanner(it)
+                        }
+                    )
+
+                    IdentitySwitchRow(
+                        type = IdentityCodeType.PINDUODUO,
+                        checked = settings.showPinduoduoIdentityBanner,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTogglePinduoduoBanner(it)
+                        }
+                    )
+
+                    IdentitySwitchRow(
+                        type = IdentityCodeType.JD,
+                        checked = settings.showJdIdentityBanner,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleJdBanner(it)
+                        }
+                    )
+
+                    IdentitySwitchRow(
+                        type = IdentityCodeType.DOUYIN,
+                        checked = settings.showDouyinIdentityBanner,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleDouyinBanner(it)
+                        }
+                    )
+                }
+            }
+        }
+
+        // 5. 关于（版本号 + GitHub 开源入口，不展示具体 URL，点击调用默认浏览器打开）
+        item(key = "about_card") {
+            SettingsLinkCard(
+                badgeAccent = MaterialTheme.colorScheme.primary,
+                title = "关于",
+                badgeText = "v$appVersionName",
+                subtitle = "GitHub 开源项目",
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (!openUrlInDefaultBrowser(context, GITHUB_REPO_URL)) {
+                        onFeedbackMessage("未检测到可用浏览器")
+                    }
+                },
+                modifier = Modifier.animateItem()
+            )
+        }
+
+        // 6. 检查更新（提供 GitHub Release 与蓝奏云双渠道，不展示具体 URL，点击调用默认浏览器打开）
+        item(key = "check_update_card") {
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .padding(18.dp)
+            ) {
+                Text(
+                    text = "检查更新",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    UpdateChannelRow(
+                        title = "GitHub Release",
+                        badgeText = null,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (!openUrlInDefaultBrowser(context, GITHUB_RELEASES_URL)) {
+                                onFeedbackMessage("未检测到可用浏览器")
+                            }
+                        }
+                    )
+
+                    UpdateChannelRow(
+                        title = "蓝奏云",
+                        badgeText = "密码 $LANZOU_PASSWORD",
+                        accentColor = statusGreen,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("蓝奏云密码", LANZOU_PASSWORD))
+                            if (openUrlInDefaultBrowser(context, LANZOU_UPDATE_URL)) {
+                                onFeedbackMessage("已复制密码 $LANZOU_PASSWORD，正在打开蓝奏云")
+                            } else {
+                                onFeedbackMessage("已复制密码 $LANZOU_PASSWORD，未检测到浏览器")
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        // 7. 支持（点击居中弹出支付宝扫码领红包海报）
+        item(key = "support_card") {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showSupportPosterDialog = true
+                    }
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "支持",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "扫码领红包，支持开发者",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = false,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = "打开支持页面",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
+
+    // 快递房识别规则编辑弹窗
+    val activeEditingRule = editingStationNumber?.let { num ->
+        settings.stationRules.firstOrNull { it.stationNumber == num }
+    }
+    if (activeEditingRule != null) {
+        EditStationRuleDialog(
+            rule = activeEditingRule,
+            onDismiss = { editingStationNumber = null },
+            onAddKeyword = { newKw ->
+                onAddStationKeyword(activeEditingRule.stationNumber, newKw)
+            },
+            onRemoveKeyword = { kw ->
+                onRemoveStationKeyword(activeEditingRule.stationNumber, kw)
+            },
+            onSaveRuleInfo = { newName, newBadgeNum, pendingKw ->
+                onUpdateStationRuleInfo(
+                    activeEditingRule.stationNumber,
+                    newName,
+                    newBadgeNum,
+                    activeEditingRule.keywords,
+                    pendingKw
+                )
+            }
+        )
+    }
+
+    // 添加新快递房弹窗
+    if (showAddStationDialog) {
+        AddNewStationDialog(
+            onDismiss = { showAddStationDialog = false },
+            onConfirm = { name, badgeNum, keywords ->
+                onAddStation(name, badgeNum, keywords)
+                showAddStationDialog = false
+            }
+        )
+    }
+
+    // 导入识别规则口令弹窗
+    if (showImportRulesDialog) {
+        ImportStationRulesDialog(
+            onDismiss = { showImportRulesDialog = false },
+            onImport = { tokenText ->
+                onImportStationRules(tokenText)
+                showImportRulesDialog = false
+            },
+            onFeedbackMessage = onFeedbackMessage
+        )
+    }
+
+    // 支持弹窗（支付宝扫码领红包海报）
+    if (showSupportPosterDialog) {
+        SupportPosterDialog(
+            onDismiss = { showSupportPosterDialog = false },
+            onFeedbackMessage = onFeedbackMessage
+        )
+    }
+
+    // 重置默认识别规则确认弹窗（防止误触直接清空自定义配置）
+    if (showResetRulesConfirmDialog) {
+        ResetStationRulesConfirmDialog(
+            onDismiss = { showResetRulesConfirmDialog = false },
+            onConfirmReset = {
+                showResetRulesConfirmDialog = false
+                onResetStationRules()
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsLinkCard(
+    badgeAccent: Color,
+    title: String,
+    badgeText: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .fillMaxWidth()
+            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(AppleCorners.PillShape)
+                        .background(badgeAccent.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = badgeAccent,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                softWrap = false,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            contentDescription = "在默认浏览器打开",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+@Composable
+private fun UpdateChannelRow(
+    title: String,
+    badgeText: String?,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassInnerCard(
+                cornerRadius = AppleCorners.InnerCard,
+                accentTint = accentColor
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                softWrap = false,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!badgeText.isNullOrBlank()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(AppleCorners.PillShape)
+                        .background(accentColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            contentDescription = "在默认浏览器打开 $title",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+private fun openUrlInDefaultBrowser(
+    context: Context,
+    url: String
+): Boolean {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return try {
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: Exception) {
+        false
+    }
+}
+
+@Composable
+private fun PermissionStatusCard(
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    buttonText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .fillMaxWidth()
+            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Box(
+            modifier = Modifier
+                .clip(AppleCorners.PillShape)
+                .background(accentColor.copy(alpha = 0.16f))
+                .border(0.8.dp, accentColor.copy(alpha = 0.4f), AppleCorners.PillShape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = buttonText,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = accentColor,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun IdentitySwitchRow(
+    type: IdentityCodeType,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlassInnerCard(
+                cornerRadius = AppleCorners.InnerCard,
+                accentTint = if (checked) type.primaryColor else Color.Unspecified
+            )
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            AppBrandIcon(
+                type = type,
+                size = 32.dp
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = type.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = type.primaryColor
+            )
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditStationRuleDialog(
+    rule: StationRule,
+    onDismiss: () -> Unit,
+    onAddKeyword: (String) -> Unit,
+    onRemoveKeyword: (String) -> Unit,
+    onSaveRuleInfo: (newName: String, badgeNumber: Int?, pendingNewKeyword: String) -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    var displayName by remember(rule.stationNumber) { mutableStateOf(rule.displayName) }
+    var badgeNumberText by remember(rule.stationNumber) {
+        mutableStateOf(rule.badgeNumber?.toString().orEmpty())
+    }
+    var newKeyword by remember(rule.stationNumber) { mutableStateOf("") }
+
+    val previewBadgeNum = badgeNumberText.trim().toIntOrNull()?.takeIf { it in 1..20 }
+    val accent = stationAccentColor(previewBadgeNum ?: rule.stationNumber, isDark)
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StationBadgeSymbol(
+                    badgeNumber = previewBadgeNum,
+                    accentColor = accent
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "配置识别规则",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it.take(18) },
+                label = { Text("快递房显示名称") },
+                singleLine = true,
+                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 在快递房显示名称后新添加一栏：输入 1 即显示 ①，留空则为实心等大圆
+            val isBadgeInvalid = badgeNumberText.isNotEmpty() && previewBadgeNum == null
+            OutlinedTextField(
+                value = badgeNumberText,
+                onValueChange = { input ->
+                    badgeNumberText = input.filter { it.isDigit() }.take(2)
+                },
+                label = { Text("序号（1~20，留空为实心圆）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                isError = isBadgeInvalid,
+                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = newKeyword,
+                onValueChange = { newKeyword = it.take(20) },
+                label = { Text("新增匹配关键词", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                singleLine = true,
+                trailingIcon = {
+                    if (newKeyword.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                onAddKeyword(newKeyword.trim())
+                                newKeyword = ""
+                            },
+                            shape = AppleCorners.SmallElementShape
+                        ) {
+                            Text("添加", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = "当前匹配关键词",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                softWrap = false,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp, max = 160.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f),
+                        shape = AppleCorners.InnerCardShape
+                    )
+                    .border(
+                        width = 0.7.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.06f),
+                        shape = AppleCorners.InnerCardShape
+                    )
+                    .clip(AppleCorners.InnerCardShape)
+                    .padding(12.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                if (rule.keywords.isEmpty()) {
+                    Text(
+                        text = "暂无匹配关键词",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        rule.keywords.forEach { kw ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(AppleCorners.PillShape)
+                                    .background(accent.copy(alpha = if (isDark) 0.20f else 0.12f))
+                                    .padding(start = 11.dp, end = 7.dp, top = 5.dp, bottom = 5.dp)
+                            ) {
+                                Text(
+                                    text = kw,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "删除关键词 $kw",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onRemoveKeyword(kw) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    shape = AppleCorners.InnerCardShape
+                ) {
+                    Text("取消", softWrap = false, maxLines = 1)
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Button(
+                    enabled = badgeNumberText.isEmpty() || previewBadgeNum != null,
+                    onClick = {
+                        val finalName = displayName.trim().ifEmpty { rule.displayName }
+                        onSaveRuleInfo(finalName, previewBadgeNum, newKeyword.trim())
+                        onDismiss()
+                    },
+                    shape = AppleCorners.InnerCardShape
+                ) {
+                    Text("保存", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddNewStationDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    var displayName by remember { mutableStateOf("") }
+    var badgeNumberText by remember { mutableStateOf("") }
+    var keywordsText by remember { mutableStateOf("") }
+    val previewBadgeNum = badgeNumberText.trim().toIntOrNull()?.takeIf { it in 1..20 }
+    val isBadgeInvalid = badgeNumberText.isNotEmpty() && previewBadgeNum == null
+    val previewAccent = stationAccentColor(previewBadgeNum ?: 1, isDark)
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StationBadgeSymbol(
+                    badgeNumber = previewBadgeNum,
+                    accentColor = previewAccent
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "添加快递房",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it.take(18) },
+                label = { Text("快递房名称") },
+                singleLine = true,
+                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = badgeNumberText,
+                onValueChange = { input ->
+                    badgeNumberText = input.filter { it.isDigit() }.take(2)
+                },
+                label = { Text("序号（1~20，留空为实心圆）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                isError = isBadgeInvalid,
+                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = keywordsText,
+                onValueChange = { keywordsText = it },
+                label = { Text("匹配关键词（留空使用默认）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text("多个词用空格或逗号分隔", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                singleLine = true,
+                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    shape = AppleCorners.InnerCardShape
+                ) {
+                    Text("取消", softWrap = false, maxLines = 1)
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Button(
+                    enabled = !isBadgeInvalid,
+                    onClick = {
+                        val kws = keywordsText
+                            .split(Regex("""[、,，/\s]+"""))
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                        onConfirm(displayName.trim(), previewBadgeNum, kws)
+                    },
+                    shape = AppleCorners.InnerCardShape
+                ) {
+                    Text("添加", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResetStationRulesConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirmReset: () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val deleteRed = if (isDark) AppleRedDark else AppleRedLight
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "恢复默认识别规则？",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                softWrap = false,
+                maxLines = 1
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "将恢复为默认 1～8 号快递房规则\n当前自定义名称与关键词将被覆盖",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    shape = AppleCorners.InnerCardShape
+                ) {
+                    Text("取消", softWrap = false, maxLines = 1)
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Button(
+                    onClick = onConfirmReset,
+                    colors = ButtonDefaults.buttonColors(containerColor = deleteRed),
+                    shape = AppleCorners.InnerCardShape
+                ) {
+                    Text(
+                        text = "确认重置",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportStationRulesDialog(
+    onDismiss: () -> Unit,
+    onImport: (String) -> Unit,
+    onFeedbackMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var inputToken by remember { mutableStateOf("") }
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "导入识别规则",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+
+                TextButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val clip = clipboard?.primaryClip
+                        val clipText = if (clip != null && clip.itemCount > 0) {
+                            clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                        } else {
+                            ""
+                        }
+                        if (clipText.isNotBlank()) {
+                            inputToken = clipText
+                        } else {
+                            onFeedbackMessage("剪贴板暂无内容")
+                        }
+                    },
+                    shape = AppleCorners.SmallElementShape
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("粘贴剪贴板", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedTextField(
+                value = inputToken,
+                onValueChange = { inputToken = it },
+                placeholder = { Text("在此粘贴【取件码识别规则】口令...") },
+                minLines = 4,
+                maxLines = 6,
+                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    shape = AppleCorners.InnerCardShape
+                ) {
+                    Text("取消", softWrap = false, maxLines = 1)
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Button(
+                    enabled = inputToken.isNotBlank(),
+                    onClick = { onImport(inputToken) },
+                    shape = AppleCorners.InnerCardShape
+                ) {
+                    Text("导入规则", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SupportPosterDialog(
+    onDismiss: () -> Unit,
+    onFeedbackMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val isDark = isSystemInDarkTheme()
+    val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val configuration = LocalConfiguration.current
+    val maxPosterHeight = remember(configuration.screenHeightDp) {
+        (configuration.screenHeightDp * 0.56f).dp.coerceIn(280.dp, 460.dp)
+    }
+    var isSaving by remember { mutableStateOf(false) }
+    var saveSucceeded by remember { mutableStateOf(false) }
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "支持",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "关闭",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxPosterHeight)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_support_alipay),
+                    contentDescription = "支付宝扫码领红包",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .aspectRatio(705f / 1024f)
+                        .clipAppleContinuous(AppleCorners.InnerCard)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            val saveBtnBg by animateColorAsState(
+                targetValue = if (saveSucceeded) {
+                    statusGreen.copy(alpha = 0.16f)
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                label = "support_save_btn_bg"
+            )
+            val saveBtnFg by animateColorAsState(
+                targetValue = if (saveSucceeded) statusGreen else Color.White,
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                label = "support_save_btn_fg"
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(color = saveBtnBg, shape = AppleCorners.InnerCardShape)
+                    .clip(AppleCorners.InnerCardShape)
+                    .clickable(enabled = !isSaving) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isSaving = true
+                        scope.launch {
+                            val saved = saveSupportPosterToGallery(context)
+                            isSaving = false
+                            saveSucceeded = saved
+                            onFeedbackMessage(
+                                if (saved) "已保存到相册，可打开支付宝扫一扫" else "保存失败，请截图后在支付宝扫码"
+                            )
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Icon(
+                    imageVector = if (saveSucceeded) Icons.Rounded.Check else Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = saveBtnFg,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = when {
+                        isSaving -> "正在保存..."
+                        saveSucceeded -> "已保存 · 可打开支付宝扫码"
+                        else -> "保存图片到相册"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = saveBtnFg,
+                    softWrap = false,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+private suspend fun saveSupportPosterToGallery(context: Context): Boolean =
+    withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val fileName = "pickupcode_support_${System.currentTimeMillis()}.jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/取件码")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return@withContext false
+        var committed = false
+        try {
+            val wrote = resolver.openOutputStream(uri)?.use { out ->
+                val rawCopied = runCatching {
+                    context.resources.openRawResource(R.drawable.img_support_alipay).use { input ->
+                        input.copyTo(out)
+                    }
+                    true
+                }.getOrDefault(false)
+                if (!rawCopied) {
+                    val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.img_support_alipay)
+                        ?: return@use false
+                    try {
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 96, out)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                } else {
+                    true
+                }
+            } ?: false
+            if (!wrote) return@withContext false
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, doneValues, null, null)
+            }
+            committed = true
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            if (!committed) {
+                runCatching { resolver.delete(uri, null, null) }
+            }
+        }
+    }

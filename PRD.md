@@ -1,6 +1,6 @@
 # 「取件码」（`PickupCode`）Android 原生应用完整产品与技术规范文档（PRD）
 
-> **目标版本**：`3.1.13`（`versionCode = 67`）  
+> **目标版本**：`3.1.14`（`versionCode = 68`）  
 > **文档定位**：本文档为面向 AI 编码引擎与原生 Android 工程师的**1:1 复现级完整工程规格说明书**，完整沉淀了产品定位、视觉规范、交互细节、动画参数、解析引擎、桌面生态及全部已知避坑约束，阅读本文档即可从零完整重构出一模一样的应用程序。
 
 ---
@@ -31,8 +31,8 @@
 ## 2. 技术栈、构建配置与工程结构
 
 ### 2.1 SDK 与核心依赖版本
-- **包名（`applicationId` / `namespace`）**：`com.example.pickupcode`
-- **版本配置**：`versionCode = 67`，`versionName = "3.1.13"`
+- **包名（`applicationId` / `namespace`）**：`io.github.mashirojkb.pickupcode`
+- **版本配置**：`versionCode = 68`，`versionName = "3.1.14"`
 - **SDK 配置**：`minSdk = 29`（Android 10）、`targetSdk = 35`、`compileSdk = 37`、`buildToolsVersion = "36.0.0"`、`JavaVersion.VERSION_17`
 - **Gradle 与插件版本**（`gradle/libs.versions.toml`）：
   - AGP：`9.5.1`（`com.android.application`）
@@ -47,7 +47,7 @@
   - Kotlinx Coroutines Android：`1.9.0`
   - JUnit：`4.13.2`
 - **Release 构建与优化配置**（`app/build.gradle.kts`）：
-  - 开启 `isMinifyEnabled = true` 与 `isShrinkResources = true`，使用 `proguard-android-optimize.txt` + `proguard-rules.pro`（保留 `com.example.pickupcode.data.**` 实体类防 R8 混淆）。
+  - 开启 `isMinifyEnabled = true` 与 `isShrinkResources = true`，使用 `proguard-android-optimize.txt` + `proguard-rules.pro`（保留 `io.github.mashirojkb.pickupcode.data.**` 实体类防 R8 混淆）。
   - Release 使用 `signingConfigs.getByName("debug")` 以保持覆盖升级签名一致。
   - `MainActivity` 开启 `enableEdgeToEdge()`（状态栏/导航栏全透明并随系统深/浅色模式自动切换图标颜色）以及 `enableHighRefreshRate()`（优先选择同分辨率下最高 `refreshRate` 的 `Display.Mode`，如 120Hz）。
 
@@ -80,7 +80,7 @@ app/src/main/
 │   └── xml/
 │       ├── file_paths.xml              # cache-path: shared_images/ 供图片分享
 │       └── pickup_widget_info.xml      # 严格锁定 4×4（296×296dp, resizeMode=none）桌面小组件元数据
-└── java/com/example/pickupcode/
+└── java/io/github/mashirojkb/pickupcode/
     ├── PickupApplication.kt            # 初始化 Room/Settings/Repository，注册 SmsContentObserver
     ├── MainActivity.kt                 # 120Hz 刷新率设置、系统深浅色自适应、受限设置与短信权限流水线、全局 BackHandler、主页与设置页切换、弹窗调度
     ├── data/
