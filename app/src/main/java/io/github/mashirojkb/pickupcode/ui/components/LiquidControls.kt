@@ -1,10 +1,15 @@
 package io.github.mashirojkb.pickupcode.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +57,28 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+
+/**
+ * 全局统一的液态玻璃胶囊动效曲线（借鉴 compose-miuix-ui/miuix GlassMotion & iOS Dynamic Island）：
+ * 顶栏胶囊、底栏多模式形变、撤销胶囊、顶部轻提示与快递房按钮共享同一套物理响应节奏，彻底消除割裂感。
+ */
+internal val CAPSULE_MOTION_SPRING: SpringSpec<Float> = folmeSpringSpec(
+    damping = 0.88f,
+    response = 0.30f,
+    visibilityThreshold = 0.001f
+)
+internal val CAPSULE_INT_SIZE_SPRING: SpringSpec<IntSize> = spring(
+    dampingRatio = 0.90f,
+    stiffness = 438f
+)
+internal val CAPSULE_INT_OFFSET_SPRING: SpringSpec<IntOffset> = spring(
+    dampingRatio = 0.88f,
+    stiffness = 438f
+)
+internal val GLASS_FADE_IN_EASING: Easing = CubicBezierEasing(0.39f, 0.575f, 0.565f, 1f)
+internal val GLASS_FADE_OUT_EASING: Easing = Easing { fraction ->
+    1f - GLASS_FADE_IN_EASING.transform(1f - fraction)
+}
 
 /**
  * 源自 Kyant0/AndroidLiquidGlass（LiquidButton）与 Miuix 的弹性按压微交互：

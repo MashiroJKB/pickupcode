@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -126,11 +127,25 @@ data class AppSettings(
     val showPinduoduoIdentityBanner: Boolean = true,
     val showJdIdentityBanner: Boolean = true,
     val showDouyinIdentityBanner: Boolean = true,
+    val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     val manualPickupOrder: List<Long> = emptyList(),
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
-)
+) {
+    fun isIdentityCodeEnabled(type: IdentityCodeType): Boolean = when (type) {
+        IdentityCodeType.CAINIAO_APP -> showCainiaoAppIdentityBanner
+        IdentityCodeType.CAINIAO -> showCainiaoIdentityBanner
+        IdentityCodeType.TAOBAO -> showTaobaoIdentityBanner
+        IdentityCodeType.PINDUODUO -> showPinduoduoIdentityBanner
+        IdentityCodeType.JD -> showJdIdentityBanner
+        IdentityCodeType.DOUYIN -> showDouyinIdentityBanner
+    }
+
+    fun enabledIdentityTypes(): List<IdentityCodeType> =
+        SettingsDataStore.normalizeIdentityCodeOrder(identityCodeOrder)
+            .filter(::isIdentityCodeEnabled)
+}
 
 class SettingsDataStore(private val context: Context) {
 
@@ -143,6 +158,7 @@ class SettingsDataStore(private val context: Context) {
         val showPinduoduo = prefs[KEY_SHOW_PINDUODUO_IDENTITY] ?: true
         val showJd = prefs[KEY_SHOW_JD_IDENTITY] ?: true
         val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: true
+        val identityCodeOrder = parseIdentityCodeOrder(prefs[KEY_IDENTITY_CODE_ORDER])
         val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
         val manualPickupOrder = parseManualPickupOrder(prefs[KEY_MANUAL_PICKUP_ORDER])
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
@@ -160,6 +176,7 @@ class SettingsDataStore(private val context: Context) {
             showPinduoduoIdentityBanner = showPinduoduo,
             showJdIdentityBanner = showJd,
             showDouyinIdentityBanner = showDouyin,
+            identityCodeOrder = identityCodeOrder,
             pickupSortMode = pickupSortMode,
             manualPickupOrder = manualPickupOrder,
             homeSectionOrder = homeSectionOrder,
@@ -224,6 +241,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setHomeSectionOrder(order: List<HomeSectionType>) {
         context.dataStore.edit { prefs ->
             prefs[KEY_HOME_SECTION_ORDER] = HomeSectionType.serializeOrder(order)
+        }
+    }
+
+    suspend fun setIdentityCodeOrder(order: List<IdentityCodeType>) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_IDENTITY_CODE_ORDER] = serializeIdentityCodeOrder(order)
         }
     }
 
@@ -426,10 +449,28 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_PINDUODUO_IDENTITY = booleanPreferencesKey("show_pinduoduo_identity_banner")
         private val KEY_SHOW_JD_IDENTITY = booleanPreferencesKey("show_jd_identity_banner")
         private val KEY_SHOW_DOUYIN_IDENTITY = booleanPreferencesKey("show_douyin_identity_banner")
+        private val KEY_IDENTITY_CODE_ORDER = stringPreferencesKey("identity_code_order_v1")
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
         private val KEY_PICKUP_SORT_MODE = stringPreferencesKey("pickup_sort_mode_v1")
         private val KEY_MANUAL_PICKUP_ORDER = stringPreferencesKey("manual_pickup_order_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
+
+        internal fun normalizeIdentityCodeOrder(order: List<IdentityCodeType>): List<IdentityCodeType> {
+            val distinct = order.distinct()
+            val missing = IdentityCodeType.entries.filterNot { it in distinct }
+            return distinct + missing
+        }
+
+        internal fun parseIdentityCodeOrder(raw: String?): List<IdentityCodeType> {
+            if (raw.isNullOrBlank()) return IdentityCodeType.entries
+            val byName = IdentityCodeType.entries.associateBy { it.name }
+            val parsed = raw.split(",")
+                .mapNotNull { byName[it.trim()] }
+            return normalizeIdentityCodeOrder(parsed)
+        }
+
+        internal fun serializeIdentityCodeOrder(order: List<IdentityCodeType>): String =
+            normalizeIdentityCodeOrder(order).joinToString(",") { it.name }
 
         internal fun parseManualPickupOrder(raw: String?): List<Long> {
             if (raw.isNullOrBlank()) return emptyList()

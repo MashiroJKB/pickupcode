@@ -8,12 +8,12 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -547,26 +548,27 @@ fun HomeBottomFloatingBar(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
     ) {
-        // 上层瞬态胶囊：3 秒「撤销已取」（悬浮于底栏上方，底栏保持沉稳不闪烁）
+        // 上层瞬态胶囊：3 秒「撤销已取」（自底栏正上方平滑舒展浮现并优雅回缩，零跳动零割裂）
         AnimatedVisibility(
             visible = showUndoPill,
-            enter = slideInVertically(
-                initialOffsetY = { it / 2 },
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = 440f
-                )
+            enter = expandVertically(
+                expandFrom = Alignment.Bottom,
+                clip = false,
+                animationSpec = CAPSULE_INT_SIZE_SPRING
             ) + scaleIn(
                 initialScale = 0.88f,
-                animationSpec = spring(stiffness = 440f)
-            ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)),
-            exit = slideOutVertically(
-                targetOffsetY = { it / 2 },
-                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = CAPSULE_MOTION_SPRING
+            ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)),
+            exit = shrinkVertically(
+                shrinkTowards = Alignment.Bottom,
+                clip = false,
+                animationSpec = CAPSULE_INT_SIZE_SPRING
             ) + scaleOut(
-                targetScale = 0.88f,
-                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
+                targetScale = 0.90f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing)
+            ) + fadeOut(animationSpec = tween(durationMillis = 115, easing = GLASS_FADE_OUT_EASING))
         ) {
             Box(modifier = Modifier.padding(bottom = 10.dp)) {
                 CompactActionPill(
@@ -581,97 +583,101 @@ fun HomeBottomFloatingBar(
             }
         }
 
-        // 主悬浮底栏层
+        // 主悬浮底栏层（所有模式统一锁定 DOCK_HEIGHT = 64.dp 槽高，彻底消除切换模式时的垂直跳变与尺寸撕裂）
         AnimatedVisibility(
             visible = dockMode != BottomDockMode.HIDDEN,
             enter = scaleIn(
                 initialScale = 0.90f,
-                animationSpec = spring(
-                    dampingRatio = 0.84f,
-                    stiffness = 420f
-                )
-            ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+                transformOrigin = TransformOrigin(0.5f, 0.8f),
+                animationSpec = CAPSULE_MOTION_SPRING
+            ) + fadeIn(animationSpec = tween(durationMillis = 170, easing = GLASS_FADE_IN_EASING)),
             exit = scaleOut(
-                targetScale = 0.90f,
-                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
+                targetScale = 0.92f,
+                transformOrigin = TransformOrigin(0.5f, 0.8f),
+                animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing)
+            ) + fadeOut(animationSpec = tween(durationMillis = 115, easing = GLASS_FADE_OUT_EASING))
         ) {
             AnimatedContent(
                 targetState = displayedMode,
                 transitionSpec = {
                     (fadeIn(
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 170, easing = GLASS_FADE_IN_EASING)
                     ) + scaleIn(
-                        initialScale = 0.94f,
-                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 460f)
+                        initialScale = 0.92f,
+                        animationSpec = CAPSULE_MOTION_SPRING
                     )) togetherWith (fadeOut(
-                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 110, easing = GLASS_FADE_OUT_EASING)
                     ) + scaleOut(
                         targetScale = 0.94f,
-                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
                     )) using SizeTransform(clip = false) { _, _ ->
-                        spring(dampingRatio = 0.86f, stiffness = 420f)
+                        CAPSULE_INT_SIZE_SPRING
                     }
                 },
                 contentAlignment = Alignment.Center,
                 label = "bottom_dock_mode_transition"
             ) { mode ->
-                when (mode) {
-                    BottomDockMode.NAV_DOCK -> {
-                        LiquidGlassNavigationDock(
-                            currentTab = currentTab,
-                            onSelectTab = onSelectTab,
-                            onReselectTab = onReselectTab,
-                            onQuickAddClick = onQuickAddClick,
-                            pagerProgressProvider = pagerProgressProvider,
-                            pagerSettledProgressProvider = pagerSettledProgressProvider,
-                            isPagerSwipeActiveProvider = isPagerSwipeActiveProvider
-                        )
-                    }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.height(DOCK_HEIGHT)
+                ) {
+                    when (mode) {
+                        BottomDockMode.NAV_DOCK -> {
+                            LiquidGlassNavigationDock(
+                                currentTab = currentTab,
+                                onSelectTab = onSelectTab,
+                                onReselectTab = onReselectTab,
+                                onQuickAddClick = onQuickAddClick,
+                                pagerProgressProvider = pagerProgressProvider,
+                                pagerSettledProgressProvider = pagerSettledProgressProvider,
+                                isPagerSwipeActiveProvider = isPagerSwipeActiveProvider
+                            )
+                        }
 
-                    BottomDockMode.BATCH_PICKUP -> {
-                        LiquidGlassBatchActionDock(
-                            selectedCount = displayedSelectedCount,
-                            deleteRed = deleteRed,
-                            confirmGreen = confirmGreen,
-                            onDeleteSelected = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onDeleteSelected()
-                            },
-                            onConfirmPickedUp = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onConfirmPickedUp()
-                            }
-                        )
-                    }
+                        BottomDockMode.BATCH_PICKUP -> {
+                            LiquidGlassBatchActionDock(
+                                selectedCount = displayedSelectedCount,
+                                deleteRed = deleteRed,
+                                confirmGreen = confirmGreen,
+                                onDeleteSelected = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onDeleteSelected()
+                                },
+                                onConfirmPickedUp = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onConfirmPickedUp()
+                                }
+                            )
+                        }
 
-                    BottomDockMode.SHARE_HINT -> {
-                        FloatingLiquidGlassSurface(
-                            cornerRadius = AppleCorners.Pill,
-                            elevation = 14.dp
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .height(50.dp)
-                                    .padding(horizontal = 22.dp)
+                        BottomDockMode.SHARE_HINT -> {
+                            FloatingLiquidGlassSurface(
+                                cornerRadius = AppleCorners.Pill,
+                                elevation = 14.dp
                             ) {
-                                Text(
-                                    text = "请勾选要分享的取件码",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    softWrap = false,
-                                    maxLines = 1
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .height(52.dp)
+                                        .padding(horizontal = 22.dp)
+                                ) {
+                                    Text(
+                                        text = "请勾选要分享的取件码",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    BottomDockMode.HIDDEN -> {
-                        Spacer(modifier = Modifier.size(1.dp))
+                        BottomDockMode.HIDDEN -> {
+                            Spacer(modifier = Modifier.size(1.dp))
+                        }
                     }
                 }
             }
