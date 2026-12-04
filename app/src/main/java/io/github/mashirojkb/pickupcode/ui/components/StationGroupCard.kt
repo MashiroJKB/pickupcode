@@ -7,7 +7,6 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -534,14 +533,6 @@ fun StationGroupCard(
                                 ),
                                 label = "pickup_item_drag_scale"
                             )
-                            val dragShadowElevation by animateDpAsState(
-                                targetValue = if (isDragging) 10.dp else 0.dp,
-                                animationSpec = spring(
-                                    dampingRatio = 0.85f,
-                                    stiffness = 440f
-                                ),
-                                label = "pickup_item_drag_shadow"
-                            )
 
                             val dragHandleModifier = if (allowManualDrag) {
                                 Modifier.pointerInput(item.id, allowManualDrag) {
@@ -702,10 +693,6 @@ fun StationGroupCard(
                                         translationY = itemOffsetAnim.value
                                         scaleX = dragScale
                                         scaleY = dragScale
-                                        shadowElevation = dragShadowElevation.toPx()
-                                        shape = AppleCorners.InnerCardShape
-                                        ambientShadowColor = accentColor.copy(alpha = 0.28f)
-                                        spotShadowColor = accentColor.copy(alpha = 0.32f)
                                     }
                             )
                         }
@@ -756,6 +743,12 @@ fun PickupItemCard(
         else -> 22.sp
     }
 
+    val dragBorderColor by animateColorAsState(
+        targetValue = if (isDragging) accentColor.copy(alpha = if (isDark) 0.50f else 0.36f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "pickup_item_drag_border"
+    )
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -763,6 +756,11 @@ fun PickupItemCard(
             .liquidGlassInnerCard(
                 cornerRadius = AppleCorners.InnerCard,
                 accentTint = if (isSelected) activeCheckColor else accentColor
+            )
+            .border(
+                width = 1.2.dp,
+                color = dragBorderColor,
+                shape = AppleCorners.InnerCardShape
             )
             .combinedClickable(
                 onClick = {
