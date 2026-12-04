@@ -16,13 +16,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -98,6 +104,7 @@ import io.github.mashirojkb.pickupcode.util.PickupShareHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsState
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -218,6 +225,20 @@ fun PickupMainApp(
     val renderedToast = capsuleToast ?: lastToastHolder.text
     val homeListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
+    val homeItemHeights = remember { mutableMapOf<Int, Int>() }
+    val settingsItemHeights = remember { mutableMapOf<Int, Int>() }
+    var scrollToTopJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(homeListState) {
+        snapshotFlow { homeListState.layoutInfo.visibleItemsInfo }.collect { visible ->
+            visible.forEach { info -> homeItemHeights[info.index] = info.size }
+        }
+    }
+    LaunchedEffect(settingsListState) {
+        snapshotFlow { settingsListState.layoutInfo.visibleItemsInfo }.collect { visible ->
+            visible.forEach { info -> settingsItemHeights[info.index] = info.size }
+        }
+    }
 
     LaunchedEffect(openHomeSignal) {
         if (openHomeSignal > 0 && currentTab != AppTab.HOME) {
@@ -749,10 +770,11 @@ fun PickupMainApp(
                         currentTab = targetTab
                     },
                     onReselectTab = { tab ->
-                        coroutineScope.launch {
+                        scrollToTopJob?.cancel()
+                        scrollToTopJob = coroutineScope.launch {
                             when (tab) {
-                                AppTab.HOME -> homeListState.animateScrollToItem(0)
-                                AppTab.SETTINGS -> settingsListState.animateScrollToItem(0)
+                                AppTab.HOME -> homeListState.smoothScrollToTop(homeItemHeights)
+                                AppTab.SETTINGS -> settingsListState.smoothScrollToTop(settingsItemHeights)
                             }
                         }
                     },
@@ -970,4 +992,68 @@ private fun checkSmsPermission(context: Context): Boolean {
         context,
         Manifest.permission.READ_SMS
     ) == PackageManager.PERMISSION_GRANTED
+}
+
+private val SMOOTH_SCROLL_TOP_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+/**
+ * 基于已记录的各列表项精确像素高度计算当前位置到顶部的总滚动距离，
+ * 避免变高 LazyColumn 使用 animateScrollToItem(0) 时因估算误差触发 ItemFoundInScroll 中断与中途停顿。
+ */
+internal fun computeExactScrollToTopDistancePx(
+    firstVisibleItemIndex: Int,
+    firstVisibleItemScrollOffset: Int,
+    knownItemHeights: Map<Int, Int>,
+    itemSpacingPx: Int,
+    fallbackItemHeightPx: Int
+): Float {
+    if (firstVisibleItemIndex <= 0 && firstVisibleItemScrollOffset <= 0) return 0f
+    var distance = firstVisibleItemScrollOffset.coerceAtLeast(0).toFloat()
+    val safeSpacing = itemSpacingPx.coerceAtLeast(0)
+    val safeFallback = fallbackItemHeightPx.coerceAtLeast(1)
+    for (idx in 0 until firstVisibleItemIndex.coerceAtLeast(0)) {
+        distance += (knownItemHeights[idx] ?: safeFallback) + safeSpacing
+    }
+    return distance
+}
+
+private suspend fun LazyListState.smoothScrollToTop(knownItemHeights: Map<Int, Int>) {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+    val visible = layoutInfo.visibleItemsInfo
+    val fallbackHeight = visible
+        .takeIf { it.isNotEmpty() }
+        ?.let { list -> list.sumOf { it.size } / list.size }
+        ?: 240
+    val distancePx = computeExactScrollToTopDistancePx(
+        firstVisibleItemIndex = firstVisibleItemIndex,
+        firstVisibleItemScrollOffset = firstVisibleItemScrollOffset,
+        knownItemHeights = knownItemHeights,
+        itemSpacingPx = layoutInfo.mainAxisItemSpacing,
+        fallbackItemHeightPx = fallbackHeight
+    )
+    if (distancePx <= 0f) return
+    val durationMs = (300 + (distancePx / 12f).toInt()).coerceIn(320, 520)
+    animateScrollBy(
+        value = -distancePx,
+        animationSpec = tween(
+            durationMillis = durationMs,
+            easing = SMOOTH_SCROLL_TOP_EASING
+        )
+    )
+    // 极少数场景下若上方某卡片在滚离后动态增高，平滑补齐最后残余像素
+    if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) {
+        val remainingPx = computeExactScrollToTopDistancePx(
+            firstVisibleItemIndex = firstVisibleItemIndex,
+            firstVisibleItemScrollOffset = firstVisibleItemScrollOffset,
+            knownItemHeights = knownItemHeights,
+            itemSpacingPx = layoutInfo.mainAxisItemSpacing,
+            fallbackItemHeightPx = fallbackHeight
+        )
+        if (remainingPx > 0.5f) {
+            animateScrollBy(
+                value = -remainingPx,
+                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+            )
+        }
+    }
 }
