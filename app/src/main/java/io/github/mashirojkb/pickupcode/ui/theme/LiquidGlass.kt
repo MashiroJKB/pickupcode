@@ -277,20 +277,20 @@ fun Modifier.liquidGlass(
 
     val surfaceBrush = remember(isDark, tintColor) {
         val topSurface = if (isDark) {
-            Color(0xFF232734).copy(alpha = 0.86f)
+            Color(0xFF242938).copy(alpha = 0.86f)
         } else {
-            Color(0xFFFFFFFF).copy(alpha = 0.88f)
+            Color(0xFFFFFFFF).copy(alpha = 0.90f)
         }
 
         val bottomSurface = if (isDark) {
-            Color(0xFF181B24).copy(alpha = 0.80f)
+            Color(0xFF171A24).copy(alpha = 0.80f)
         } else {
-            Color(0xFFF6F9FF).copy(alpha = 0.82f)
+            Color(0xFFF5F8FF).copy(alpha = 0.83f)
         }
 
         val colors = if (tintColor != Color.Unspecified) {
             listOf(
-                tintColor.copy(alpha = if (isDark) 0.18f else 0.12f),
+                tintColor.copy(alpha = if (isDark) 0.19f else 0.125f),
                 topSurface,
                 bottomSurface
             )
@@ -300,25 +300,8 @@ fun Modifier.liquidGlass(
         Brush.verticalGradient(colors = colors)
     }
 
-    val borderBrush = remember(isDark, tintColor) {
-        val topSpecularBorder = if (tintColor != Color.Unspecified) {
-            // 有色渐变卡片顶部边框与主题色柔和融合，避免高不透明白线形成白条
-            tintColor.copy(alpha = if (isDark) 0.30f else 0.18f)
-        } else if (isDark) {
-            Color.White.copy(alpha = 0.24f)
-        } else {
-            Color.White.copy(alpha = 0.94f)
-        }
-        val bottomRefractionBorder = if (isDark) {
-            Color.White.copy(alpha = 0.08f)
-        } else {
-            Color(0xFFCBD5E1).copy(alpha = 0.46f)
-        }
-        Brush.verticalGradient(listOf(topSpecularBorder, bottomRefractionBorder))
-    }
-
     val outerHairlineColor = remember(isDark) {
-        if (isDark) Color.Black.copy(alpha = 0.22f) else Color(0xFF0F172A).copy(alpha = 0.045f)
+        if (isDark) Color.Black.copy(alpha = 0.28f) else Color(0xFF0F172A).copy(alpha = 0.055f)
     }
 
     return this
@@ -326,7 +309,7 @@ fun Modifier.liquidGlass(
             val w = size.width
             val h = size.height
             val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
-            val strokePx = 0.85.dp.toPx()
+            val strokePx = 0.9.dp.toPx()
             val halfStroke = strokePx * 0.5f
             val hairlinePx = 0.5.dp.toPx()
             val fillPath = Path().apply {
@@ -339,8 +322,45 @@ fun Modifier.liquidGlass(
                     cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
                 )
             }
+            // 源自 Kyant0/AndroidLiquidGlass 的 45° 斜角镜面双色折射描边（左上晶亮高光 → 中腰通透 → 右下柔和回光）
+            val diagonalSpecularBorder = Brush.linearGradient(
+                colorStops = if (tintColor != Color.Unspecified) {
+                    arrayOf(
+                        0.00f to if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.86f),
+                        0.28f to tintColor.copy(alpha = if (isDark) 0.30f else 0.22f),
+                        0.68f to if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFFCBD5E1).copy(alpha = 0.42f),
+                        1.00f to if (isDark) tintColor.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.62f)
+                    )
+                } else {
+                    arrayOf(
+                        0.00f to if (isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.96f),
+                        0.36f to if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f),
+                        0.72f to if (isDark) Color.White.copy(alpha = 0.05f) else Color(0xFFCBD5E1).copy(alpha = 0.44f),
+                        1.00f to if (isDark) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.72f)
+                    )
+                },
+                start = Offset.Zero,
+                end = Offset(w, h)
+            )
+            // 顶部玻璃内倒角柔光带（28dp 柔和白光渐隐，强化玻璃厚度层次感且零离屏开销）
+            val topSheenHeight = minOf(h * 0.42f, 28.dp.toPx()).coerceAtLeast(1f)
+            val topSheenBrush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(
+                        alpha = when {
+                            isDark -> 0.085f
+                            tintColor != Color.Unspecified -> 0.24f
+                            else -> 0.38f
+                        }
+                    ),
+                    Color.Transparent
+                ),
+                startY = 0f,
+                endY = topSheenHeight
+            )
             onDrawBehind {
                 drawPath(path = fillPath, brush = surfaceBrush)
+                drawPath(path = fillPath, brush = topSheenBrush)
                 drawPath(
                     path = fillPath,
                     color = outerHairlineColor,
@@ -349,7 +369,7 @@ fun Modifier.liquidGlass(
                 translate(left = halfStroke, top = halfStroke) {
                     drawPath(
                         path = borderPath,
-                        brush = borderBrush,
+                        brush = diagonalSpecularBorder,
                         style = Stroke(width = strokePx)
                     )
                 }
@@ -371,19 +391,19 @@ fun Modifier.liquidGlassInnerCard(
 
     val surfaceBrush = remember(isDark, accentTint) {
         val topFill = if (isDark) {
-            Color(0xFF2D3140).copy(alpha = 0.78f)
+            Color(0xFF2D3242).copy(alpha = 0.80f)
         } else {
-            Color.White.copy(alpha = 0.92f)
+            Color.White.copy(alpha = 0.94f)
         }
         val bottomFill = if (isDark) {
-            Color(0xFF232633).copy(alpha = 0.72f)
+            Color(0xFF232735).copy(alpha = 0.74f)
         } else {
-            Color(0xFFF8FAFC).copy(alpha = 0.85f)
+            Color(0xFFF8FAFE).copy(alpha = 0.88f)
         }
 
         val colors = if (accentTint != Color.Unspecified) {
             listOf(
-                accentTint.copy(alpha = if (isDark) 0.14f else 0.08f),
+                accentTint.copy(alpha = if (isDark) 0.15f else 0.085f),
                 topFill,
                 bottomFill
             )
@@ -393,20 +413,12 @@ fun Modifier.liquidGlassInnerCard(
         Brush.horizontalGradient(colors = colors)
     }
 
-    val borderColor = remember(isDark) {
-        if (isDark) {
-            Color.White.copy(alpha = 0.14f)
-        } else {
-            Color(0xFFE2E8F0).copy(alpha = 0.85f)
-        }
-    }
-
     return this
         .drawWithCache {
             val w = size.width
             val h = size.height
             val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
-            val strokePx = 0.75.dp.toPx()
+            val strokePx = 0.8.dp.toPx()
             val halfStroke = strokePx * 0.5f
             val fillPath = Path().apply {
                 addAppleContinuousRectPath(w = w, h = h, cornerRadiusPx = rPx)
@@ -418,12 +430,27 @@ fun Modifier.liquidGlassInnerCard(
                     cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
                 )
             }
+            val innerSpecularBorder = Brush.verticalGradient(
+                colors = if (isDark) {
+                    listOf(
+                        Color.White.copy(alpha = 0.18f),
+                        Color.White.copy(alpha = 0.07f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.95f),
+                        Color(0xFFD8E1EE).copy(alpha = 0.82f)
+                    )
+                },
+                startY = 0f,
+                endY = h.coerceAtLeast(1f)
+            )
             onDrawBehind {
                 drawPath(path = fillPath, brush = surfaceBrush)
                 translate(left = halfStroke, top = halfStroke) {
                     drawPath(
                         path = borderPath,
-                        color = borderColor,
+                        brush = innerSpecularBorder,
                         style = Stroke(width = strokePx)
                     )
                 }

@@ -14,8 +14,10 @@ import io.github.mashirojkb.pickupcode.ui.components.ReorderItemInterval
 import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
 import io.github.mashirojkb.pickupcode.ui.components.computeLensRectPx
+import io.github.mashirojkb.pickupcode.ui.components.computeLiquidSwitchThumbGeometry
 import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
 import io.github.mashirojkb.pickupcode.ui.components.computeReorderSettleTarget
+import io.github.mashirojkb.pickupcode.ui.components.computeSegmentedIndicatorGeometry
 import io.github.mashirojkb.pickupcode.ui.components.computeStationElasticTransform
 import io.github.mashirojkb.pickupcode.ui.components.computeWobbleTarget
 import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
@@ -422,5 +424,28 @@ class IdentityCodeConfigTest {
             computeExactScrollToTopDistancePx(2, 100, mapOf(0 to 180), itemSpacingPx = 48, fallbackItemHeightPx = 500),
             0.001f
         )
+    }
+
+    @Test
+    fun `validates LiquidSegmentedControl and LiquidSwitch geometry stay within bounds`() {
+        // 1. 3 段滑动选择器：总宽 308px，间距 4px -> 单段 100px，索引 0/1/2 偏移精确为 0/104/208
+        val (w0, x0) = computeSegmentedIndicatorGeometry(308f, itemCount = 3, selectedIndex = 0f, gapPx = 4f)
+        val (w1, x1) = computeSegmentedIndicatorGeometry(308f, itemCount = 3, selectedIndex = 1f, gapPx = 4f)
+        val (w2, x2) = computeSegmentedIndicatorGeometry(308f, itemCount = 3, selectedIndex = 2f, gapPx = 4f)
+        assertEquals(100f, w0, 0.001f)
+        assertEquals(0f, x0, 0.001f)
+        assertEquals(104f, x1, 0.001f)
+        assertEquals(208f, x2, 0.001f)
+        assertEquals(308f, x2 + w2, 0.001f)
+
+        // 2. 液态开关：50x30dp（150x90px @3x），内边距 9px，静止与按压拉伸态均绝不越出轨道边界
+        val offRest = computeLiquidSwitchThumbGeometry(150f, 90f, 9f, progress = 0f, pressStretchFraction = 0f)
+        val offPressed = computeLiquidSwitchThumbGeometry(150f, 90f, 9f, progress = 0f, pressStretchFraction = 1f)
+        val onPressed = computeLiquidSwitchThumbGeometry(150f, 90f, 9f, progress = 1f, pressStretchFraction = 1f)
+        assertEquals(9f, offRest.thumbLeftPx, 0.001f)
+        assertEquals(72f, offRest.thumbWidthPx, 0.001f)
+        assertTrue(offPressed.thumbWidthPx > offRest.thumbWidthPx)
+        assertEquals(9f, offPressed.thumbLeftPx, 0.001f)
+        assertEquals(141f, onPressed.thumbLeftPx + onPressed.thumbWidthPx, 0.001f)
     }
 }

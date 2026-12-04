@@ -76,8 +76,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -117,6 +115,9 @@ import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.AppBrandIcon
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
+import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
+import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
+import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
@@ -187,9 +188,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.2.4" }
+            info.versionName.orEmpty().ifBlank { "3.3.0" }
         } catch (_: Exception) {
-            "3.2.4"
+            "3.3.0"
         }
     }
 
@@ -274,6 +275,7 @@ fun SettingsScreen(
         // 0. 取件码排序方式（位于设置界面最顶上：名称（A~Z）、到站时间、手动排序）
         item(key = "pickup_sort_mode_card") {
             val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+            val sortOptions = remember { PickupSortMode.entries.map { it.displayName } }
             Column(
                 modifier = Modifier
                     .animateItem()
@@ -291,58 +293,14 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.06f),
-                            shape = AppleCorners.InnerCardShape
-                        )
-                        .padding(4.dp)
-                ) {
-                    PickupSortMode.entries.forEach { mode ->
-                        val selected = settings.pickupSortMode == mode
-                        val optionBg by animateColorAsState(
-                            targetValue = if (selected) blueAccent else Color.Transparent,
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                            label = "sort_mode_bg_${mode.key}"
-                        )
-                        val optionFg by animateColorAsState(
-                            targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                            label = "sort_mode_fg_${mode.key}"
-                        )
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(
-                                    color = optionBg,
-                                    shape = AppleCorners.SmallElementShape
-                                )
-                                .clip(AppleCorners.SmallElementShape)
-                                .clickable {
-                                    if (!selected) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectPickupSortMode(mode)
-                                    }
-                                }
-                                .padding(horizontal = 6.dp, vertical = 9.dp)
-                        ) {
-                            Text(
-                                text = mode.displayName,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
-                                ),
-                                color = optionFg,
-                                softWrap = false,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+                LiquidSegmentedControl(
+                    options = sortOptions,
+                    selectedIndex = PickupSortMode.entries.indexOf(settings.pickupSortMode),
+                    onSelectIndex = { idx ->
+                        PickupSortMode.entries.getOrNull(idx)?.let(onSelectPickupSortMode)
+                    },
+                    accentColor = blueAccent
+                )
 
                 AnimatedVisibility(
                     visible = settings.pickupSortMode == PickupSortMode.MANUAL,
@@ -578,9 +536,20 @@ fun SettingsScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .background(
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.13f),
+                                    shape = AppleCorners.PillShape
+                                )
+                                .border(
+                                    width = 0.75.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.30f else 0.22f),
+                                    shape = AppleCorners.PillShape
+                                )
                                 .clip(AppleCorners.PillShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                .clickable { showAddStationDialog = true }
+                                .appleBounceClick(pressedScale = 0.94f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showAddStationDialog = true
+                                }
                                 .padding(horizontal = 11.dp, vertical = 6.dp)
                         ) {
                             Icon(
@@ -604,9 +573,17 @@ fun SettingsScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .background(
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.06f),
+                                    shape = AppleCorners.PillShape
+                                )
+                                .border(
+                                    width = 0.75.dp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.14f else 0.09f),
+                                    shape = AppleCorners.PillShape
+                                )
                                 .clip(AppleCorners.PillShape)
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                                .clickable {
+                                .appleBounceClick(pressedScale = 0.94f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     showResetRulesConfirmDialog = true
                                 }
@@ -645,15 +622,20 @@ fun SettingsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .background(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f),
+                                shape = AppleCorners.SmallElementShape
+                            )
+                            .border(
+                                width = 0.75.dp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f),
                                 shape = AppleCorners.SmallElementShape
                             )
                             .clip(AppleCorners.SmallElementShape)
-                            .clickable {
+                            .appleBounceClick(pressedScale = 0.96f) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onExportStationRules()
                             }
-                            .padding(vertical = 8.dp)
+                            .padding(vertical = 9.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FileUpload,
@@ -679,15 +661,20 @@ fun SettingsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .background(
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f),
+                                shape = AppleCorners.SmallElementShape
+                            )
+                            .border(
+                                width = 0.75.dp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.08f),
                                 shape = AppleCorners.SmallElementShape
                             )
                             .clip(AppleCorners.SmallElementShape)
-                            .clickable {
+                            .appleBounceClick(pressedScale = 0.96f) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 showImportRulesDialog = true
                             }
-                            .padding(vertical = 8.dp)
+                            .padding(vertical = 9.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FileDownload,
@@ -1037,7 +1024,7 @@ fun SettingsScreen(
                     .animateItem()
                     .fillMaxWidth()
                     .liquidGlass(cornerRadius = AppleCorners.OuterCard)
-                    .clickable {
+                    .appleBounceClick(pressedScale = 0.982f, highlightAlpha = 0.08f) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         showSupportPosterDialog = true
                     }
@@ -1158,7 +1145,7 @@ private fun SettingsLinkCard(
         modifier = modifier
             .fillMaxWidth()
             .liquidGlass(cornerRadius = AppleCorners.OuterCard)
-            .clickable(onClick = onClick)
+            .appleBounceClick(pressedScale = 0.982f, highlightAlpha = 0.08f, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -1358,8 +1345,10 @@ private fun IdentitySwitchRow(
                 cornerRadius = AppleCorners.InnerCard,
                 accentTint = if (checked) type.primaryColor else Color.Unspecified
             )
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.06f) {
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 14.dp, vertical = 11.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1379,13 +1368,10 @@ private fun IdentitySwitchRow(
             )
         }
 
-        Switch(
+        LiquidSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = type.primaryColor
-            )
+            checkedTrackColor = type.primaryColor
         )
     }
 }

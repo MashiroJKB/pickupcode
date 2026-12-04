@@ -15,7 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -339,10 +339,10 @@ fun CompactIdentityCodeBar(
                 key(type) {
                     var isPressed by remember { mutableStateOf(false) }
                     val scale by animateFloatAsState(
-                        targetValue = if (isPressed) 0.91f else 1f,
+                        targetValue = if (isPressed) 0.90f else 1f,
                         animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
+                            dampingRatio = 0.72f,
+                            stiffness = 480f
                         ),
                         label = "compact_icon_scale"
                     )
@@ -396,10 +396,10 @@ fun IdentityCodeBanner(
     var isPressed by remember { mutableStateOf(false) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
+        targetValue = if (isPressed) 0.975f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.74f,
+            stiffness = 480f
         ),
         label = "banner_press_scale"
     )
@@ -495,8 +495,13 @@ fun IdentityCodeBanner(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .background(brush = brandGradient, shape = AppleCorners.SmallElementShape)
+                    .border(
+                        width = 0.8.dp,
+                        color = Color.White.copy(alpha = 0.34f),
+                        shape = AppleCorners.SmallElementShape
+                    )
                     .clip(AppleCorners.SmallElementShape)
-                    .clickable {
+                    .appleBounceClick(pressedScale = 0.94f, highlightAlpha = 0.16f) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         TaobaoDeepLinkLauncher.launchIdentityCode(
                             context = context,
