@@ -230,7 +230,8 @@ class PickupMessageParserTest {
         val groups = io.github.mashirojkb.pickupcode.util.PickupShareHelper.groupItemsForShare(items, defaultRules)
 
         assertEquals(1, groups.size)
-        assertEquals("① 1号快递房", "${groups[0].circleSymbol} ${groups[0].displayName}")
+        assertEquals("1号快递房", groups[0].displayName)
+        assertEquals("", groups[0].circleSymbol)
         assertEquals(listOf("2-1-5", "10-1-2"), groups[0].items.map { it.code })
         assertEquals("数据线", groups[0].items[1].productName)
         assertEquals(3.0f, io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveShareDpScale(1080, 360f), 0.001f)

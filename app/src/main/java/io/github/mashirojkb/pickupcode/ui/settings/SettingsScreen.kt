@@ -13,11 +13,16 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,7 +55,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
@@ -102,7 +106,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,6 +113,7 @@ import androidx.compose.ui.zIndex
 import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
+import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.AppBrandIcon
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
@@ -148,6 +152,7 @@ fun SettingsScreen(
     onTogglePinduoduoBanner: (Boolean) -> Unit,
     onToggleJdBanner: (Boolean) -> Unit,
     onToggleDouyinBanner: (Boolean) -> Unit,
+    onSelectPickupSortMode: (PickupSortMode) -> Unit,
     onReorderHomeSections: (List<HomeSectionType>) -> Unit,
     onAddStation: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
     onDeleteStation: (stationNumber: Int) -> Unit,
@@ -183,9 +188,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.1.14" }
+            info.versionName.orEmpty().ifBlank { "3.2.0" }
         } catch (_: Exception) {
-            "3.1.14"
+            "3.2.0"
         }
     }
 
@@ -267,7 +272,101 @@ fun SettingsScreen(
             }
         }
 
-        // 1. 首页布局排序卡片（位于设置页最顶部，长按拖动调整身份码、取件码区域、历史包裹上下顺序）
+        // 0. 取件码排序方式（位于设置界面最顶上：名称（A~Z）、到站时间、手动排序）
+        item(key = "pickup_sort_mode_card") {
+            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .padding(18.dp)
+            ) {
+                Text(
+                    text = "取件码排序方式",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.06f),
+                            shape = AppleCorners.InnerCardShape
+                        )
+                        .padding(4.dp)
+                ) {
+                    PickupSortMode.entries.forEach { mode ->
+                        val selected = settings.pickupSortMode == mode
+                        val optionBg by animateColorAsState(
+                            targetValue = if (selected) blueAccent else Color.Transparent,
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                            label = "sort_mode_bg_${mode.key}"
+                        )
+                        val optionFg by animateColorAsState(
+                            targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                            label = "sort_mode_fg_${mode.key}"
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(
+                                    color = optionBg,
+                                    shape = AppleCorners.SmallElementShape
+                                )
+                                .clip(AppleCorners.SmallElementShape)
+                                .clickable {
+                                    if (!selected) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectPickupSortMode(mode)
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = mode.displayName,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                                ),
+                                color = optionFg,
+                                softWrap = false,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = settings.pickupSortMode == PickupSortMode.MANUAL,
+                    enter = expandVertically(
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                    ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                    exit = shrinkVertically(
+                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(durationMillis = 110))
+                ) {
+                    Text(
+                        text = "可在首页按住取件码右侧手柄上下拖动排序",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+            }
+        }
+
+        // 1. 首页布局排序卡片（长按拖动调整身份码、取件码区域、历史包裹上下顺序）
         item(key = "home_layout_order_card") {
             val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
             Column(
@@ -632,7 +731,7 @@ fun SettingsScreen(
                     localRules.forEach { rule ->
                         key(rule.stationNumber) {
                             val isDragging = draggingStationNumber == rule.stationNumber
-                            val accent = stationAccentColor(rule.badgeNumber ?: rule.stationNumber, isDark)
+                            val accent = stationAccentColor(rule.stationNumber, isDark)
                             val dragScale by animateFloatAsState(
                                 targetValue = if (isDragging) 1.03f else 1f,
                                 animationSpec = spring(
@@ -727,10 +826,9 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     StationBadgeSymbol(
-                                        badgeNumber = rule.badgeNumber,
                                         accentColor = accent
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = rule.displayName,
                                         style = MaterialTheme.typography.titleSmall,
@@ -1312,19 +1410,14 @@ private fun EditStationRuleDialog(
 ) {
     val isDark = isSystemInDarkTheme()
     var displayName by remember(rule.stationNumber) { mutableStateOf(rule.displayName) }
-    var badgeNumberText by remember(rule.stationNumber) {
-        mutableStateOf(rule.badgeNumber?.toString().orEmpty())
-    }
     var newKeyword by remember(rule.stationNumber) { mutableStateOf("") }
 
-    val previewBadgeNum = badgeNumberText.trim().toIntOrNull()?.takeIf { it in 1..20 }
-    val accent = stationAccentColor(previewBadgeNum ?: rule.stationNumber, isDark)
+    val accent = stationAccentColor(rule.stationNumber, isDark)
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StationBadgeSymbol(
-                    badgeNumber = previewBadgeNum,
                     accentColor = accent
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1343,23 +1436,6 @@ private fun EditStationRuleDialog(
                 onValueChange = { displayName = it.take(18) },
                 label = { Text("快递房显示名称") },
                 singleLine = true,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 在快递房显示名称后新添加一栏：输入 1 即显示 ①，留空则为实心等大圆
-            val isBadgeInvalid = badgeNumberText.isNotEmpty() && previewBadgeNum == null
-            OutlinedTextField(
-                value = badgeNumberText,
-                onValueChange = { input ->
-                    badgeNumberText = input.filter { it.isDigit() }.take(2)
-                },
-                label = { Text("序号（1~20，留空为实心圆）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                isError = isBadgeInvalid,
                 shape = RoundedCornerShape(AppleCorners.InnerCard),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1476,10 +1552,9 @@ private fun EditStationRuleDialog(
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Button(
-                    enabled = badgeNumberText.isEmpty() || previewBadgeNum != null,
                     onClick = {
                         val finalName = displayName.trim().ifEmpty { rule.displayName }
-                        onSaveRuleInfo(finalName, previewBadgeNum, newKeyword.trim())
+                        onSaveRuleInfo(finalName, null, newKeyword.trim())
                         onDismiss()
                     },
                     shape = AppleCorners.InnerCardShape
@@ -1498,17 +1573,13 @@ private fun AddNewStationDialog(
 ) {
     val isDark = isSystemInDarkTheme()
     var displayName by remember { mutableStateOf("") }
-    var badgeNumberText by remember { mutableStateOf("") }
     var keywordsText by remember { mutableStateOf("") }
-    val previewBadgeNum = badgeNumberText.trim().toIntOrNull()?.takeIf { it in 1..20 }
-    val isBadgeInvalid = badgeNumberText.isNotEmpty() && previewBadgeNum == null
-    val previewAccent = stationAccentColor(previewBadgeNum ?: 1, isDark)
+    val previewAccent = stationAccentColor(1, isDark)
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StationBadgeSymbol(
-                    badgeNumber = previewBadgeNum,
                     accentColor = previewAccent
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1527,21 +1598,6 @@ private fun AddNewStationDialog(
                 onValueChange = { displayName = it.take(18) },
                 label = { Text("快递房名称") },
                 singleLine = true,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = badgeNumberText,
-                onValueChange = { input ->
-                    badgeNumberText = input.filter { it.isDigit() }.take(2)
-                },
-                label = { Text("序号（1~20，留空为实心圆）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                isError = isBadgeInvalid,
                 shape = RoundedCornerShape(AppleCorners.InnerCard),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1572,13 +1628,12 @@ private fun AddNewStationDialog(
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Button(
-                    enabled = !isBadgeInvalid,
                     onClick = {
                         val kws = keywordsText
                             .split(Regex("""[、,，/\s]+"""))
                             .map { it.trim() }
                             .filter { it.isNotEmpty() }
-                        onConfirm(displayName.trim(), previewBadgeNum, kws)
+                        onConfirm(displayName.trim(), null, kws)
                     },
                     shape = AppleCorners.InnerCardShape
                 ) {

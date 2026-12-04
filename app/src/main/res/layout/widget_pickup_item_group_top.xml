@@ -29,7 +29,7 @@
                 android:ellipsize="end"
                 android:includeFontPadding="true"
                 android:maxLines="1"
-                android:text="① 1号快递房"
+                android:text="1号快递房"
                 android:textColor="@color/widget_accent_blue"
                 android:textSize="11dp"
                 android:textStyle="bold" />

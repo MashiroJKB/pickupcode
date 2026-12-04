@@ -248,16 +248,21 @@ fun PickupMainApp(
 
     // 首次打开与按需触发的短信权限引导状态（适配 Android 15/16 受限设置与各 ROM 指引）
     val romGuide = remember { RestrictedSettingsHelper.detectRomGuide() }
-    var showSmsOnboardingDialog by remember { mutableStateOf(false) }
-    var smsOnboardingStep by remember { mutableStateOf(SmsOnboardingStep.SMS_PERMISSION) }
-    var smsOnboardingShowSteps by remember { mutableStateOf(false) }
-    var awaitingAppInfoReturn by remember { mutableStateOf(false) }
+    var showSmsOnboardingDialog by rememberSaveable { mutableStateOf(false) }
+    var smsOnboardingStepName by rememberSaveable { mutableStateOf(SmsOnboardingStep.SMS_PERMISSION.name) }
+    val smsOnboardingStep = remember(smsOnboardingStepName) {
+        runCatching { SmsOnboardingStep.valueOf(smsOnboardingStepName) }
+            .getOrDefault(SmsOnboardingStep.SMS_PERMISSION)
+    }
+    var smsOnboardingShowSteps by rememberSaveable { mutableStateOf(false) }
+    var awaitingAppInfoReturn by rememberSaveable { mutableStateOf(false) }
+    var hasCompletedRestrictedStepInSession by rememberSaveable { mutableStateOf(false) }
     var returnedWithoutLift by remember { mutableStateOf(false) }
     var hasTriedDirectSmsAfterReturn by remember { mutableStateOf(false) }
-    var justUnlockedRestricted by remember { mutableStateOf(false) }
+    var justUnlockedRestricted by rememberSaveable { mutableStateOf(false) }
     var hasRequestedSmsInSession by rememberSaveable { mutableStateOf(false) }
     var isSmsPermanentlyDenied by remember { mutableStateOf(false) }
-    var awaitingStationSetupAfterOnboarding by remember { mutableStateOf(false) }
+    var awaitingStationSetupAfterOnboarding by rememberSaveable { mutableStateOf(false) }
     var hasTriggeredInitialPermissionFlow by rememberSaveable { mutableStateOf(false) }
 
     val completeOnboardingAndContinue: () -> Unit = {
@@ -276,17 +281,20 @@ fun PickupMainApp(
 
     val openSmsOnboardingDialog: (Boolean) -> Unit = { fromStartup ->
         val restrictedState = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
-        val needsRestricted = restrictedState == RestrictedSettingsState.RESTRICTED
-        smsOnboardingStep = if (needsRestricted) {
-            SmsOnboardingStep.RESTRICTED_SETTINGS
+        val needsRestricted = restrictedState == RestrictedSettingsState.RESTRICTED &&
+            !hasCompletedRestrictedStepInSession
+        smsOnboardingStepName = if (needsRestricted) {
+            SmsOnboardingStep.RESTRICTED_SETTINGS.name
         } else {
-            SmsOnboardingStep.SMS_PERMISSION
+            SmsOnboardingStep.SMS_PERMISSION.name
         }
-        smsOnboardingShowSteps = needsRestricted
+        smsOnboardingShowSteps = restrictedState == RestrictedSettingsState.RESTRICTED ||
+            hasCompletedRestrictedStepInSession
         awaitingAppInfoReturn = false
         returnedWithoutLift = false
         hasTriedDirectSmsAfterReturn = false
-        justUnlockedRestricted = restrictedState == RestrictedSettingsState.ALLOWED
+        justUnlockedRestricted = restrictedState == RestrictedSettingsState.ALLOWED ||
+            hasCompletedRestrictedStepInSession
         isSmsPermanentlyDenied = RestrictedSettingsHelper.isSmsPermissionPermanentlyDenied(
             context = context,
             hasRequestedBefore = hasRequestedSmsInSession
@@ -309,7 +317,7 @@ fun PickupMainApp(
             viewModel.showCapsuleToast("短信读取权限已开启")
             completeOnboardingAndContinue()
         } else {
-            val restrictedNow = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
+            val explicitlyRestrictedNow = RestrictedSettingsHelper.isRestrictedAppOpExplicitlyDenied(context)
             val permanentlyDeniedNow = RestrictedSettingsHelper.isSmsPermissionPermanentlyDenied(
                 context = context,
                 hasRequestedBefore = true
@@ -317,24 +325,25 @@ fun PickupMainApp(
             isSmsPermanentlyDenied = permanentlyDeniedNow
             if (showSmsOnboardingDialog) {
                 if (smsOnboardingStep == SmsOnboardingStep.RESTRICTED_SETTINGS) {
-                    if (restrictedNow == RestrictedSettingsState.ALLOWED) {
+                    if (!explicitlyRestrictedNow) {
+                        hasCompletedRestrictedStepInSession = true
                         justUnlockedRestricted = true
                         returnedWithoutLift = false
                         hasTriedDirectSmsAfterReturn = false
-                        smsOnboardingStep = SmsOnboardingStep.SMS_PERMISSION
+                        smsOnboardingStepName = SmsOnboardingStep.SMS_PERMISSION.name
                     } else {
                         returnedWithoutLift = true
                         hasTriedDirectSmsAfterReturn = true
                     }
-                } else if (restrictedNow == RestrictedSettingsState.RESTRICTED) {
+                } else if (explicitlyRestrictedNow) {
                     smsOnboardingShowSteps = true
                     returnedWithoutLift = true
                     hasTriedDirectSmsAfterReturn = true
-                    smsOnboardingStep = SmsOnboardingStep.RESTRICTED_SETTINGS
+                    smsOnboardingStepName = SmsOnboardingStep.RESTRICTED_SETTINGS.name
                 }
-            } else if (restrictedNow == RestrictedSettingsState.RESTRICTED || permanentlyDeniedNow) {
+            } else if (explicitlyRestrictedNow || permanentlyDeniedNow) {
                 openSmsOnboardingDialog(false)
-                if (restrictedNow == RestrictedSettingsState.RESTRICTED) {
+                if (explicitlyRestrictedNow) {
                     returnedWithoutLift = true
                     hasTriedDirectSmsAfterReturn = true
                 }
@@ -357,7 +366,9 @@ fun PickupMainApp(
             context = context,
             hasRequestedBefore = hasRequestedSmsInSession
         )
-        if (restrictedState == RestrictedSettingsState.RESTRICTED || permanentlyDenied) {
+        if ((restrictedState == RestrictedSettingsState.RESTRICTED && !hasCompletedRestrictedStepInSession) ||
+            permanentlyDenied
+        ) {
             openSmsOnboardingDialog(false)
         } else {
             launchRuntimeSmsRequest()
@@ -397,21 +408,27 @@ fun PickupMainApp(
                         completeOnboardingAndContinue()
                     }
                 } else if (showSmsOnboardingDialog) {
-                    val restrictedNow = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
                     isSmsPermanentlyDenied = RestrictedSettingsHelper.isSmsPermissionPermanentlyDenied(
                         context = context,
                         hasRequestedBefore = hasRequestedSmsInSession
                     )
-                    if (smsOnboardingStep == SmsOnboardingStep.RESTRICTED_SETTINGS && awaitingAppInfoReturn) {
-                        awaitingAppInfoReturn = false
-                        if (restrictedNow != RestrictedSettingsState.RESTRICTED) {
+                    if (smsOnboardingStep == SmsOnboardingStep.RESTRICTED_SETTINGS) {
+                        val restrictedNow = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
+                        val shouldAdvance = restrictedNow != RestrictedSettingsState.RESTRICTED ||
+                            (awaitingAppInfoReturn && RestrictedSettingsHelper.shouldAdvancePastRestrictedStepOnReturn(context))
+                        if (shouldAdvance) {
+                            awaitingAppInfoReturn = false
+                            hasCompletedRestrictedStepInSession = true
                             justUnlockedRestricted = true
                             returnedWithoutLift = false
                             hasTriedDirectSmsAfterReturn = false
-                            smsOnboardingStep = SmsOnboardingStep.SMS_PERMISSION
-                        } else {
+                            smsOnboardingStepName = SmsOnboardingStep.SMS_PERMISSION.name
+                        } else if (awaitingAppInfoReturn) {
+                            awaitingAppInfoReturn = false
                             returnedWithoutLift = true
                         }
+                    } else {
+                        awaitingAppInfoReturn = false
                     }
                 }
 
@@ -589,6 +606,8 @@ fun PickupMainApp(
                             HomeScreen(
                                 items = items,
                                 stationRules = settings.stationRules,
+                                pickupSortMode = settings.pickupSortMode,
+                                manualPickupOrder = settings.manualPickupOrder,
                                 homeSectionOrder = settings.homeSectionOrder,
                                 isDataReady = isItemsLoaded && isSettingsLoaded,
                                 selectedItemIds = selectedItemIds,
@@ -650,6 +669,7 @@ fun PickupMainApp(
                                 onLongPressItem = { activeLongPressItem = it },
                                 onClickMoreActions = { activeDetailItem = it },
                                 onClickProductRemark = { activeEditProductItem = it },
+                                onReorderStationItems = viewModel::reorderStationPickupCodes,
                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
                                 onFeedbackMessage = viewModel::showCapsuleToast,
                                 listState = homeListState
@@ -691,6 +711,7 @@ fun PickupMainApp(
                                 onTogglePinduoduoBanner = viewModel::setShowPinduoduoIdentityBanner,
                                 onToggleJdBanner = viewModel::setShowJdIdentityBanner,
                                 onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
+                                onSelectPickupSortMode = viewModel::setPickupSortMode,
                                 onReorderHomeSections = viewModel::reorderHomeSections,
                                 onAddStation = viewModel::addStationRule,
                                 onDeleteStation = viewModel::deleteStationRule,
@@ -858,6 +879,14 @@ fun PickupMainApp(
             justUnlockedRestricted = justUnlockedRestricted,
             isSmsPermanentlyDenied = isSmsPermanentlyDenied,
             onDismiss = completeOnboardingAndContinue,
+            onSelectStep = { targetStep ->
+                smsOnboardingStepName = targetStep.name
+                if (targetStep == SmsOnboardingStep.SMS_PERMISSION) {
+                    hasCompletedRestrictedStepInSession = true
+                    justUnlockedRestricted = true
+                    returnedWithoutLift = false
+                }
+            },
             onOpenAppInfo = {
                 if (RestrictedSettingsHelper.openAppDetailsSettings(context)) {
                     awaitingAppInfoReturn = true
@@ -899,7 +928,9 @@ fun PickupMainApp(
                         context = context,
                         items = dialogShareItems,
                         stationRules = settings.stationRules,
-                        includeRemarks = includeRemarks
+                        includeRemarks = includeRemarks,
+                        sortMode = settings.pickupSortMode,
+                        manualOrderIds = settings.manualPickupOrder
                     )
                     isGeneratingShareImage = false
                     showShareMethodDialog = false

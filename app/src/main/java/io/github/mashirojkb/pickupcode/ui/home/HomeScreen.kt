@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
@@ -97,6 +98,8 @@ data class StationGroupSection(
 fun HomeScreen(
     items: List<PickupItemEntity>,
     stationRules: List<StationRule>,
+    pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+    manualPickupOrder: List<Long> = emptyList(),
     homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     isDataReady: Boolean = true,
     selectedItemIds: Set<Long>,
@@ -123,6 +126,7 @@ fun HomeScreen(
     onLongPressItem: (PickupItemEntity) -> Unit,
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
+    onReorderStationItems: (List<Long>) -> Unit = {},
     onOpenHistoryPackages: () -> Unit,
     onFeedbackMessage: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(),
@@ -161,7 +165,7 @@ fun HomeScreen(
         }
     }
 
-    val groupedSections = remember(pendingItems, stationRules) {
+    val groupedSections = remember(pendingItems, stationRules, pickupSortMode, manualPickupOrder) {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
 
@@ -174,16 +178,15 @@ fun HomeScreen(
                 } else {
                     "待分类快递房"
                 }
-                val badgeNumber = if (stationNum > 0) {
-                    if (rule != null) rule.badgeNumber else stationNum
-                } else {
-                    null
-                }
                 StationGroupSection(
                     stationNumber = stationNum,
-                    badgeNumber = badgeNumber,
+                    badgeNumber = null,
                     displayName = displayName,
-                    items = groupItems.sortedWith(PickupItemEntity.NaturalCodeComparator)
+                    items = PickupItemEntity.sortItems(
+                        items = groupItems,
+                        sortMode = pickupSortMode,
+                        manualOrderIds = manualPickupOrder
+                    )
                 )
             }
             .sortedBy { section ->
@@ -294,6 +297,7 @@ fun HomeScreen(
                                     items = section.items,
                                     selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
                                     isShareSelectionMode = isShareSelectionMode,
+                                    isManualSortMode = pickupSortMode == PickupSortMode.MANUAL,
                                     isExpanded = isExpanded,
                                     onToggleExpand = {
                                         collapsedStationNumbers = if (isExpanded) {
@@ -307,6 +311,7 @@ fun HomeScreen(
                                     onClickMoreActions = onClickMoreActions,
                                     onClickProductRemark = onClickProductRemark,
                                     onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
+                                    onReorderItems = onReorderStationItems,
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         placementSpec = null,

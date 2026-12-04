@@ -148,6 +148,27 @@ object RestrictedSettingsHelper {
         }
     }
 
+    /**
+     * 判断系统是否明确返回了「受限设置未解除」的 AppOp 状态：
+     * - 在 Android 15+ ECM（如 OriginOS / HyperOS / ColorOS）中，普通应用查询
+     *   `android:access_restricted_settings` 常返回 null 或 MODE_DEFAULT，即使已手动解除也无法读出 MODE_ALLOWED。
+     * - 因此仅当明确返回 MODE_ERRORED / MODE_IGNORED 时才判定为“系统明确告知尚未解除”；
+     *   其余情况在用户从「应用信息」返回后应自动进入第 2 步「授权短信读取」，避免死锁在第 1 步。
+     */
+    fun isRestrictedAppOpExplicitlyDenied(context: Context): Boolean {
+        val appOpMode = queryRestrictedSettingsAppOp(context)
+        return isAppOpExplicitlyDenied(appOpMode)
+    }
+
+    internal fun isAppOpExplicitlyDenied(appOpMode: Int?): Boolean =
+        appOpMode == AppOpsManager.MODE_ERRORED || appOpMode == AppOpsManager.MODE_IGNORED
+
+    internal fun shouldAdvancePastRestrictedStepOnReturn(appOpMode: Int?): Boolean =
+        !isAppOpExplicitlyDenied(appOpMode)
+
+    fun shouldAdvancePastRestrictedStepOnReturn(context: Context): Boolean =
+        shouldAdvancePastRestrictedStepOnReturn(queryRestrictedSettingsAppOp(context))
+
     private fun queryRestrictedSettingsAppOp(context: Context): Int? {
         return try {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager

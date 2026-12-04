@@ -104,5 +104,13 @@ class RestrictedSettingsHelperTest {
                 isTrustedStore = false
             )
         )
+
+        // 返回应用后自动前进到「授权短信读取」判断：
+        // Android 15+ ECM 中 AppOp 返回 null/MODE_DEFAULT 或 MODE_ALLOWED 均自动前进；仅明确 ERRORED/IGNORED 时视为仍受限
+        assertTrue(RestrictedSettingsHelper.shouldAdvancePastRestrictedStepOnReturn(null))
+        assertTrue(RestrictedSettingsHelper.shouldAdvancePastRestrictedStepOnReturn(AppOpsManager.MODE_DEFAULT))
+        assertTrue(RestrictedSettingsHelper.shouldAdvancePastRestrictedStepOnReturn(AppOpsManager.MODE_ALLOWED))
+        assertTrue(!RestrictedSettingsHelper.shouldAdvancePastRestrictedStepOnReturn(AppOpsManager.MODE_ERRORED))
+        assertTrue(!RestrictedSettingsHelper.shouldAdvancePastRestrictedStepOnReturn(AppOpsManager.MODE_IGNORED))
     }
 }

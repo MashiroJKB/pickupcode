@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -17,8 +16,8 @@ import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
-import io.github.mashirojkb.pickupcode.ui.components.computeStationBadgeLayout
 import io.github.mashirojkb.pickupcode.ui.theme.buildAndroidAppleContinuousRectPath
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +37,9 @@ object PickupShareHelper {
 
     fun groupItemsForShare(
         items: List<PickupItemEntity>,
-        stationRules: List<StationRule>
+        stationRules: List<StationRule>,
+        sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+        manualOrderIds: List<Long> = emptyList()
     ): List<ShareStationGroup> {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
@@ -58,22 +59,16 @@ object PickupShareHelper {
                 } else {
                     "待分类快递房"
                 }
-                val badgeNumber = if (stationNum > 0) {
-                    if (rule != null) rule.badgeNumber else stationNum
-                } else {
-                    null
-                }
-                val symbol = if (stationNum > 0) {
-                    rule?.circleSymbol ?: PickupItemEntity.stationCircleSymbolFor(stationNum)
-                } else {
-                    "？"
-                }
                 ShareStationGroup(
                     stationNumber = stationNum,
-                    badgeNumber = badgeNumber,
-                    circleSymbol = symbol,
+                    badgeNumber = null,
+                    circleSymbol = "",
                     displayName = displayName,
-                    items = groupItems.sortedWith(PickupItemEntity.NaturalCodeComparator)
+                    items = PickupItemEntity.sortItems(
+                        items = groupItems,
+                        sortMode = sortMode,
+                        manualOrderIds = manualOrderIds
+                    )
                 )
             }
     }
@@ -91,9 +86,11 @@ object PickupShareHelper {
         context: Context,
         items: List<PickupItemEntity>,
         stationRules: List<StationRule>,
-        includeRemarks: Boolean
+        includeRemarks: Boolean,
+        sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+        manualOrderIds: List<Long> = emptyList()
     ): Boolean = withContext(Dispatchers.IO) {
-        val groups = groupItemsForShare(items, stationRules)
+        val groups = groupItemsForShare(items, stationRules, sortMode, manualOrderIds)
         if (groups.isEmpty()) return@withContext false
 
         val metrics = context.resources.displayMetrics
@@ -260,14 +257,6 @@ object PickupShareHelper {
             textSize = 16f * dp
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val badgeStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-        }
-        val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.LEFT
-        }
-        val badgeTextBounds = Rect()
         val codePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF0F172A.toInt()
             textSize = 22f * dp
@@ -281,7 +270,7 @@ object PickupShareHelper {
 
         var cursorY = outerPad + headerHeight + headerGap
         groups.forEach { group ->
-            val accentComposeColor = stationAccentColor(group.badgeNumber ?: group.stationNumber, isDark = false)
+            val accentComposeColor = stationAccentColor(group.stationNumber, isDark = false)
             val accentColor = accentComposeColor.toArgb()
             val itemsHeight = group.items.sumOf { rowHeightFor(it).toDouble() }.toFloat() +
                 (group.items.size - 1).coerceAtLeast(0) * itemRowSpacing
@@ -323,33 +312,13 @@ object PickupShareHelper {
             canvas.drawPath(cardPath, cardFillPaint)
             canvas.drawPath(cardPath, cardBorderPaint)
 
-            // 快递房标题行（与 StationGroupCard 水平缩进与徽章比例一致）
+            // 快递房标题行（与 StationGroupCard 水平缩进与主题色圆点比例一致，不展示 ①② 编号）
             val headerCenterY = cursorY + cardInnerPad + groupHeaderH / 2f
             val badgeStartX = outerPad + cardInnerPad + headerHorizontalInset
-            val badgeBoxW = 22f * dp
+            val badgeBoxW = 14f * dp
             val badgeCenterX = badgeStartX + badgeBoxW / 2f
-            val badgeLabel = when {
-                group.stationNumber == 0 -> "?"
-                group.badgeNumber != null && group.badgeNumber in 1..20 -> group.badgeNumber.toString()
-                else -> null
-            }
-            val badgeLayout = computeStationBadgeLayout(badgeBoxW, badgeLabel.orEmpty())
-            if (badgeLabel != null) {
-                badgeStrokePaint.color = accentColor
-                badgeStrokePaint.strokeWidth = badgeLayout.strokeWidthPx
-                canvas.drawCircle(badgeCenterX, headerCenterY, badgeLayout.circleRadiusPx, badgeStrokePaint)
-
-                badgeTextPaint.color = accentColor
-                badgeTextPaint.textSize = badgeLayout.textSizePx
-                badgeTextPaint.letterSpacing = badgeLayout.letterSpacing
-                badgeTextPaint.getTextBounds(badgeLabel, 0, badgeLabel.length, badgeTextBounds)
-                val drawX = badgeCenterX - (badgeTextBounds.left + badgeTextBounds.right) / 2f
-                val drawY = headerCenterY - (badgeTextBounds.top + badgeTextBounds.bottom) / 2f
-                canvas.drawText(badgeLabel, drawX, drawY, badgeTextPaint)
-            } else {
-                pillBgPaint.color = accentColor
-                canvas.drawCircle(badgeCenterX, headerCenterY, badgeLayout.solidCircleRadiusPx, pillBgPaint)
-            }
+            pillBgPaint.color = accentColor
+            canvas.drawCircle(badgeCenterX, headerCenterY, 5.2f * dp, pillBgPaint)
 
             val countText = "${group.items.size} 件"
             pillTextPaint.textSize = 12f * dp

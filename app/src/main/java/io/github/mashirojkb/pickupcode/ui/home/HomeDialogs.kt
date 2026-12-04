@@ -196,12 +196,7 @@ fun RawMessageDetailDialog(
 ) {
     val isDark = isSystemInDarkTheme()
     val matchedRule = stationRules.firstOrNull { it.stationNumber == item.stationNumber }
-    val badgeNum = if (item.stationNumber > 0) {
-        if (matchedRule != null) matchedRule.badgeNumber else item.stationNumber
-    } else {
-        null
-    }
-    val accent = stationAccentColor(badgeNum ?: item.stationNumber, isDark)
+    val accent = stationAccentColor(item.stationNumber, isDark)
     val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val stationRowState = rememberLazyListState()
 
@@ -228,11 +223,10 @@ fun RawMessageDetailDialog(
                     modifier = Modifier.weight(1f)
                 ) {
                     StationBadgeSymbol(
-                        badgeNumber = badgeNum,
                         accentColor = accent,
                         isUnclassified = item.stationNumber == 0
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = item.code,
@@ -315,7 +309,7 @@ fun RawMessageDetailDialog(
                 ) { rule ->
                     val num = rule.stationNumber
                     val selected = item.stationNumber == num
-                    val numAccent = stationAccentColor(rule.badgeNumber ?: num, isDark)
+                    val numAccent = stationAccentColor(num, isDark)
                     val chipBg by animateColorAsState(
                         targetValue = if (selected) numAccent else numAccent.copy(alpha = 0.12f),
                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
@@ -336,9 +330,8 @@ fun RawMessageDetailDialog(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         StationBadgeSymbol(
-                            badgeNumber = rule.badgeNumber,
                             accentColor = chipTextColor,
-                            size = 16.dp
+                            size = 12.dp
                         )
                         Text(
                             text = rule.displayName,
@@ -374,10 +367,9 @@ fun RawMessageDetailDialog(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         StationBadgeSymbol(
-                            badgeNumber = null,
                             accentColor = chipTextColor,
                             isUnclassified = true,
-                            size = 16.dp
+                            size = 12.dp
                         )
                         Text(
                             text = "待分类快递房",
@@ -574,9 +566,9 @@ fun AddOrPastePickupDialog(
             else -> "${initialStationNumber}号快递房"
         }
     }
-    val targetStationAccent = remember(initialStationNumber, targetRule, isDark) {
+    val targetStationAccent = remember(initialStationNumber, isDark) {
         initialStationNumber?.let { target ->
-            stationAccentColor(targetRule?.badgeNumber ?: target, isDark)
+            stationAccentColor(target, isDark)
         } ?: primaryColor
     }
 
@@ -617,10 +609,9 @@ fun AddOrPastePickupDialog(
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         StationBadgeSymbol(
-                            badgeNumber = if (initialStationNumber == 0) null else (targetRule?.badgeNumber ?: initialStationNumber),
                             accentColor = targetStationAccent,
                             isUnclassified = initialStationNumber == 0,
-                            size = 15.dp
+                            size = 12.dp
                         )
                         Text(
                             text = targetStationName,
@@ -726,7 +717,7 @@ fun AddOrPastePickupDialog(
                                 ) { rule ->
                                     val num = rule.stationNumber
                                     val selected = manualStation == num
-                                    val accent = stationAccentColor(rule.badgeNumber ?: num, isDark)
+                                    val accent = stationAccentColor(num, isDark)
                                     val chipBg by animateColorAsState(
                                         targetValue = if (selected) accent else accent.copy(alpha = 0.14f),
                                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
@@ -747,9 +738,8 @@ fun AddOrPastePickupDialog(
                                             .padding(horizontal = 10.dp, vertical = 7.dp)
                                     ) {
                                         StationBadgeSymbol(
-                                            badgeNumber = rule.badgeNumber,
                                             accentColor = chipFg,
-                                            size = 16.dp
+                                            size = 12.dp
                                         )
                                         Text(
                                             text = rule.displayName,
@@ -785,10 +775,9 @@ fun AddOrPastePickupDialog(
                                             .padding(horizontal = 10.dp, vertical = 7.dp)
                                     ) {
                                         StationBadgeSymbol(
-                                            badgeNumber = null,
                                             accentColor = chipFg,
                                             isUnclassified = true,
-                                            size = 16.dp
+                                            size = 12.dp
                                         )
                                         Text(
                                             text = "待分类快递房",
@@ -1021,6 +1010,7 @@ fun SmsOnboardingPermissionDialog(
     justUnlockedRestricted: Boolean,
     isSmsPermanentlyDenied: Boolean,
     onDismiss: () -> Unit,
+    onSelectStep: (SmsOnboardingStep) -> Unit = {},
     onOpenAppInfo: () -> Unit,
     onRequestSmsPermission: () -> Unit
 ) {
@@ -1036,7 +1026,11 @@ fun SmsOnboardingPermissionDialog(
                 OnboardingStepIndicatorRow(
                     step = step,
                     primaryColor = primaryColor,
-                    statusGreen = statusGreen
+                    statusGreen = statusGreen,
+                    onSelectStep = { target ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectStep(target)
+                    }
                 )
                 Spacer(modifier = Modifier.height(14.dp))
             }
@@ -1233,31 +1227,22 @@ fun SmsOnboardingPermissionDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                if (returnedWithoutLift) {
-                                    TextButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                TextButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (returnedWithoutLift) {
                                             onRequestSmsPermission()
-                                        },
-                                        shape = AppleCorners.InnerCardShape
-                                    ) {
-                                        Text(
-                                            text = "直接授权",
-                                            softWrap = false,
-                                            maxLines = 1
-                                        )
-                                    }
-                                } else {
-                                    TextButton(
-                                        onClick = onDismiss,
-                                        shape = AppleCorners.InnerCardShape
-                                    ) {
-                                        Text(
-                                            text = "暂不设置",
-                                            softWrap = false,
-                                            maxLines = 1
-                                        )
-                                    }
+                                        } else {
+                                            onSelectStep(SmsOnboardingStep.SMS_PERMISSION)
+                                        }
+                                    },
+                                    shape = AppleCorners.InnerCardShape
+                                ) {
+                                    Text(
+                                        text = if (returnedWithoutLift) "直接授权" else "我已解除，去授权",
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
                                 }
 
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -1447,7 +1432,8 @@ fun SmsOnboardingPermissionDialog(
 private fun OnboardingStepIndicatorRow(
     step: SmsOnboardingStep,
     primaryColor: Color,
-    statusGreen: Color
+    statusGreen: Color,
+    onSelectStep: (SmsOnboardingStep) -> Unit
 ) {
     val isStepTwo = step == SmsOnboardingStep.SMS_PERMISSION
     val mutedCircleBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
@@ -1488,7 +1474,13 @@ private fun OnboardingStepIndicatorRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(AppleCorners.PillShape)
+                .clickable { onSelectStep(SmsOnboardingStep.RESTRICTED_SETTINGS) }
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+        ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1534,7 +1526,13 @@ private fun OnboardingStepIndicatorRow(
                 .background(connectorColor)
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(AppleCorners.PillShape)
+                .clickable { onSelectStep(SmsOnboardingStep.SMS_PERMISSION) }
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+        ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -2084,12 +2082,7 @@ fun PickedUpHistoryDialog(
                         key = { it.id }
                     ) { item ->
                         val rule = rulesByNum[item.stationNumber]
-                        val badgeNum = if (item.stationNumber > 0) {
-                            if (rule != null) rule.badgeNumber else item.stationNumber
-                        } else {
-                            null
-                        }
-                        val accent = stationAccentColor(badgeNum ?: item.stationNumber, isDark)
+                        val accent = stationAccentColor(item.stationNumber, isDark)
                         val stationName = if (item.stationNumber > 0) {
                             rule?.displayName ?: "${item.stationNumber}号快递房"
                         } else {
@@ -2131,9 +2124,9 @@ fun PickedUpHistoryDialog(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     StationBadgeSymbol(
-                                        badgeNumber = badgeNum,
                                         accentColor = accent,
-                                        isUnclassified = item.stationNumber == 0
+                                        isUnclassified = item.stationNumber == 0,
+                                        size = 12.dp
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(

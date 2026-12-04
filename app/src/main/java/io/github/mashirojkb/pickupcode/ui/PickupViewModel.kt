@@ -230,11 +230,9 @@ class PickupViewModel(
             repository.updateStationNumber(itemId, stationNumber)
             val label = if (stationNumber > 0) {
                 val rule = settingsState.value.stationRules.firstOrNull { it.stationNumber == stationNumber }
-                val symbol = rule?.circleSymbol ?: PickupItemEntity.stationCircleSymbolFor(stationNumber)
-                val name = rule?.displayName ?: "${stationNumber}号快递房"
-                "$symbol $name"
+                rule?.displayName ?: "${stationNumber}号快递房"
             } else {
-                "？ 待分类快递房"
+                "待分类快递房"
             }
             showCapsuleToast("已归入 $label")
         }
@@ -378,6 +376,26 @@ class PickupViewModel(
         }
     }
 
+    fun setPickupSortMode(mode: io.github.mashirojkb.pickupcode.data.local.PickupSortMode) {
+        viewModelScope.launch {
+            settingsDataStore.setPickupSortMode(mode)
+            showCapsuleToast("已切换为：${mode.displayName}")
+        }
+    }
+
+    fun reorderStationPickupCodes(reorderedItemIds: List<Long>) {
+        val activePendingIds = itemsState.value.asSequence()
+            .filter { !it.isPickedUp }
+            .map { it.id }
+            .toSet()
+        viewModelScope.launch {
+            settingsDataStore.updateManualPickupOrderForStation(
+                reorderedStationIds = reorderedItemIds,
+                activePendingIds = activePendingIds
+            )
+        }
+    }
+
     fun exportStationRulesToClipboard(context: Context) {
         val rules = settingsState.value.stationRules
         val token = settingsDataStore.exportStationRulesToken(rules)
@@ -402,11 +420,8 @@ class PickupViewModel(
         viewModelScope.launch {
             val num = settingsDataStore.addStationRule(displayName, badgeNumber, keywords)
             repository.reapplyStationRules()
-            val symbol = badgeNumber?.takeIf { it in 1..20 }?.let {
-                PickupItemEntity.stationCircleSymbolFor(it)
-            } ?: "●"
             val trimmedName = displayName.trim().ifEmpty { "${num}号快递房" }
-            showCapsuleToast("已添加 $symbol $trimmedName")
+            showCapsuleToast("已添加 $trimmedName")
         }
     }
 
@@ -418,13 +433,13 @@ class PickupViewModel(
 
     fun deleteStationRule(stationNumber: Int) {
         viewModelScope.launch {
-            val symbol = settingsState.value.stationRules
+            val name = settingsState.value.stationRules
                 .firstOrNull { it.stationNumber == stationNumber }
-                ?.circleSymbol
-                ?: PickupItemEntity.stationCircleSymbolFor(stationNumber)
+                ?.displayName
+                ?: "${stationNumber}号快递房"
             settingsDataStore.removeStationRule(stationNumber)
             repository.reapplyStationRules()
-            showCapsuleToast("已删除 $symbol 快递房规则")
+            showCapsuleToast("已删除 $name 规则")
         }
     }
 
@@ -442,11 +457,11 @@ class PickupViewModel(
         viewModelScope.launch {
             settingsDataStore.addKeywordToStation(stationNumber, trimmed)
             repository.reapplyStationRules()
-            val symbol = settingsState.value.stationRules
+            val name = settingsState.value.stationRules
                 .firstOrNull { it.stationNumber == stationNumber }
-                ?.circleSymbol
-                ?: PickupItemEntity.stationCircleSymbolFor(stationNumber)
-            showCapsuleToast("已将「$trimmed」添加至 $symbol")
+                ?.displayName
+                ?: "${stationNumber}号快递房"
+            showCapsuleToast("已将「$trimmed」添加至 $name")
         }
     }
 
