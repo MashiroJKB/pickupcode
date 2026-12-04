@@ -34,6 +34,32 @@ data class StationRule(
 }
 
 /**
+ * 同一快递房内取件码的排序方式
+ */
+enum class PickupSortMode(
+    val key: String,
+    val displayName: String
+) {
+    NAME_ASC(
+        key = "name_asc",
+        displayName = "名称（A~Z）"
+    ),
+    ARRIVAL_TIME(
+        key = "arrival_time",
+        displayName = "到站时间"
+    ),
+    MANUAL(
+        key = "manual",
+        displayName = "手动排序"
+    );
+
+    companion object {
+        fun fromKey(raw: String?): PickupSortMode =
+            entries.firstOrNull { it.key == raw } ?: NAME_ASC
+    }
+}
+
+/**
  * 首页三大核心模块的展示顺序枚举（支持设置页长按拖动排序）
  */
 enum class HomeSectionType(
@@ -100,6 +126,8 @@ data class AppSettings(
     val showPinduoduoIdentityBanner: Boolean = true,
     val showJdIdentityBanner: Boolean = true,
     val showDouyinIdentityBanner: Boolean = true,
+    val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+    val manualPickupOrder: List<Long> = emptyList(),
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
 )
@@ -115,6 +143,8 @@ class SettingsDataStore(private val context: Context) {
         val showPinduoduo = prefs[KEY_SHOW_PINDUODUO_IDENTITY] ?: true
         val showJd = prefs[KEY_SHOW_JD_IDENTITY] ?: true
         val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: true
+        val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
+        val manualPickupOrder = parseManualPickupOrder(prefs[KEY_MANUAL_PICKUP_ORDER])
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
@@ -130,6 +160,8 @@ class SettingsDataStore(private val context: Context) {
             showPinduoduoIdentityBanner = showPinduoduo,
             showJdIdentityBanner = showJd,
             showDouyinIdentityBanner = showDouyin,
+            pickupSortMode = pickupSortMode,
+            manualPickupOrder = manualPickupOrder,
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules
         )
@@ -192,6 +224,30 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setHomeSectionOrder(order: List<HomeSectionType>) {
         context.dataStore.edit { prefs ->
             prefs[KEY_HOME_SECTION_ORDER] = HomeSectionType.serializeOrder(order)
+        }
+    }
+
+    suspend fun setPickupSortMode(mode: PickupSortMode) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PICKUP_SORT_MODE] = mode.key
+        }
+    }
+
+    /**
+     * 更新单个快递房内手动排序后的取件码 ID 顺序，并自动清理已核销/删除的过期 ID
+     */
+    suspend fun updateManualPickupOrderForStation(
+        reorderedStationIds: List<Long>,
+        activePendingIds: Set<Long>
+    ) {
+        context.dataStore.edit { prefs ->
+            val current = parseManualPickupOrder(prefs[KEY_MANUAL_PICKUP_ORDER])
+            val merged = mergeManualPickupOrder(
+                existingOrder = current,
+                reorderedStationIds = reorderedStationIds,
+                activePendingIds = activePendingIds
+            )
+            prefs[KEY_MANUAL_PICKUP_ORDER] = serializeManualPickupOrder(merged)
         }
     }
 
@@ -371,7 +427,32 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_JD_IDENTITY = booleanPreferencesKey("show_jd_identity_banner")
         private val KEY_SHOW_DOUYIN_IDENTITY = booleanPreferencesKey("show_douyin_identity_banner")
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
+        private val KEY_PICKUP_SORT_MODE = stringPreferencesKey("pickup_sort_mode_v1")
+        private val KEY_MANUAL_PICKUP_ORDER = stringPreferencesKey("manual_pickup_order_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
+
+        internal fun parseManualPickupOrder(raw: String?): List<Long> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split(",")
+                .mapNotNull { it.trim().toLongOrNull() }
+                .distinct()
+        }
+
+        internal fun serializeManualPickupOrder(order: List<Long>): String =
+            order.distinct().joinToString(",")
+
+        internal fun mergeManualPickupOrder(
+            existingOrder: List<Long>,
+            reorderedStationIds: List<Long>,
+            activePendingIds: Set<Long>
+        ): List<Long> {
+            val cleanedStationIds = reorderedStationIds.distinct()
+            val stationIdSet = cleanedStationIds.toSet()
+            val retainedOthers = existingOrder.filter { id ->
+                id !in stationIdSet && (activePendingIds.isEmpty() || id in activePendingIds)
+            }
+            return retainedOthers + cleanedStationIds
+        }
 
         private val CHINESE_NUMERALS = mapOf(
             1 to "一",

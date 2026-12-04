@@ -195,6 +195,44 @@ data class PickupItemEntity(
             compareCodesNaturally(a.code, b.code)
         }
 
+        /**
+         * 按到站时间（收到短信的时间）从新到旧排序
+         */
+        val ArrivalTimeComparator: Comparator<PickupItemEntity> =
+            compareByDescending<PickupItemEntity> { it.createdAt }
+                .thenByDescending { it.id }
+
+        /**
+         * 根据用户设置的排序方式对同一快递房内的取件码进行排序：
+         * - NAME_ASC：按名称（A~Z + 数字大小，如 11 > 2）自然升序
+         * - ARRIVAL_TIME：按收到短信时间从新到旧
+         * - MANUAL：按用户手动拖拽顺序排列；新到达未排序项默认按到站时间从新到旧置顶
+         */
+        fun sortItems(
+            items: List<PickupItemEntity>,
+            sortMode: PickupSortMode,
+            manualOrderIds: List<Long> = emptyList()
+        ): List<PickupItemEntity> {
+            if (items.size <= 1) return items
+            return when (sortMode) {
+                PickupSortMode.NAME_ASC -> items.sortedWith(NaturalCodeComparator)
+                PickupSortMode.ARRIVAL_TIME -> items.sortedWith(ArrivalTimeComparator)
+                PickupSortMode.MANUAL -> {
+                    val orderIndex = manualOrderIds.withIndex().associate { it.value to it.index }
+                    items.sortedWith { a, b ->
+                        val idxA = orderIndex[a.id]
+                        val idxB = orderIndex[b.id]
+                        when {
+                            idxA != null && idxB != null -> idxA.compareTo(idxB)
+                            idxA == null && idxB != null -> -1
+                            idxA != null && idxB == null -> 1
+                            else -> ArrivalTimeComparator.compare(a, b)
+                        }
+                    }
+                }
+            }
+        }
+
         fun stationCircleSymbolFor(number: Int): String = when (number) {
             in 1..20 -> (0x2460 + number - 1).toChar().toString() // ① ~ ⑳
             else -> "？"

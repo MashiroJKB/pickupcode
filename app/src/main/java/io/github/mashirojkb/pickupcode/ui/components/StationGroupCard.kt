@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,16 +37,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,19 +67,17 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import android.graphics.Paint as AndroidPaint
-import android.graphics.Rect as AndroidRect
-import android.graphics.Typeface as AndroidTypeface
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
@@ -137,93 +143,29 @@ private val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response = 
 private val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
 private val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
 
-internal data class StationBadgeLayout(
-    val outerDiameterPx: Float,
-    val strokeWidthPx: Float,
-    val circleRadiusPx: Float,
-    val solidCircleRadiusPx: Float,
-    val textSizePx: Float,
-    val letterSpacing: Float
-)
-
 /**
- * 计算自绘矢量圆形序号徽章的像素级几何参数：
- * - 圆环外径固定占容器的 90%，留出抗锯齿边距，杜绝任何机型/字号下的裁切；
- * - 单位数（1~9 / ?）与两位数（10~20）分别自适应字号与字距，配合 getTextBounds 实现墨迹精确居中。
- */
-internal fun computeStationBadgeLayout(
-    boxSizePx: Float,
-    label: String
-): StationBadgeLayout {
-    val safeSize = boxSizePx.coerceAtLeast(1f)
-    val outerDiameterPx = safeSize * 0.90f
-    val strokeWidthPx = (safeSize * 0.082f).coerceAtLeast(1.2f)
-    val circleRadiusPx = ((outerDiameterPx - strokeWidthPx) / 2f).coerceAtLeast(1f)
-    val solidCircleRadiusPx = safeSize * 0.39f
-    val isTwoDigit = label.length >= 2
-    val textSizePx = outerDiameterPx * if (isTwoDigit) 0.47f else 0.57f
-    val letterSpacing = if (isTwoDigit) -0.04f else 0f
-    return StationBadgeLayout(
-        outerDiameterPx = outerDiameterPx,
-        strokeWidthPx = strokeWidthPx,
-        circleRadiusPx = circleRadiusPx,
-        solidCircleRadiusPx = solidCircleRadiusPx,
-        textSizePx = textSizePx,
-        letterSpacing = letterSpacing
-    )
-}
-
-/**
- * 统一的快递房前缀序号/实心圆组件（主页、弹窗与设置页共用）：
- * 摒弃依赖系统字体的 Unicode 带圈字符 ①~⑳，改用矢量圆环 + getTextBounds 墨迹居中数字，
- * 彻底避免不同厂商字体、自定义圆体或系统大字号导致的圆圈被截断、下沉、变形问题。
+ * 统一的快递房前缀主题色圆点组件（主页、弹窗与设置页共用）：
+ * 去除易受字体影响的 ①② 编号，保留纯净的主题色视觉色点。
  */
 @Composable
 fun StationBadgeSymbol(
-    badgeNumber: Int?,
+    badgeNumber: Int? = null,
     accentColor: Color,
     isUnclassified: Boolean = false,
-    size: Dp = 22.dp,
+    size: Dp = 14.dp,
     modifier: Modifier = Modifier
 ) {
-    val label = when {
-        isUnclassified -> "?"
-        badgeNumber != null && badgeNumber in 1..20 -> badgeNumber.toString()
-        else -> null
-    }
-    val textPaint = remember {
-        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            typeface = AndroidTypeface.create(AndroidTypeface.SANS_SERIF, AndroidTypeface.BOLD)
-            textAlign = AndroidPaint.Align.LEFT
-        }
-    }
-    val textBounds = remember { AndroidRect() }
-
-    Canvas(modifier = modifier.size(size)) {
-        val layout = computeStationBadgeLayout(this.size.minDimension, label.orEmpty())
-        if (label != null) {
-            drawCircle(
-                color = accentColor,
-                radius = layout.circleRadiusPx,
-                center = center,
-                style = Stroke(width = layout.strokeWidthPx)
-            )
-            textPaint.color = accentColor.toArgb()
-            textPaint.textSize = layout.textSizePx
-            textPaint.letterSpacing = layout.letterSpacing
-            textPaint.getTextBounds(label, 0, label.length, textBounds)
-            val drawX = center.x - (textBounds.left + textBounds.right) / 2f
-            val drawY = center.y - (textBounds.top + textBounds.bottom) / 2f
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawText(label, drawX, drawY, textPaint)
-            }
-        } else {
-            drawCircle(
-                color = accentColor,
-                radius = layout.solidCircleRadiusPx,
-                center = center
-            )
-        }
+    val dotSize = (size * 0.72f).coerceAtLeast(8.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(size)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(dotSize)
+                .clip(CircleShape)
+                .background(accentColor)
+        )
     }
 }
 
@@ -238,6 +180,7 @@ fun StationGroupCard(
     items: List<PickupItemEntity>,
     selectedItemIds: Set<Long>,
     isShareSelectionMode: Boolean = false,
+    isManualSortMode: Boolean = false,
     isExpanded: Boolean = true,
     onToggleExpand: () -> Unit = {},
     onToggleSelectItem: (PickupItemEntity) -> Unit,
@@ -245,11 +188,31 @@ fun StationGroupCard(
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
     onQuickAddToStation: () -> Unit,
+    onReorderItems: (List<Long>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val accentColor = stationAccentColor(badgeNumber ?: stationNumber, isDark)
+    val density = LocalDensity.current
+    val accentColor = stationAccentColor(stationNumber, isDark)
+    val allowManualDrag = isManualSortMode && !isShareSelectionMode && items.size > 1
+    var localItems by remember(stationNumber) { mutableStateOf(items) }
+    var draggingItemId by remember(stationNumber) { mutableStateOf<Long?>(null) }
+    var dragOffsetY by remember(stationNumber) { mutableFloatStateOf(0f) }
+    var itemRowHeightPx by remember(stationNumber) { mutableIntStateOf(with(density) { 68.dp.roundToPx() }) }
+    val itemSpacingPx = remember(density) { with(density) { 9.dp.toPx() } }
+    val latestOnReorderItems by rememberUpdatedState(onReorderItems)
+    val latestPersistedIds by rememberUpdatedState(items.map { it.id })
+
+    LaunchedEffect(items, allowManualDrag) {
+        if (draggingItemId == null || !allowManualDrag) {
+            localItems = items
+            if (!allowManualDrag) {
+                draggingItemId = null
+                dragOffsetY = 0f
+            }
+        }
+    }
     // 展开为倒三角（180° ▼ 尖朝下），收起时顺时针旋转 90° 至左三角（270° ◀ 尖朝左），采用 Folme 弹力弹簧与卡片同步呼应
     val triangleRotationState = animateFloatAsState(
         targetValue = if (isExpanded) 180f else 270f,
@@ -299,12 +262,11 @@ fun StationGroupCard(
                 modifier = Modifier.weight(1f)
             ) {
                 StationBadgeSymbol(
-                    badgeNumber = badgeNumber,
                     accentColor = accentColor,
                     isUnclassified = stationNumber == 0
                 )
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
                 Column {
                     Text(
@@ -459,17 +421,106 @@ fun StationGroupCard(
                         .padding(top = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    for (item in items) {
+                    val displayedItems = if (allowManualDrag) localItems else items
+                    for (item in displayedItems) {
                         key(item.id) {
+                            val isDragging = draggingItemId == item.id
+                            val dragScale by animateFloatAsState(
+                                targetValue = if (isDragging) 1.025f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.85f,
+                                    stiffness = 500f
+                                ),
+                                label = "pickup_item_drag_scale"
+                            )
+                            val dragHandleModifier = if (allowManualDrag) {
+                                Modifier.pointerInput(item.id, allowManualDrag) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            draggingItemId = item.id
+                                            dragOffsetY = 0f
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragOffsetY += dragAmount
+                                            val stepPx = itemRowHeightPx + itemSpacingPx
+                                            if (stepPx > 0f) {
+                                                while (dragOffsetY > stepPx * 0.55f) {
+                                                    val idx = localItems.indexOfFirst { it.id == item.id }
+                                                    if (idx == -1 || idx >= localItems.lastIndex) break
+                                                    val mutable = localItems.toMutableList()
+                                                    val moved = mutable.removeAt(idx)
+                                                    mutable.add(idx + 1, moved)
+                                                    localItems = mutable
+                                                    dragOffsetY -= stepPx
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                                while (dragOffsetY < -stepPx * 0.55f) {
+                                                    val idx = localItems.indexOfFirst { it.id == item.id }
+                                                    if (idx <= 0) break
+                                                    val mutable = localItems.toMutableList()
+                                                    val moved = mutable.removeAt(idx)
+                                                    mutable.add(idx - 1, moved)
+                                                    localItems = mutable
+                                                    dragOffsetY += stepPx
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                                val currentIdx = localItems.indexOfFirst { it.id == item.id }
+                                                if (currentIdx == 0 && dragOffsetY < -stepPx * 0.25f) {
+                                                    dragOffsetY = -stepPx * 0.25f
+                                                } else if (currentIdx == localItems.lastIndex && dragOffsetY > stepPx * 0.25f) {
+                                                    dragOffsetY = stepPx * 0.25f
+                                                }
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            val finalIds = localItems.map { it.id }
+                                            draggingItemId = null
+                                            dragOffsetY = 0f
+                                            if (finalIds != latestPersistedIds) {
+                                                latestOnReorderItems(finalIds)
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            val finalIds = localItems.map { it.id }
+                                            draggingItemId = null
+                                            dragOffsetY = 0f
+                                            if (finalIds != latestPersistedIds) {
+                                                latestOnReorderItems(finalIds)
+                                            }
+                                        }
+                                    )
+                                }
+                            } else {
+                                Modifier
+                            }
+
                             PickupItemCard(
                                 item = item,
                                 isSelected = item.id in selectedItemIds,
                                 isShareSelectionMode = isShareSelectionMode,
+                                showDragHandle = allowManualDrag,
+                                dragHandleModifier = dragHandleModifier,
                                 accentColor = accentColor,
                                 onToggleSelect = { onToggleSelectItem(item) },
                                 onLongPress = { onLongPressItem(item) },
                                 onClickMoreActions = { onClickMoreActions(item) },
-                                onClickProductRemark = { onClickProductRemark(item) }
+                                onClickProductRemark = { onClickProductRemark(item) },
+                                modifier = Modifier
+                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .onGloballyPositioned { coords ->
+                                        if (coords.size.height > 0) {
+                                            itemRowHeightPx = coords.size.height
+                                        }
+                                    }
+                                    .graphicsLayer {
+                                        if (isDragging) {
+                                            translationY = dragOffsetY
+                                        }
+                                        scaleX = dragScale
+                                        scaleY = dragScale
+                                    }
                             )
                         }
                     }
@@ -488,6 +539,8 @@ fun PickupItemCard(
     item: PickupItemEntity,
     isSelected: Boolean,
     isShareSelectionMode: Boolean = false,
+    showDragHandle: Boolean = false,
+    dragHandleModifier: Modifier = Modifier,
     accentColor: Color,
     onToggleSelect: () -> Unit,
     onLongPress: () -> Unit,
@@ -645,6 +698,22 @@ fun PickupItemCard(
                     contentDescription = "备注商品",
                     tint = accentColor,
                     modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+
+        if (showDragHandle) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = dragHandleModifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DragHandle,
+                    contentDescription = "按住拖动排序",
+                    tint = accentColor.copy(alpha = 0.85f),
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

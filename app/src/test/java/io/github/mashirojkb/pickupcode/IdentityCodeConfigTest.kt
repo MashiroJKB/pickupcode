@@ -3,6 +3,8 @@ package io.github.mashirojkb.pickupcode
 import android.content.Intent
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
+import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
 import io.github.mashirojkb.pickupcode.ui.components.DOCK_TRAVEL_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.DockPhysicsController
@@ -10,7 +12,6 @@ import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.PhysicsSpring
 import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import io.github.mashirojkb.pickupcode.ui.components.computeLensRectPx
-import io.github.mashirojkb.pickupcode.ui.components.computeStationBadgeLayout
 import io.github.mashirojkb.pickupcode.ui.components.computeStationElasticTransform
 import io.github.mashirojkb.pickupcode.ui.components.computeWobbleTarget
 import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
@@ -322,22 +323,41 @@ class IdentityCodeConfigTest {
     }
 
     @Test
-    fun `validates vector station badge geometry never clips outer ring across sizes and digits`() {
-        val boxPx = 66f // 22dp @ 3x density
-        val singleDigit = computeStationBadgeLayout(boxPx, "1")
-        val twoDigit = computeStationBadgeLayout(boxPx, "20")
-        val question = computeStationBadgeLayout(boxPx, "?")
-        val smallChip = computeStationBadgeLayout(48f, "12")
+    fun `supports name arrival time and manual pickup code sorting modes`() {
+        val items = listOf(
+            PickupItemEntity(id = 1L, code = "A11-1-2", stationNumber = 1, rawMessage = "", createdAt = 1_000L),
+            PickupItemEntity(id = 2L, code = "A2-1-5", stationNumber = 1, rawMessage = "", createdAt = 3_000L),
+            PickupItemEntity(id = 3L, code = "B1-1-1", stationNumber = 1, rawMessage = "", createdAt = 2_000L),
+            PickupItemEntity(id = 4L, code = "2-1-1", stationNumber = 1, rawMessage = "", createdAt = 4_000L)
+        )
 
-        // 外圆描边最外沿严格落在容器内（保留 >= 5% 安全边距，彻底避免截断）
-        assertTrue(singleDigit.circleRadiusPx * 2f + singleDigit.strokeWidthPx <= boxPx * 0.91f)
-        assertTrue(twoDigit.circleRadiusPx * 2f + twoDigit.strokeWidthPx <= boxPx * 0.91f)
-        assertTrue(smallChip.circleRadiusPx * 2f + smallChip.strokeWidthPx <= 48f * 0.91f)
+        // 1. 名称（A~Z）+ 数字大小自然排序
+        assertEquals(
+            listOf("2-1-1", "A2-1-5", "A11-1-2", "B1-1-1"),
+            PickupItemEntity.sortItems(items, PickupSortMode.NAME_ASC).map { it.code }
+        )
 
-        // 两位数自动收窄字号与字距，单位数与问号保持一致视觉比例
-        assertTrue(twoDigit.textSizePx < singleDigit.textSizePx)
-        assertTrue(twoDigit.letterSpacing < 0f)
-        assertEquals(singleDigit.textSizePx, question.textSizePx, 0.001f)
-        assertEquals(0f, singleDigit.letterSpacing, 0.001f)
+        // 2. 到站时间（按收到短信时间从新到旧）
+        assertEquals(
+            listOf(4L, 2L, 3L, 1L),
+            PickupItemEntity.sortItems(items, PickupSortMode.ARRIVAL_TIME).map { it.id }
+        )
+
+        // 3. 手动排序（新到达未记录 ID 置顶，其余严格按手动拖拽顺序）
+        assertEquals(
+            listOf(4L, 3L, 1L, 2L),
+            PickupItemEntity.sortItems(items, PickupSortMode.MANUAL, manualOrderIds = listOf(3L, 1L, 2L)).map { it.id }
+        )
+
+        // 4. 手动排序合并持久化与过期 ID 清理
+        val merged = SettingsDataStore.mergeManualPickupOrder(
+            existingOrder = listOf(99L, 10L, 1L, 2L),
+            reorderedStationIds = listOf(2L, 1L),
+            activePendingIds = setOf(10L, 1L, 2L)
+        )
+        assertEquals(listOf(10L, 2L, 1L), merged)
+        assertEquals(PickupSortMode.NAME_ASC, PickupSortMode.fromKey("unknown"))
+        assertEquals(PickupSortMode.ARRIVAL_TIME, PickupSortMode.fromKey("arrival_time"))
+        assertEquals(PickupSortMode.MANUAL, PickupSortMode.fromKey("manual"))
     }
 }

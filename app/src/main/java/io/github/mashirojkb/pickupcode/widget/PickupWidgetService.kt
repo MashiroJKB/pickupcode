@@ -130,24 +130,22 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 .map { (stationNum, groupItems) ->
                     val rule = rulesByNum[stationNum]
                     val stationLabel = if (stationNum > 0) {
-                        val symbol = rule?.circleSymbol ?: PickupItemEntity.stationCircleSymbolFor(stationNum)
-                        val name = rule?.displayName ?: "${stationNum}号快递房"
-                        "$symbol $name"
+                        rule?.displayName ?: "${stationNum}号快递房"
                     } else {
-                        "？ 待分类快递房"
+                        "待分类快递房"
                     }
-                    stationLabel to groupItems.sortedWith(PickupItemEntity.NaturalCodeComparator)
+                    stationLabel to PickupItemEntity.sortItems(
+                        items = groupItems,
+                        sortMode = settings.pickupSortMode,
+                        manualOrderIds = settings.manualPickupOrder
+                    )
                 }
 
             val rows = buildGroupedWidgetRows(
                 groupedStations = sortedGroups,
                 maxRows = MAX_WIDGET_ROWS,
                 colorKeyResolver = { item ->
-                    if (item.stationNumber > 0) {
-                        rulesByNum[item.stationNumber]?.badgeNumber ?: item.stationNumber
-                    } else {
-                        0
-                    }
+                    if (item.stationNumber > 0) item.stationNumber else 0
                 }
             )
             WidgetSnapshot(
