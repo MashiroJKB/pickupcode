@@ -91,7 +91,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
-import io.github.mashirojkb.pickupcode.ui.components.StationBadgeSymbol
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
@@ -195,8 +194,6 @@ fun RawMessageDetailDialog(
     onDelete: (PickupItemEntity) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val matchedRule = stationRules.firstOrNull { it.stationNumber == item.stationNumber }
-    val accent = stationAccentColor(item.stationNumber, isDark)
     val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val stationRowState = rememberLazyListState()
 
@@ -218,32 +215,22 @@ fun RawMessageDetailDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    StationBadgeSymbol(
-                        accentColor = accent,
-                        isUnclassified = item.stationNumber == 0
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.code,
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.code,
                             style = PickupCodeMonospaceStyle.copy(fontSize = 20.sp),
                             color = MaterialTheme.colorScheme.onSurface,
                             softWrap = false,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = dateFormat.format(Date(item.createdAt)),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            softWrap = false,
-                            maxLines = 1
-                        )
-                    }
+                    Text(
+                        text = dateFormat.format(Date(item.createdAt)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
 
                 IconButton(onClick = onDismiss) {
@@ -320,19 +307,14 @@ fun RawMessageDetailDialog(
                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         label = "detail_station_chip_fg"
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                             .clip(AppleCorners.SmallElementShape)
                             .clickable { onChangeStation(num) }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        StationBadgeSymbol(
-                            accentColor = chipTextColor,
-                            size = 12.dp
-                        )
                         Text(
                             text = rule.displayName,
                             style = MaterialTheme.typography.labelMedium.copy(
@@ -357,20 +339,14 @@ fun RawMessageDetailDialog(
                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         label = "detail_station_0_fg"
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                             .clip(AppleCorners.SmallElementShape)
                             .clickable { onChangeStation(0) }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        StationBadgeSymbol(
-                            accentColor = chipTextColor,
-                            isUnclassified = true,
-                            size = 12.dp
-                        )
                         Text(
                             text = "待分类快递房",
                             style = MaterialTheme.typography.labelMedium.copy(
@@ -599,20 +575,13 @@ fun AddOrPastePickupDialog(
                     maxLines = 1
                 )
                 if (targetStationName != null && initialStationNumber != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    Box(
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .clip(AppleCorners.PillShape)
                             .background(targetStationAccent.copy(alpha = 0.14f))
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
-                        StationBadgeSymbol(
-                            accentColor = targetStationAccent,
-                            isUnclassified = initialStationNumber == 0,
-                            size = 12.dp
-                        )
                         Text(
                             text = targetStationName,
                             style = MaterialTheme.typography.labelMedium.copy(
@@ -728,19 +697,14 @@ fun AddOrPastePickupDialog(
                                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         label = "manual_station_chip_fg"
                                     )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                                             .clip(AppleCorners.SmallElementShape)
                                             .clickable { manualStation = num }
                                             .padding(horizontal = 10.dp, vertical = 7.dp)
                                     ) {
-                                        StationBadgeSymbol(
-                                            accentColor = chipFg,
-                                            size = 12.dp
-                                        )
                                         Text(
                                             text = rule.displayName,
                                             style = MaterialTheme.typography.labelMedium.copy(
@@ -765,20 +729,14 @@ fun AddOrPastePickupDialog(
                                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         label = "manual_station_0_fg"
                                     )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                                             .clip(AppleCorners.SmallElementShape)
                                             .clickable { manualStation = 0 }
                                             .padding(horizontal = 10.dp, vertical = 7.dp)
                                     ) {
-                                        StationBadgeSymbol(
-                                            accentColor = chipFg,
-                                            isUnclassified = true,
-                                            size = 12.dp
-                                        )
                                         Text(
                                             text = "待分类快递房",
                                             style = MaterialTheme.typography.labelMedium.copy(
@@ -2119,27 +2077,17 @@ fun PickedUpHistoryDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Text(
+                                    text = stationName,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    ),
+                                    color = accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
-                                ) {
-                                    StationBadgeSymbol(
-                                        accentColor = accent,
-                                        isUnclassified = item.stationNumber == 0,
-                                        size = 12.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stationName,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp
-                                        ),
-                                        color = accent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                )
 
                                 Spacer(modifier = Modifier.width(8.dp))
 

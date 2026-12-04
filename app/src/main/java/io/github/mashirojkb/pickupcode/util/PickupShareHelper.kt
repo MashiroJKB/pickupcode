@@ -312,13 +312,9 @@ object PickupShareHelper {
             canvas.drawPath(cardPath, cardFillPaint)
             canvas.drawPath(cardPath, cardBorderPaint)
 
-            // 快递房标题行（与 StationGroupCard 水平缩进与主题色圆点比例一致，不展示 ①② 编号）
+            // 快递房标题行（直接左对齐显示名称，不展示序号与圆点）
             val headerCenterY = cursorY + cardInnerPad + groupHeaderH / 2f
-            val badgeStartX = outerPad + cardInnerPad + headerHorizontalInset
-            val badgeBoxW = 14f * dp
-            val badgeCenterX = badgeStartX + badgeBoxW / 2f
-            pillBgPaint.color = accentColor
-            canvas.drawCircle(badgeCenterX, headerCenterY, 5.2f * dp, pillBgPaint)
+            val titleStartX = outerPad + cardInnerPad + headerHorizontalInset
 
             val countText = "${group.items.size} 件"
             pillTextPaint.textSize = 12f * dp
@@ -338,7 +334,6 @@ object PickupShareHelper {
             val gpBaseY = groupPillRect.centerY() - (pillTextPaint.descent() + pillTextPaint.ascent()) / 2f
             canvas.drawText(countText, groupPillRect.left + groupPillPadX, gpBaseY, pillTextPaint)
 
-            val titleStartX = badgeStartX + badgeBoxW + 10f * dp
             val maxTitleW = (groupPillRect.left - titleStartX - 8f * dp).coerceAtLeast(80f * dp)
             val ellipsizedStation = TextUtils.ellipsize(
                 group.displayName,
