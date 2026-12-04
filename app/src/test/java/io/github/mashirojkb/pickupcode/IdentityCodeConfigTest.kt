@@ -400,4 +400,27 @@ class IdentityCodeConfigTest {
         assertTrue(extremeOverTop <= mildOverTop && extremeOverTop >= -18f)
         assertTrue(extremeOverBottom > 200f && extremeOverBottom <= 218f)
     }
+
+    @Test
+    fun `computes exact scroll to top distance across variable height cards`() {
+        // 模拟设置页变高卡片：0=180px, 1=340px, 2=780px, 3=1920px，间距 48px
+        val known = mapOf(0 to 180, 1 to 340, 2 to 780, 3 to 1920)
+        assertEquals(
+            0f,
+            computeExactScrollToTopDistancePx(0, 0, known, itemSpacingPx = 48, fallbackItemHeightPx = 500),
+            0.001f
+        )
+        // 当前位于第 4 项且偏移 250px：精确距离 = (180+48) + (340+48) + (780+48) + (1920+48) + 250 = 3662
+        assertEquals(
+            3662f,
+            computeExactScrollToTopDistancePx(4, 250, known, itemSpacingPx = 48, fallbackItemHeightPx = 500),
+            0.001f
+        )
+        // 未记录高度项按 fallback 兜底
+        assertEquals(
+            180f + 48f + 500f + 48f + 100f,
+            computeExactScrollToTopDistancePx(2, 100, mapOf(0 to 180), itemSpacingPx = 48, fallbackItemHeightPx = 500),
+            0.001f
+        )
+    }
 }
