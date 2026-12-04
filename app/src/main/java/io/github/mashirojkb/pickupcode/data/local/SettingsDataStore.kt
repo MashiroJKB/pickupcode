@@ -48,10 +48,6 @@ enum class PickupSortMode(
     ARRIVAL_TIME(
         key = "arrival_time",
         displayName = "到站时间"
-    ),
-    MANUAL(
-        key = "manual",
-        displayName = "手动排序"
     );
 
     companion object {
@@ -129,7 +125,6 @@ data class AppSettings(
     val showDouyinIdentityBanner: Boolean = true,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
-    val manualPickupOrder: List<Long> = emptyList(),
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
 ) {
@@ -160,7 +155,6 @@ class SettingsDataStore(private val context: Context) {
         val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: true
         val identityCodeOrder = parseIdentityCodeOrder(prefs[KEY_IDENTITY_CODE_ORDER])
         val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
-        val manualPickupOrder = parseManualPickupOrder(prefs[KEY_MANUAL_PICKUP_ORDER])
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
@@ -178,7 +172,6 @@ class SettingsDataStore(private val context: Context) {
             showDouyinIdentityBanner = showDouyin,
             identityCodeOrder = identityCodeOrder,
             pickupSortMode = pickupSortMode,
-            manualPickupOrder = manualPickupOrder,
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules
         )
@@ -253,24 +246,6 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setPickupSortMode(mode: PickupSortMode) {
         context.dataStore.edit { prefs ->
             prefs[KEY_PICKUP_SORT_MODE] = mode.key
-        }
-    }
-
-    /**
-     * 更新单个快递房内手动排序后的取件码 ID 顺序，并自动清理已核销/删除的过期 ID
-     */
-    suspend fun updateManualPickupOrderForStation(
-        reorderedStationIds: List<Long>,
-        activePendingIds: Set<Long>
-    ) {
-        context.dataStore.edit { prefs ->
-            val current = parseManualPickupOrder(prefs[KEY_MANUAL_PICKUP_ORDER])
-            val merged = mergeManualPickupOrder(
-                existingOrder = current,
-                reorderedStationIds = reorderedStationIds,
-                activePendingIds = activePendingIds
-            )
-            prefs[KEY_MANUAL_PICKUP_ORDER] = serializeManualPickupOrder(merged)
         }
     }
 
@@ -452,7 +427,6 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_IDENTITY_CODE_ORDER = stringPreferencesKey("identity_code_order_v1")
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
         private val KEY_PICKUP_SORT_MODE = stringPreferencesKey("pickup_sort_mode_v1")
-        private val KEY_MANUAL_PICKUP_ORDER = stringPreferencesKey("manual_pickup_order_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
 
         internal fun normalizeIdentityCodeOrder(order: List<IdentityCodeType>): List<IdentityCodeType> {
@@ -471,29 +445,6 @@ class SettingsDataStore(private val context: Context) {
 
         internal fun serializeIdentityCodeOrder(order: List<IdentityCodeType>): String =
             normalizeIdentityCodeOrder(order).joinToString(",") { it.name }
-
-        internal fun parseManualPickupOrder(raw: String?): List<Long> {
-            if (raw.isNullOrBlank()) return emptyList()
-            return raw.split(",")
-                .mapNotNull { it.trim().toLongOrNull() }
-                .distinct()
-        }
-
-        internal fun serializeManualPickupOrder(order: List<Long>): String =
-            order.distinct().joinToString(",")
-
-        internal fun mergeManualPickupOrder(
-            existingOrder: List<Long>,
-            reorderedStationIds: List<Long>,
-            activePendingIds: Set<Long>
-        ): List<Long> {
-            val cleanedStationIds = reorderedStationIds.distinct()
-            val stationIdSet = cleanedStationIds.toSet()
-            val retainedOthers = existingOrder.filter { id ->
-                id !in stationIdSet && (activePendingIds.isEmpty() || id in activePendingIds)
-            }
-            return retainedOthers + cleanedStationIds
-        }
 
         private val CHINESE_NUMERALS = mapOf(
             1 to "一",

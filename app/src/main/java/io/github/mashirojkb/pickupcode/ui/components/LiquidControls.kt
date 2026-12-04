@@ -1,15 +1,17 @@
 package io.github.mashirojkb.pickupcode.ui.components
 
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,25 +61,44 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 
 /**
- * 全局统一的液态玻璃胶囊动效曲线（借鉴 compose-miuix-ui/miuix GlassMotion & iOS Dynamic Island）：
- * 顶栏胶囊、底栏多模式形变、撤销胶囊、顶部轻提示与快递房按钮共享同一套物理响应节奏，彻底消除割裂感。
+ * 全局统一的液态玻璃胶囊动效体系（源自 fornewid/material-motion-compose MaterialFadeThrough）：
+ * - 前 35% 时长旧元素以 FastOutLinearInEasing 干净退场至零不透明，后 65% 新元素以 LinearOutSlowInEasing 配合微缩绽放进场；
+ * - 禁用同时占位的 SizeTransform，从根源杜绝顶栏胶囊碰撞越界、底栏双层玻璃重影及阴影叠加发灰。
  */
-internal val CAPSULE_MOTION_SPRING: SpringSpec<Float> = folmeSpringSpec(
-    damping = 0.88f,
-    response = 0.30f,
-    visibilityThreshold = 0.001f
-)
-internal val CAPSULE_INT_SIZE_SPRING: SpringSpec<IntSize> = spring(
-    dampingRatio = 0.90f,
-    stiffness = 438f
-)
-internal val CAPSULE_INT_OFFSET_SPRING: SpringSpec<IntOffset> = spring(
-    dampingRatio = 0.88f,
-    stiffness = 438f
-)
-internal val GLASS_FADE_IN_EASING: Easing = CubicBezierEasing(0.39f, 0.575f, 0.565f, 1f)
-internal val GLASS_FADE_OUT_EASING: Easing = Easing { fraction ->
-    1f - GLASS_FADE_IN_EASING.transform(1f - fraction)
+internal const val FADE_THROUGH_OUTGOING_RATIO = 0.35f
+
+internal fun materialFadeThrough(
+    durationMillis: Int = 240,
+    initialScale: Float = 0.92f,
+    transformOrigin: TransformOrigin = TransformOrigin.Center
+): ContentTransform {
+    val outgoingMs = (durationMillis * FADE_THROUGH_OUTGOING_RATIO).toInt().coerceAtLeast(1)
+    val incomingMs = (durationMillis - outgoingMs).coerceAtLeast(1)
+    return ContentTransform(
+        targetContentEnter = fadeIn(
+            animationSpec = tween(
+                durationMillis = incomingMs,
+                delayMillis = outgoingMs,
+                easing = LinearOutSlowInEasing
+            )
+        ) + scaleIn(
+            initialScale = initialScale,
+            transformOrigin = transformOrigin,
+            animationSpec = tween(
+                durationMillis = incomingMs,
+                delayMillis = outgoingMs,
+                easing = LinearOutSlowInEasing
+            )
+        ),
+        initialContentExit = fadeOut(
+            animationSpec = tween(
+                durationMillis = outgoingMs,
+                delayMillis = 0,
+                easing = FastOutLinearInEasing
+            )
+        ),
+        sizeTransform = null
+    )
 }
 
 /**

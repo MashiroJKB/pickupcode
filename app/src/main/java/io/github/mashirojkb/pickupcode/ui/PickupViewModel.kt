@@ -65,9 +65,6 @@ class PickupViewModel(
     private val _capsuleToastMessage = MutableStateFlow<String?>(null)
     val capsuleToastMessage: StateFlow<String?> = _capsuleToastMessage.asStateFlow()
 
-    private val _isRefreshingSms = MutableStateFlow(false)
-    val isRefreshingSms: StateFlow<Boolean> = _isRefreshingSms.asStateFlow()
-
     private var toastJob: Job? = null
     private var undoTimerJob: Job? = null
     private var undoGeneration: Long = 0L
@@ -81,15 +78,6 @@ class PickupViewModel(
             delay(2500L)
             _capsuleToastMessage.value = null
         }
-    }
-
-    /**
-     * 立即收起顶部轻提示胶囊（如连续下拉刷新时避免旧提示遮挡扫描胶囊）
-     */
-    fun clearCapsuleToast() {
-        toastJob?.cancel()
-        toastJob = null
-        _capsuleToastMessage.value = null
     }
 
     /**
@@ -108,35 +96,6 @@ class PickupViewModel(
                 }
             } finally {
                 isSmsScanRunning = false
-            }
-        }
-    }
-
-    /**
-     * 首页下拉手动刷新：重新扫描最近 7 天短信并给出明确胶囊反馈
-     */
-    fun refreshSmsManually(context: Context) {
-        if (_isRefreshingSms.value) return
-        clearCapsuleToast()
-        viewModelScope.launch {
-            _isRefreshingSms.value = true
-            isSmsScanRunning = true
-            val startedAt = System.currentTimeMillis()
-            try {
-                val count = repository.scanRecentSmsInbox(context)
-                lastSmsScanCompletedAtMs = System.currentTimeMillis()
-                val elapsed = System.currentTimeMillis() - startedAt
-                if (elapsed < 420L) {
-                    delay(420L - elapsed)
-                }
-                if (count > 0) {
-                    showCapsuleToast("已同步 $count 条新取件码")
-                } else {
-                    showCapsuleToast("已是最新，暂无新取件码")
-                }
-            } finally {
-                isSmsScanRunning = false
-                _isRefreshingSms.value = false
             }
         }
     }
@@ -499,19 +458,6 @@ class PickupViewModel(
         viewModelScope.launch {
             settingsDataStore.setPickupSortMode(mode)
             showCapsuleToast("已切换为：${mode.displayName}")
-        }
-    }
-
-    fun reorderStationPickupCodes(reorderedItemIds: List<Long>) {
-        val activePendingIds = itemsState.value.asSequence()
-            .filter { !it.isPickedUp }
-            .map { it.id }
-            .toSet()
-        viewModelScope.launch {
-            settingsDataStore.updateManualPickupOrderForStation(
-                reorderedStationIds = reorderedItemIds,
-                activePendingIds = activePendingIds
-            )
         }
     }
 

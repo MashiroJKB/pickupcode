@@ -151,8 +151,7 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                     }
                     stationLabel to PickupItemEntity.sortItems(
                         items = groupItems,
-                        sortMode = settings.pickupSortMode,
-                        manualOrderIds = settings.manualPickupOrder
+                        sortMode = settings.pickupSortMode
                     )
                 }
 

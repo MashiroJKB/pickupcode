@@ -7,11 +7,9 @@ import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
-import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_MOTION_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.DOCK_TRAVEL_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.DockPhysicsController
-import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_IN_EASING
-import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_OUT_EASING
+import io.github.mashirojkb.pickupcode.ui.components.FADE_THROUGH_OUTGOING_RATIO
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.PhysicsSpring
 import io.github.mashirojkb.pickupcode.ui.components.ReorderItemInterval
@@ -25,13 +23,13 @@ import io.github.mashirojkb.pickupcode.ui.components.computeSegmentedIndicatorGe
 import io.github.mashirojkb.pickupcode.ui.components.computeStationElasticTransform
 import io.github.mashirojkb.pickupcode.ui.components.computeWobbleTarget
 import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
+import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.components.rubberBandDragOffset
 import io.github.mashirojkb.pickupcode.ui.home.DIALOG_ENTER_SCALE_SPRING
 import io.github.mashirojkb.pickupcode.ui.home.DIALOG_EXIT_SCALE_SPRING
 import io.github.mashirojkb.pickupcode.ui.home.DIALOG_GLASS_FADE_IN_EASING
 import io.github.mashirojkb.pickupcode.ui.home.DIALOG_GLASS_FADE_OUT_EASING
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHostState
-import io.github.mashirojkb.pickupcode.ui.home.computePullRefreshOffsetPx
 import io.github.mashirojkb.pickupcode.ui.home.filterPickedUpHistoryItems
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
 import io.github.mashirojkb.pickupcode.widget.WidgetRowPosition
@@ -360,22 +358,11 @@ class IdentityCodeConfigTest {
             PickupItemEntity.sortItems(items, PickupSortMode.ARRIVAL_TIME).map { it.id }
         )
 
-        // 3. 手动排序（新到达未记录 ID 置顶，其余严格按手动拖拽顺序）
-        assertEquals(
-            listOf(4L, 3L, 1L, 2L),
-            PickupItemEntity.sortItems(items, PickupSortMode.MANUAL, manualOrderIds = listOf(3L, 1L, 2L)).map { it.id }
-        )
-
-        // 4. 手动排序合并持久化与过期 ID 清理
-        val merged = SettingsDataStore.mergeManualPickupOrder(
-            existingOrder = listOf(99L, 10L, 1L, 2L),
-            reorderedStationIds = listOf(2L, 1L),
-            activePendingIds = setOf(10L, 1L, 2L)
-        )
-        assertEquals(listOf(10L, 2L, 1L), merged)
+        // 3. 排序模式仅保留「名称（A~Z）」与「到站时间」，历史遗留 manual 键值安全回退至 NAME_ASC
+        assertEquals(listOf(PickupSortMode.NAME_ASC, PickupSortMode.ARRIVAL_TIME), PickupSortMode.entries)
         assertEquals(PickupSortMode.NAME_ASC, PickupSortMode.fromKey("unknown"))
+        assertEquals(PickupSortMode.NAME_ASC, PickupSortMode.fromKey("manual"))
         assertEquals(PickupSortMode.ARRIVAL_TIME, PickupSortMode.fromKey("arrival_time"))
-        assertEquals(PickupSortMode.MANUAL, PickupSortMode.fromKey("manual"))
     }
 
     @Test
@@ -502,7 +489,7 @@ class IdentityCodeConfigTest {
     }
 
     @Test
-    fun `validates history search filter, pull-to-refresh rubber band, and dialog motion specs`() {
+    fun `validates history search filter and dialog motion specs`() {
         val rules = listOf(
             StationRule(stationNumber = 2, displayName = "2号", keywords = listOf("2号房")),
             StationRule(stationNumber = 6, displayName = "6号极兔", keywords = listOf("6号房"))
@@ -512,7 +499,7 @@ class IdentityCodeConfigTest {
             PickupItemEntity(id = 2L, code = "102-1-5122", stationNumber = 6, productName = "皇帝柑", rawMessage = "", isPickedUp = true),
             PickupItemEntity(id = 3L, code = "AB-9024", stationNumber = 0, productName = "手机壳", rawMessage = "", isPickedUp = true)
         )
-        // 1. 历史包裹搜索支持：空词全返、原码、去横杠紧凑码、商品备注、快递房名称、大小写不敏感
+        // 1. 历史包裹/未取快递搜索支持：空词全返、原码、去横杠紧凑码、商品备注、快递房名称、大小写不敏感
         assertEquals(3, filterPickedUpHistoryItems(history, "  ", rules).size)
         assertEquals(listOf(1L), filterPickedUpHistoryItems(history, "38-6", rules).map { it.id })
         assertEquals(listOf(1L), filterPickedUpHistoryItems(history, "3864013", rules).map { it.id })
@@ -521,17 +508,9 @@ class IdentityCodeConfigTest {
         assertEquals(listOf(2L), filterPickedUpHistoryItems(history, "极兔", rules).map { it.id })
         assertTrue(filterPickedUpHistoryItems(history, "不存在的词", rules).isEmpty())
 
-        // 2. 下拉刷新双曲正切橡皮筋阻尼单调递增且收敛在 maxPullPx 内
-        assertEquals(0f, computePullRefreshOffsetPx(0f, 300f), 0.0001f)
-        val p1 = computePullRefreshOffsetPx(100f, 300f)
-        val p2 = computePullRefreshOffsetPx(400f, 300f)
-        val pMax = computePullRefreshOffsetPx(5000f, 300f)
-        assertTrue(p1 > 0f && p1 < p2 && p2 < 300f)
-        assertTrue(pMax <= 300f)
-
-        // 3. 弹窗三通道 HyperOS 物理弹簧与对称 easeOutSine 曲线边界校验
-        assertTrue(DIALOG_ENTER_SCALE_SPRING.dampingRatio in 0.70f..0.88f)
-        assertTrue(DIALOG_EXIT_SCALE_SPRING.dampingRatio >= 0.90f)
+        // 2. 弹窗三通道 HyperOS 物理弹簧与对称 easeOutSine 曲线边界校验
+        assertTrue(DIALOG_ENTER_SCALE_SPRING.dampingRatio in 0.78f..0.90f)
+        assertTrue(DIALOG_EXIT_SCALE_SPRING.dampingRatio >= 0.95f)
         assertEquals(0f, DIALOG_GLASS_FADE_IN_EASING.transform(0f), 0.0001f)
         assertEquals(1f, DIALOG_GLASS_FADE_IN_EASING.transform(1f), 0.0001f)
         assertEquals(0f, DIALOG_GLASS_FADE_OUT_EASING.transform(0f), 0.0001f)
@@ -601,11 +580,9 @@ class IdentityCodeConfigTest {
         host.unregister(id1)
         assertTrue(host.entries.isEmpty())
 
-        // 3. 全局统一胶囊弹簧与淡入淡出曲线边界校验
-        assertTrue(CAPSULE_MOTION_SPRING.dampingRatio in 0.80f..0.95f)
-        assertEquals(0f, GLASS_FADE_IN_EASING.transform(0f), 0.0001f)
-        assertEquals(1f, GLASS_FADE_IN_EASING.transform(1f), 0.0001f)
-        assertEquals(0f, GLASS_FADE_OUT_EASING.transform(0f), 0.0001f)
-        assertEquals(1f, GLASS_FADE_OUT_EASING.transform(1f), 0.0001f)
+        // 3. 全局统一 MaterialFadeThrough 顺序淡换（35% 退场 / 65% 进场，禁用 SizeTransform 杜绝重叠越界）
+        assertEquals(0.35f, FADE_THROUGH_OUTGOING_RATIO, 0.0001f)
+        val transform = materialFadeThrough(durationMillis = 240)
+        assertEquals(null, transform.sizeTransform)
     }
 }

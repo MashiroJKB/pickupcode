@@ -16,9 +16,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animate
@@ -94,11 +95,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.PickupViewModel
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
-import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_INT_OFFSET_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_INT_SIZE_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_MOTION_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_IN_EASING
-import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_OUT_EASING
 import io.github.mashirojkb.pickupcode.ui.components.HomeBottomFloatingBar
 import io.github.mashirojkb.pickupcode.ui.home.AddOrPastePickupDialog
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHost
@@ -232,7 +228,6 @@ fun PickupMainApp(
     val selectedItemIds by viewModel.selectedItemIds.collectAsState()
     val undoableItemIds by viewModel.undoableItemIds.collectAsState()
     val capsuleToast by viewModel.capsuleToastMessage.collectAsState()
-    val isRefreshingSms by viewModel.isRefreshingSms.collectAsState()
     val latestItemsLoaded by rememberUpdatedState(isItemsLoaded)
     val latestSettings by rememberUpdatedState(settings)
 
@@ -709,7 +704,6 @@ fun PickupMainApp(
                                                 items = items,
                                                 stationRules = settings.stationRules,
                                                 pickupSortMode = settings.pickupSortMode,
-                                                manualPickupOrder = settings.manualPickupOrder,
                                                 homeSectionOrder = settings.homeSectionOrder,
                                                 isDataReady = isItemsLoaded && isSettingsLoaded,
                                                 selectedItemIds = selectedItemIds,
@@ -773,17 +767,6 @@ fun PickupMainApp(
                                                 onClickMoreActions = { activeDetailItem = it },
                                                 onClickProductRemark = { activeEditProductItem = it },
                                                 onMarkStationAllPickedUp = viewModel::markStationItemsPickedUp,
-                                                onReorderStationItems = viewModel::reorderStationPickupCodes,
-                                                isRefreshingSms = isRefreshingSms,
-                                                onPullRefreshStart = viewModel::clearCapsuleToast,
-                                                onRefreshSms = {
-                                                    viewModel.clearCapsuleToast()
-                                                    if (hasSmsPermission) {
-                                                        viewModel.refreshSmsManually(context)
-                                                    } else {
-                                                        requestSmsPermissions()
-                                                    }
-                                                },
                                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
                                                 onFeedbackMessage = viewModel::showCapsuleToast,
                                                 listState = homeListState
@@ -867,25 +850,29 @@ fun PickupMainApp(
                         .padding(bottom = 14.dp)
                 )
 
-                // 顶部液态玻璃胶囊轻提示（类灵动岛短距轻弹 + 宽度平滑形变；下拉扫描短信期间自动退避绝不遮挡）
+                // 顶部液态玻璃胶囊轻提示（统一 Material Fade + 短距轻弹进退场）
                 AnimatedVisibility(
-                    visible = capsuleToast != null && !isRefreshingSms,
+                    visible = capsuleToast != null,
                     enter = slideInVertically(
-                        initialOffsetY = { -(it * 0.45f).toInt() },
-                        animationSpec = CAPSULE_INT_OFFSET_SPRING
+                        initialOffsetY = { -it / 3 },
+                        animationSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing)
                     ) + scaleIn(
-                        initialScale = 0.88f,
+                        initialScale = 0.92f,
                         transformOrigin = TransformOrigin(0.5f, 0f),
-                        animationSpec = CAPSULE_MOTION_SPRING
-                    ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = GLASS_FADE_IN_EASING)),
+                        animationSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing)
+                    ) + fadeIn(
+                        animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+                    ),
                     exit = slideOutVertically(
-                        targetOffsetY = { -(it * 0.35f).toInt() },
-                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                        targetOffsetY = { -it / 4 },
+                        animationSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing)
                     ) + scaleOut(
-                        targetScale = 0.90f,
+                        targetScale = 0.94f,
                         transformOrigin = TransformOrigin(0.5f, 0f),
-                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-                    ) + fadeOut(animationSpec = tween(durationMillis = 120, easing = GLASS_FADE_OUT_EASING)),
+                        animationSpec = tween(durationMillis = 110, easing = FastOutLinearInEasing)
+                    ) + fadeOut(
+                        animationSpec = tween(durationMillis = 100, easing = FastOutLinearInEasing)
+                    ),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
@@ -896,9 +883,7 @@ fun PickupMainApp(
                         elevation = 10.dp
                     ) {
                         Box(
-                            modifier = Modifier
-                                .animateContentSize(animationSpec = CAPSULE_INT_SIZE_SPRING)
-                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
                         ) {
                             Text(
                                 text = renderedToast,
@@ -1054,8 +1039,7 @@ fun PickupMainApp(
                         items = dialogShareItems,
                         stationRules = settings.stationRules,
                         includeRemarks = includeRemarks,
-                        sortMode = settings.pickupSortMode,
-                        manualOrderIds = settings.manualPickupOrder
+                        sortMode = settings.pickupSortMode
                     )
                     isGeneratingShareImage = false
                     showShareMethodDialog = false

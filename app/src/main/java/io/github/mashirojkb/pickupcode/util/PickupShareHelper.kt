@@ -38,8 +38,7 @@ object PickupShareHelper {
     fun groupItemsForShare(
         items: List<PickupItemEntity>,
         stationRules: List<StationRule>,
-        sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
-        manualOrderIds: List<Long> = emptyList()
+        sortMode: PickupSortMode = PickupSortMode.NAME_ASC
     ): List<ShareStationGroup> {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
@@ -66,8 +65,7 @@ object PickupShareHelper {
                     displayName = displayName,
                     items = PickupItemEntity.sortItems(
                         items = groupItems,
-                        sortMode = sortMode,
-                        manualOrderIds = manualOrderIds
+                        sortMode = sortMode
                     )
                 )
             }
@@ -87,10 +85,9 @@ object PickupShareHelper {
         items: List<PickupItemEntity>,
         stationRules: List<StationRule>,
         includeRemarks: Boolean,
-        sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
-        manualOrderIds: List<Long> = emptyList()
+        sortMode: PickupSortMode = PickupSortMode.NAME_ASC
     ): Boolean = withContext(Dispatchers.IO) {
-        val groups = groupItemsForShare(items, stationRules, sortMode, manualOrderIds)
+        val groups = groupItemsForShare(items, stationRules, sortMode)
         if (groups.isEmpty()) return@withContext false
 
         val metrics = context.resources.displayMetrics

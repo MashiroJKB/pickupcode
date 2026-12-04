@@ -3,18 +3,18 @@ package io.github.mashirojkb.pickupcode.ui.components
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -527,157 +527,133 @@ fun HomeBottomFloatingBar(
         else -> BottomDockMode.NAV_DOCK
     }
 
-    val lastState = remember {
+    val lastSelectedCountHolder = remember {
         object {
-            var mode: BottomDockMode = BottomDockMode.NAV_DOCK
-            var selectedCount: Int = 1
+            var count: Int = 1
         }
     }
-    if (dockMode != BottomDockMode.HIDDEN) {
-        lastState.mode = dockMode
-    }
     if (selectedCount > 0) {
-        lastState.selectedCount = selectedCount
+        lastSelectedCountHolder.count = selectedCount
     }
-    val displayedMode = if (dockMode != BottomDockMode.HIDDEN) dockMode else lastState.mode
-    val displayedSelectedCount = if (selectedCount > 0) selectedCount else lastState.selectedCount
+    val displayedSelectedCount = if (selectedCount > 0) selectedCount else lastSelectedCountHolder.count
 
     val showUndoPill = canUndo && !isShareSelectionMode && selectedCount == 0
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    // 采用独立叠放 Box：主底栏与上方 3 秒「撤销已取」胶囊解耦布局，撤销胶囊显隐绝不推动底栏跳动；
+    // 主底栏全模式统一采用 MaterialFadeThrough 顺序淡换，杜绝两块液态玻璃及 14dp 阴影重叠发灰。
+    Box(
+        contentAlignment = Alignment.BottomCenter,
         modifier = modifier
     ) {
-        // 上层瞬态胶囊：3 秒「撤销已取」（自底栏正上方平滑舒展浮现并优雅回缩，零跳动零割裂）
+        // 上层瞬态胶囊：3 秒「撤销已取」（独立悬浮于底栏上方，零布局推挤）
         AnimatedVisibility(
             visible = showUndoPill,
-            enter = expandVertically(
-                expandFrom = Alignment.Bottom,
-                clip = false,
-                animationSpec = CAPSULE_INT_SIZE_SPRING
+            enter = slideInVertically(
+                initialOffsetY = { it / 3 },
+                animationSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing)
             ) + scaleIn(
-                initialScale = 0.88f,
+                initialScale = 0.92f,
                 transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = CAPSULE_MOTION_SPRING
-            ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)),
-            exit = shrinkVertically(
-                shrinkTowards = Alignment.Bottom,
-                clip = false,
-                animationSpec = CAPSULE_INT_SIZE_SPRING
+                animationSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing)
+            ) + fadeIn(
+                animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+            ),
+            exit = slideOutVertically(
+                targetOffsetY = { it / 4 },
+                animationSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing)
             ) + scaleOut(
-                targetScale = 0.90f,
+                targetScale = 0.94f,
                 transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(durationMillis = 115, easing = GLASS_FADE_OUT_EASING))
+                animationSpec = tween(durationMillis = 110, easing = FastOutLinearInEasing)
+            ) + fadeOut(
+                animationSpec = tween(durationMillis = 100, easing = FastOutLinearInEasing)
+            ),
+            modifier = Modifier.padding(bottom = DOCK_HEIGHT + 12.dp)
         ) {
-            Box(modifier = Modifier.padding(bottom = 10.dp)) {
-                CompactActionPill(
-                    icon = Icons.AutoMirrored.Rounded.Undo,
-                    text = "撤销已取",
-                    accentColor = undoOrange,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onUndoPickedUp()
-                    }
-                )
-            }
+            CompactActionPill(
+                icon = Icons.AutoMirrored.Rounded.Undo,
+                text = "撤销已取",
+                accentColor = undoOrange,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onUndoPickedUp()
+                }
+            )
         }
 
-        // 主悬浮底栏层（所有模式统一锁定 DOCK_HEIGHT = 64.dp 槽高，彻底消除切换模式时的垂直跳变与尺寸撕裂）
-        AnimatedVisibility(
-            visible = dockMode != BottomDockMode.HIDDEN,
-            enter = scaleIn(
-                initialScale = 0.90f,
-                transformOrigin = TransformOrigin(0.5f, 0.8f),
-                animationSpec = CAPSULE_MOTION_SPRING
-            ) + fadeIn(animationSpec = tween(durationMillis = 170, easing = GLASS_FADE_IN_EASING)),
-            exit = scaleOut(
-                targetScale = 0.92f,
-                transformOrigin = TransformOrigin(0.5f, 0.8f),
-                animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(durationMillis = 115, easing = GLASS_FADE_OUT_EASING))
-        ) {
-            AnimatedContent(
-                targetState = displayedMode,
-                transitionSpec = {
-                    (fadeIn(
-                        animationSpec = tween(durationMillis = 170, easing = GLASS_FADE_IN_EASING)
-                    ) + scaleIn(
-                        initialScale = 0.92f,
-                        animationSpec = CAPSULE_MOTION_SPRING
-                    )) togetherWith (fadeOut(
-                        animationSpec = tween(durationMillis = 110, easing = GLASS_FADE_OUT_EASING)
-                    ) + scaleOut(
-                        targetScale = 0.94f,
-                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
-                    )) using SizeTransform(clip = false) { _, _ ->
-                        CAPSULE_INT_SIZE_SPRING
-                    }
-                },
+        // 主悬浮底栏层（单一 AnimatedContent + MaterialFadeThrough 顺序淡换，所有模式锁定 DOCK_HEIGHT = 64.dp）
+        AnimatedContent(
+            targetState = dockMode,
+            transitionSpec = {
+                materialFadeThrough(
+                    durationMillis = 240,
+                    initialScale = 0.92f,
+                    transformOrigin = TransformOrigin(0.5f, 0.7f)
+                )
+            },
+            contentAlignment = Alignment.Center,
+            label = "bottom_dock_mode_transition"
+        ) { mode ->
+            Box(
                 contentAlignment = Alignment.Center,
-                label = "bottom_dock_mode_transition"
-            ) { mode ->
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.height(DOCK_HEIGHT)
-                ) {
-                    when (mode) {
-                        BottomDockMode.NAV_DOCK -> {
-                            LiquidGlassNavigationDock(
-                                currentTab = currentTab,
-                                onSelectTab = onSelectTab,
-                                onReselectTab = onReselectTab,
-                                onQuickAddClick = onQuickAddClick,
-                                pagerProgressProvider = pagerProgressProvider,
-                                pagerSettledProgressProvider = pagerSettledProgressProvider,
-                                isPagerSwipeActiveProvider = isPagerSwipeActiveProvider
-                            )
-                        }
+                modifier = Modifier.height(DOCK_HEIGHT)
+            ) {
+                when (mode) {
+                    BottomDockMode.NAV_DOCK -> {
+                        LiquidGlassNavigationDock(
+                            currentTab = currentTab,
+                            onSelectTab = onSelectTab,
+                            onReselectTab = onReselectTab,
+                            onQuickAddClick = onQuickAddClick,
+                            pagerProgressProvider = pagerProgressProvider,
+                            pagerSettledProgressProvider = pagerSettledProgressProvider,
+                            isPagerSwipeActiveProvider = isPagerSwipeActiveProvider
+                        )
+                    }
 
-                        BottomDockMode.BATCH_PICKUP -> {
-                            LiquidGlassBatchActionDock(
-                                selectedCount = displayedSelectedCount,
-                                deleteRed = deleteRed,
-                                confirmGreen = confirmGreen,
-                                onDeleteSelected = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onDeleteSelected()
-                                },
-                                onConfirmPickedUp = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onConfirmPickedUp()
-                                }
-                            )
-                        }
+                    BottomDockMode.BATCH_PICKUP -> {
+                        LiquidGlassBatchActionDock(
+                            selectedCount = displayedSelectedCount,
+                            deleteRed = deleteRed,
+                            confirmGreen = confirmGreen,
+                            onDeleteSelected = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onDeleteSelected()
+                            },
+                            onConfirmPickedUp = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onConfirmPickedUp()
+                            }
+                        )
+                    }
 
-                        BottomDockMode.SHARE_HINT -> {
-                            FloatingLiquidGlassSurface(
-                                cornerRadius = AppleCorners.Pill,
-                                elevation = 14.dp
+                    BottomDockMode.SHARE_HINT -> {
+                        FloatingLiquidGlassSurface(
+                            cornerRadius = AppleCorners.Pill,
+                            elevation = 14.dp
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .padding(horizontal = 22.dp)
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .height(52.dp)
-                                        .padding(horizontal = 22.dp)
-                                ) {
-                                    Text(
-                                        text = "请勾选要分享的取件码",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        softWrap = false,
-                                        maxLines = 1
-                                    )
-                                }
+                                Text(
+                                    text = "请勾选要分享的取件码",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
                             }
                         }
+                    }
 
-                        BottomDockMode.HIDDEN -> {
-                            Spacer(modifier = Modifier.size(1.dp))
-                        }
+                    BottomDockMode.HIDDEN -> {
+                        Spacer(modifier = Modifier.height(DOCK_HEIGHT))
                     }
                 }
             }

@@ -12,48 +12,15 @@ import android.graphics.Shader
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.mashirojkb.pickupcode.R
-import io.github.mashirojkb.pickupcode.ui.theme.addAppleContinuousRectPath
 import io.github.mashirojkb.pickupcode.ui.theme.buildAndroidAppleContinuousRectPath
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
-
-/**
- * 严格的 Apple iOS App Icon 连续圆角（Squircle G2 三段三次贝塞尔曲线）：
- * - 圆角基准半径 r = min(w, h) * 0.2237f，与真实 iOS App Store 应用图标曲率误差 < 0.001；
- * - 统一应用于应用内与桌面小组件的全部品牌图标，彻底杜绝单段圆弧过圆或双层裁切毛边。
- */
-@Immutable
-object AppleIconSquircleShape : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density
-    ): Outline {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) {
-            return Outline.Rectangle(Rect(0f, 0f, w, h))
-        }
-        val path = Path().apply {
-            addAppleContinuousRectPath(w = w, h = h, cornerRadiusPx = minOf(w, h) * 0.2237f)
-        }
-        return Outline.Generic(path)
-    }
-}
 
 private fun buildAndroidAppleSquirclePath(sizePx: Float): AndroidPath {
     return buildAndroidAppleContinuousRectPath(
