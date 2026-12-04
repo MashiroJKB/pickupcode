@@ -326,16 +326,22 @@ fun RawMessageDetailDialog(
                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         label = "detail_station_chip_fg"
                     )
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                             .clip(AppleCorners.SmallElementShape)
                             .clickable { onChangeStation(num) }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
+                        StationBadgeSymbol(
+                            badgeNumber = rule.badgeNumber,
+                            accentColor = chipTextColor,
+                            size = 16.dp
+                        )
                         Text(
-                            text = "${rule.circleSymbol} ${rule.displayName}",
+                            text = rule.displayName,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold
                             ),
@@ -358,16 +364,23 @@ fun RawMessageDetailDialog(
                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         label = "detail_station_0_fg"
                     )
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                             .clip(AppleCorners.SmallElementShape)
                             .clickable { onChangeStation(0) }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
+                        StationBadgeSymbol(
+                            badgeNumber = null,
+                            accentColor = chipTextColor,
+                            isUnclassified = true,
+                            size = 16.dp
+                        )
                         Text(
-                            text = "？ 待分类快递房",
+                            text = "待分类快递房",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold
                             ),
@@ -553,12 +566,12 @@ fun AddOrPastePickupDialog(
             stationRules.firstOrNull { it.stationNumber == target }
         }
     }
-    val targetStationLabel = remember(initialStationNumber, targetRule) {
+    val targetStationName = remember(initialStationNumber, targetRule) {
         when {
             initialStationNumber == null -> null
-            initialStationNumber == 0 -> "？ 待分类快递房"
-            targetRule != null -> "${targetRule.circleSymbol} ${targetRule.displayName}"
-            else -> "${PickupItemEntity.stationCircleSymbolFor(initialStationNumber)} ${initialStationNumber}号快递房"
+            initialStationNumber == 0 -> "待分类快递房"
+            targetRule != null -> targetRule.displayName
+            else -> "${initialStationNumber}号快递房"
         }
     }
     val targetStationAccent = remember(initialStationNumber, targetRule, isDark) {
@@ -593,16 +606,24 @@ fun AddOrPastePickupDialog(
                     softWrap = false,
                     maxLines = 1
                 )
-                if (targetStationLabel != null) {
-                    Box(
+                if (targetStationName != null && initialStationNumber != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .clip(AppleCorners.PillShape)
                             .background(targetStationAccent.copy(alpha = 0.14f))
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
+                        StationBadgeSymbol(
+                            badgeNumber = if (initialStationNumber == 0) null else (targetRule?.badgeNumber ?: initialStationNumber),
+                            accentColor = targetStationAccent,
+                            isUnclassified = initialStationNumber == 0,
+                            size = 15.dp
+                        )
                         Text(
-                            text = targetStationLabel,
+                            text = targetStationName,
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold
                             ),
@@ -716,16 +737,22 @@ fun AddOrPastePickupDialog(
                                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         label = "manual_station_chip_fg"
                                     )
-                                    Box(
-                                        contentAlignment = Alignment.Center,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         modifier = Modifier
                                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                                             .clip(AppleCorners.SmallElementShape)
                                             .clickable { manualStation = num }
                                             .padding(horizontal = 10.dp, vertical = 7.dp)
                                     ) {
+                                        StationBadgeSymbol(
+                                            badgeNumber = rule.badgeNumber,
+                                            accentColor = chipFg,
+                                            size = 16.dp
+                                        )
                                         Text(
-                                            text = "${rule.circleSymbol} ${rule.displayName}",
+                                            text = rule.displayName,
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontWeight = FontWeight.Bold
                                             ),
@@ -748,16 +775,23 @@ fun AddOrPastePickupDialog(
                                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         label = "manual_station_0_fg"
                                     )
-                                    Box(
-                                        contentAlignment = Alignment.Center,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         modifier = Modifier
                                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                                             .clip(AppleCorners.SmallElementShape)
                                             .clickable { manualStation = 0 }
                                             .padding(horizontal = 10.dp, vertical = 7.dp)
                                     ) {
+                                        StationBadgeSymbol(
+                                            badgeNumber = null,
+                                            accentColor = chipFg,
+                                            isUnclassified = true,
+                                            size = 16.dp
+                                        )
                                         Text(
-                                            text = "？ 待分类快递房",
+                                            text = "待分类快递房",
                                             style = MaterialTheme.typography.labelMedium.copy(
                                                 fontWeight = FontWeight.Bold
                                             ),
@@ -806,8 +840,8 @@ fun AddOrPastePickupDialog(
                     } else {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = if (targetStationLabel != null) {
-                                    "粘贴短信解析后将直接归入「$targetStationLabel」"
+                                text = if (targetStationName != null) {
+                                    "粘贴短信解析后将直接归入「$targetStationName」"
                                 } else {
                                     "支持多码合并短信，自动拆分为独立记录"
                                 },
