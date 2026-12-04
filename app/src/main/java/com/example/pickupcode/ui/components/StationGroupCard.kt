@@ -63,6 +63,13 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Rect as AndroidRect
+import android.graphics.Typeface as AndroidTypeface
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pickupcode.data.local.PickupItemEntity
@@ -130,53 +137,92 @@ private val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response = 
 private val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
 private val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
 
+internal data class StationBadgeLayout(
+    val outerDiameterPx: Float,
+    val strokeWidthPx: Float,
+    val circleRadiusPx: Float,
+    val solidCircleRadiusPx: Float,
+    val textSizePx: Float,
+    val letterSpacing: Float
+)
+
 /**
- * 统一的快递房前缀序号/实心圆组件（主页与设置页识别规则共用）
+ * 计算自绘矢量圆形序号徽章的像素级几何参数：
+ * - 圆环外径固定占容器的 90%，留出抗锯齿边距，杜绝任何机型/字号下的裁切；
+ * - 单位数（1~9 / ?）与两位数（10~20）分别自适应字号与字距，配合 getTextBounds 实现墨迹精确居中。
+ */
+internal fun computeStationBadgeLayout(
+    boxSizePx: Float,
+    label: String
+): StationBadgeLayout {
+    val safeSize = boxSizePx.coerceAtLeast(1f)
+    val outerDiameterPx = safeSize * 0.90f
+    val strokeWidthPx = (safeSize * 0.082f).coerceAtLeast(1.2f)
+    val circleRadiusPx = ((outerDiameterPx - strokeWidthPx) / 2f).coerceAtLeast(1f)
+    val solidCircleRadiusPx = safeSize * 0.39f
+    val isTwoDigit = label.length >= 2
+    val textSizePx = outerDiameterPx * if (isTwoDigit) 0.47f else 0.57f
+    val letterSpacing = if (isTwoDigit) -0.04f else 0f
+    return StationBadgeLayout(
+        outerDiameterPx = outerDiameterPx,
+        strokeWidthPx = strokeWidthPx,
+        circleRadiusPx = circleRadiusPx,
+        solidCircleRadiusPx = solidCircleRadiusPx,
+        textSizePx = textSizePx,
+        letterSpacing = letterSpacing
+    )
+}
+
+/**
+ * 统一的快递房前缀序号/实心圆组件（主页、弹窗与设置页共用）：
+ * 摒弃依赖系统字体的 Unicode 带圈字符 ①~⑳，改用矢量圆环 + getTextBounds 墨迹居中数字，
+ * 彻底避免不同厂商字体、自定义圆体或系统大字号导致的圆圈被截断、下沉、变形问题。
  */
 @Composable
 fun StationBadgeSymbol(
     badgeNumber: Int?,
     accentColor: Color,
     isUnclassified: Boolean = false,
+    size: Dp = 22.dp,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier.size(22.dp)
-    ) {
-        when {
-            isUnclassified -> {
-                Text(
-                    text = "？",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 21.sp,
-                        lineHeight = 22.sp
-                    ),
-                    color = accentColor
-                )
-            }
+    val label = when {
+        isUnclassified -> "?"
+        badgeNumber != null && badgeNumber in 1..20 -> badgeNumber.toString()
+        else -> null
+    }
+    val textPaint = remember {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            typeface = AndroidTypeface.create(AndroidTypeface.SANS_SERIF, AndroidTypeface.BOLD)
+            textAlign = AndroidPaint.Align.LEFT
+        }
+    }
+    val textBounds = remember { AndroidRect() }
 
-            badgeNumber != null && badgeNumber in 1..20 -> {
-                Text(
-                    text = PickupItemEntity.stationCircleSymbolFor(badgeNumber),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 21.sp,
-                        lineHeight = 22.sp
-                    ),
-                    color = accentColor
-                )
+    Canvas(modifier = modifier.size(size)) {
+        val layout = computeStationBadgeLayout(this.size.minDimension, label.orEmpty())
+        if (label != null) {
+            drawCircle(
+                color = accentColor,
+                radius = layout.circleRadiusPx,
+                center = center,
+                style = Stroke(width = layout.strokeWidthPx)
+            )
+            textPaint.color = accentColor.toArgb()
+            textPaint.textSize = layout.textSizePx
+            textPaint.letterSpacing = layout.letterSpacing
+            textPaint.getTextBounds(label, 0, label.length, textBounds)
+            val drawX = center.x - (textBounds.left + textBounds.right) / 2f
+            val drawY = center.y - (textBounds.top + textBounds.bottom) / 2f
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawText(label, drawX, drawY, textPaint)
             }
-
-            else -> {
-                Box(
-                    modifier = Modifier
-                        .size(17.dp)
-                        .clip(CircleShape)
-                        .background(accentColor)
-                )
-            }
+        } else {
+            drawCircle(
+                color = accentColor,
+                radius = layout.solidCircleRadiusPx,
+                center = center
+            )
         }
     }
 }

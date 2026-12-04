@@ -27,7 +27,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
-                android:includeFontPadding="false"
+                android:includeFontPadding="true"
                 android:maxLines="1"
                 android:text="① 1号快递房"
                 android:textColor="@color/widget_accent_blue"

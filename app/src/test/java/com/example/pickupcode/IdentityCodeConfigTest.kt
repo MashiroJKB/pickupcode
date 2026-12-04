@@ -10,6 +10,7 @@ import com.example.pickupcode.ui.components.IdentityCodeType
 import com.example.pickupcode.ui.components.PhysicsSpring
 import com.example.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import com.example.pickupcode.ui.components.computeLensRectPx
+import com.example.pickupcode.ui.components.computeStationBadgeLayout
 import com.example.pickupcode.ui.components.computeStationElasticTransform
 import com.example.pickupcode.ui.components.computeWobbleTarget
 import com.example.pickupcode.ui.components.folmeSpringSpec
@@ -318,5 +319,25 @@ class IdentityCodeConfigTest {
         assertEquals(0f, squish.heightFraction, 0.0001f)
         assertTrue(squish.cardSquishScaleY < 0.97f && squish.cardSquishScaleY > 0.90f)
         assertTrue(squish.cardSquishScaleX > 1.005f)
+    }
+
+    @Test
+    fun `validates vector station badge geometry never clips outer ring across sizes and digits`() {
+        val boxPx = 66f // 22dp @ 3x density
+        val singleDigit = computeStationBadgeLayout(boxPx, "1")
+        val twoDigit = computeStationBadgeLayout(boxPx, "20")
+        val question = computeStationBadgeLayout(boxPx, "?")
+        val smallChip = computeStationBadgeLayout(48f, "12")
+
+        // 外圆描边最外沿严格落在容器内（保留 >= 5% 安全边距，彻底避免截断）
+        assertTrue(singleDigit.circleRadiusPx * 2f + singleDigit.strokeWidthPx <= boxPx * 0.91f)
+        assertTrue(twoDigit.circleRadiusPx * 2f + twoDigit.strokeWidthPx <= boxPx * 0.91f)
+        assertTrue(smallChip.circleRadiusPx * 2f + smallChip.strokeWidthPx <= 48f * 0.91f)
+
+        // 两位数自动收窄字号与字距，单位数与问号保持一致视觉比例
+        assertTrue(twoDigit.textSizePx < singleDigit.textSizePx)
+        assertTrue(twoDigit.letterSpacing < 0f)
+        assertEquals(singleDigit.textSizePx, question.textSizePx, 0.001f)
+        assertEquals(0f, singleDigit.letterSpacing, 0.001f)
     }
 }
