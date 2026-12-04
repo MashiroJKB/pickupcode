@@ -257,8 +257,9 @@ object PickupShareHelper {
         val codePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF0F172A.toInt()
             textSize = 22f * dp
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             letterSpacing = 0.04f
+            fontFeatureSettings = "tnum"
         }
         val remarkPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF475569.toInt()

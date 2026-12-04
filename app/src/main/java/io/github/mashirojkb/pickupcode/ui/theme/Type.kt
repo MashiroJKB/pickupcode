@@ -8,18 +8,23 @@ import androidx.compose.ui.unit.sp
 
 /**
  * 强光可读性排版规范：
- * 取件码数字采用等宽 + 特粗字重 + 微字距，在室外阳光下看手机一眼识别。
+ * 统一调用系统默认字体（FontFamily.Default），搭配特粗字重、微字距与 tnum 表格数字特性，
+ * 既完整遵循用户系统自定义字体，又在室外阳光下保持清晰易读。
  */
 val PickupCodeMonospaceStyle = TextStyle(
-    fontFamily = FontFamily.Monospace,
+    fontFamily = FontFamily.Default,
     fontWeight = FontWeight.ExtraBold,
     fontSize = 21.sp,
     lineHeight = 26.sp,
-    letterSpacing = 0.6.sp
+    letterSpacing = 0.6.sp,
+    fontFeatureSettings = "tnum"
 )
 
+private val DefaultM3Typography = Typography()
+
 /**
- * 全局分层排版规范（严格统一字体、字号、行高与字重层级）：
+ * 全局分层排版规范（全量显式使用 FontFamily.Default 调用系统字体，覆盖 Material 3 全部 15 个层级，
+ * 避免 Material 3 默认 TypefaceTokens.SansSerif 在部分 ROM 主题字体下不生效）：
  * - headlineLarge : 页面主标题（「取件码」「设置」）28sp Bold
  * - titleLarge    : 弹窗主标题（「历史包裹」「支持」等）19sp Bold
  * - titleMedium   : 一级卡片大标题（主页与设置页全部区块标题）17sp Bold
@@ -30,53 +35,60 @@ val PickupCodeMonospaceStyle = TextStyle(
  * - labelSmall    : 紧凑徽章文字（版本号、密码标签、状态标识）11sp SemiBold
  */
 val AppTypography = Typography(
+    displayLarge = DefaultM3Typography.displayLarge.copy(fontFamily = FontFamily.Default),
+    displayMedium = DefaultM3Typography.displayMedium.copy(fontFamily = FontFamily.Default),
+    displaySmall = DefaultM3Typography.displaySmall.copy(fontFamily = FontFamily.Default),
     headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.4).sp
     ),
+    headlineMedium = DefaultM3Typography.headlineMedium.copy(fontFamily = FontFamily.Default),
+    headlineSmall = DefaultM3Typography.headlineSmall.copy(fontFamily = FontFamily.Default),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
         fontSize = 19.sp,
         lineHeight = 25.sp,
         letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
         fontSize = 17.sp,
         lineHeight = 23.sp,
         letterSpacing = (-0.1).sp
     ),
     titleSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 20.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp
     ),
+    bodySmall = DefaultM3Typography.bodySmall.copy(fontFamily = FontFamily.Default),
+    labelLarge = DefaultM3Typography.labelLarge.copy(fontFamily = FontFamily.Default),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
         lineHeight = 14.sp
