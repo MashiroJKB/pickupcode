@@ -2,19 +2,10 @@ package io.github.mashirojkb.pickupcode.ui.components
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Icon
@@ -77,7 +67,6 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -96,8 +85,6 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.FloatingLiquidGlassSurface
@@ -128,7 +115,6 @@ enum class AppTab {
 private enum class BottomDockMode {
     NAV_DOCK,
     BATCH_PICKUP,
-    SHARE_HINT,
     HIDDEN
 }
 
@@ -492,23 +478,19 @@ internal class DockPhysicsController(initialPosition: Float) {
  * 全局底部液态玻璃悬浮交互中枢：
  * 1. 普通模式下展示三段式实时折射液态玻璃底栏（左「首页」· 中圆形「+」· 右「设置」齿轮），
  *    完整复刻 FlClash 7 弹簧液滴物理（抬起水滴透镜、速度拉伸/刹车挤压果冻惯性、双层 EvenOdd 剪裁放大、指尖漫射光晕与松手扩散）；
- * 2. 首页勾选待取件时，平滑变形为同高度液态玻璃批量操作胶囊（红删除圆钮 + 绿「确认已取 (N)」）；
- * 3. 标记已取后的 3 秒内，在底栏正上方浮现橙色「撤销已取」胶囊，不打断底部导航；
- * 4. 分享选择模式未勾选时提示「请勾选要分享的取件码」，勾选后操作收归顶栏「分享已选」，底栏平滑退场。
+ * 2. 首页勾选待取件时，平滑淡换为同高度液态玻璃批量操作胶囊（红删除圆钮 + 绿「确认已取 (N)」）；
+ * 3. 分享选择模式下隐藏底栏，由顶栏「全选」「分享已选」「取消」统一承接，瞬态提示均通过系统 Toast 呈现。
  */
 @Composable
 fun HomeBottomFloatingBar(
     currentTab: AppTab,
     selectedCount: Int,
-    canUndo: Boolean,
     isShareSelectionMode: Boolean,
-    shareSelectedCount: Int,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
     onQuickAddClick: () -> Unit,
     onConfirmPickedUp: () -> Unit,
     onDeleteSelected: () -> Unit,
-    onUndoPickedUp: () -> Unit,
     modifier: Modifier = Modifier,
     pagerProgressProvider: (() -> Float)? = null,
     pagerSettledProgressProvider: (() -> Float)? = null,
@@ -517,12 +499,10 @@ fun HomeBottomFloatingBar(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val confirmGreen = if (isDark) AppleGreenDark else AppleGreenLight
-    val undoOrange = if (isDark) AppleOrangeDark else AppleOrangeLight
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
 
     val dockMode = when {
-        currentTab == AppTab.HOME && isShareSelectionMode && shareSelectedCount > 0 -> BottomDockMode.HIDDEN
-        currentTab == AppTab.HOME && isShareSelectionMode -> BottomDockMode.SHARE_HINT
+        currentTab == AppTab.HOME && isShareSelectionMode -> BottomDockMode.HIDDEN
         currentTab == AppTab.HOME && selectedCount > 0 -> BottomDockMode.BATCH_PICKUP
         else -> BottomDockMode.NAV_DOCK
     }
@@ -537,51 +517,11 @@ fun HomeBottomFloatingBar(
     }
     val displayedSelectedCount = if (selectedCount > 0) selectedCount else lastSelectedCountHolder.count
 
-    val showUndoPill = canUndo && !isShareSelectionMode && selectedCount == 0
-
-    // 采用独立叠放 Box：主底栏与上方 3 秒「撤销已取」胶囊解耦布局，撤销胶囊显隐绝不推动底栏跳动；
-    // 主底栏全模式统一采用 MaterialFadeThrough 顺序淡换，杜绝两块液态玻璃及 14dp 阴影重叠发灰。
+    // 主底栏全模式统一采用 MaterialFadeThrough 顺序淡换，所有模式锁定 DOCK_HEIGHT = 64.dp
     Box(
         contentAlignment = Alignment.BottomCenter,
         modifier = modifier
     ) {
-        // 上层瞬态胶囊：3 秒「撤销已取」（独立悬浮于底栏上方，零布局推挤）
-        AnimatedVisibility(
-            visible = showUndoPill,
-            enter = slideInVertically(
-                initialOffsetY = { it / 3 },
-                animationSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing)
-            ) + scaleIn(
-                initialScale = 0.92f,
-                transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing)
-            ) + fadeIn(
-                animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
-            ),
-            exit = slideOutVertically(
-                targetOffsetY = { it / 4 },
-                animationSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing)
-            ) + scaleOut(
-                targetScale = 0.94f,
-                transformOrigin = TransformOrigin(0.5f, 1f),
-                animationSpec = tween(durationMillis = 110, easing = FastOutLinearInEasing)
-            ) + fadeOut(
-                animationSpec = tween(durationMillis = 100, easing = FastOutLinearInEasing)
-            ),
-            modifier = Modifier.padding(bottom = DOCK_HEIGHT + 12.dp)
-        ) {
-            CompactActionPill(
-                icon = Icons.AutoMirrored.Rounded.Undo,
-                text = "撤销已取",
-                accentColor = undoOrange,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onUndoPickedUp()
-                }
-            )
-        }
-
-        // 主悬浮底栏层（单一 AnimatedContent + MaterialFadeThrough 顺序淡换，所有模式锁定 DOCK_HEIGHT = 64.dp）
         AnimatedContent(
             targetState = dockMode,
             transitionSpec = {
@@ -625,31 +565,6 @@ fun HomeBottomFloatingBar(
                                 onConfirmPickedUp()
                             }
                         )
-                    }
-
-                    BottomDockMode.SHARE_HINT -> {
-                        FloatingLiquidGlassSurface(
-                            cornerRadius = AppleCorners.Pill,
-                            elevation = 14.dp
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .height(52.dp)
-                                    .padding(horizontal = 22.dp)
-                            ) {
-                                Text(
-                                    text = "请勾选要分享的取件码",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    softWrap = false,
-                                    maxLines = 1
-                                )
-                            }
-                        }
                     }
 
                     BottomDockMode.HIDDEN -> {
@@ -1726,60 +1641,6 @@ private fun LiquidGlassBatchActionDock(
                 )
             }
         }
-    }
-}
-
-/**
- * 3 秒瞬态「撤销已取」胶囊按钮
- */
-@Composable
-private fun CompactActionPill(
-    icon: ImageVector,
-    text: String,
-    accentColor: Color,
-    onClick: () -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .height(44.dp)
-            .shadow(
-                elevation = 10.dp,
-                shape = AppleCorners.PillShape,
-                ambientColor = accentColor.copy(alpha = 0.35f),
-                spotColor = accentColor.copy(alpha = 0.35f)
-            )
-            .clip(AppleCorners.PillShape)
-            .background(
-                brush = Brush.verticalGradient(
-                    listOf(accentColor, accentColor.copy(alpha = 0.88f))
-                )
-            )
-            .border(
-                width = 0.9.dp,
-                color = Color.White.copy(alpha = 0.38f),
-                shape = AppleCorners.PillShape
-            )
-            .appleBounceClick(pressedScale = 0.94f, onClick = onClick)
-            .padding(horizontal = 18.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = text,
-            tint = Color.White,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
-            ),
-            color = Color.White,
-            softWrap = false,
-            maxLines = 1
-        )
     }
 }
 

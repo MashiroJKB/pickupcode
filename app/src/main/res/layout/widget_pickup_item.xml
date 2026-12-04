@@ -10,7 +10,7 @@
         android:id="@+id/widget_item_card_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/widget_row_bg_c1"
+        android:background="@drawable/widget_row_bg"
         android:orientation="vertical"
         android:paddingHorizontal="12dp"
         android:paddingTop="8dp"

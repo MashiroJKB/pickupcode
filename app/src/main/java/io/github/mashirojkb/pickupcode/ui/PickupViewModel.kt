@@ -10,11 +10,12 @@ import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -58,25 +59,16 @@ class PickupViewModel(
     private val _selectedItemIds = MutableStateFlow<Set<Long>>(emptySet())
     val selectedItemIds: StateFlow<Set<Long>> = _selectedItemIds.asStateFlow()
 
-    // 确认已取后 3 秒内可撤销的记录 ID 列表
-    private val _undoableItemIds = MutableStateFlow<List<Long>>(emptyList())
-    val undoableItemIds: StateFlow<List<Long>> = _undoableItemIds.asStateFlow()
+    // 系统 Toast 瞬态提示事件流（所有临时反馈统一通过原生 Toast 展示，避免悬浮胶囊遮挡界面）
+    private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
-    private val _capsuleToastMessage = MutableStateFlow<String?>(null)
-    val capsuleToastMessage: StateFlow<String?> = _capsuleToastMessage.asStateFlow()
-
-    private var toastJob: Job? = null
-    private var undoTimerJob: Job? = null
-    private var undoGeneration: Long = 0L
     private var isSmsScanRunning: Boolean = false
     private var lastSmsScanCompletedAtMs: Long = 0L
 
-    fun showCapsuleToast(message: String) {
-        toastJob?.cancel()
-        toastJob = viewModelScope.launch {
-            _capsuleToastMessage.value = message
-            delay(2500L)
-            _capsuleToastMessage.value = null
+    fun showToast(message: String) {
+        if (message.isNotBlank()) {
+            _toastEvents.tryEmit(message)
         }
     }
 
@@ -92,7 +84,7 @@ class PickupViewModel(
                 val count = repository.scanRecentSmsInbox(context)
                 lastSmsScanCompletedAtMs = System.currentTimeMillis()
                 if (count > 0) {
-                    showCapsuleToast("已自动同步 $count 条新取件码")
+                    showToast("已自动同步 $count 条新取件码")
                 }
             } finally {
                 isSmsScanRunning = false
@@ -138,8 +130,7 @@ class PickupViewModel(
     }
 
     /**
-     * 点击底部中间「确认已取」按钮：
-     * 勾选的快递立即消失，并在相同位置显示 3 秒内可点击的「撤销」按钮
+     * 点击底部「确认已取」按钮：标记已取并通过系统 Toast 提示（可在历史包裹中恢复）
      */
     fun confirmSelectedPickedUp() {
         val pendingIds = itemsState.value.asSequence().filter { !it.isPickedUp }.map { it.id }.toSet()
@@ -150,49 +141,25 @@ class PickupViewModel(
         }
 
         _selectedItemIds.value = emptySet()
-        val generation = ++undoGeneration
-        undoTimerJob?.cancel()
-        _undoableItemIds.value = emptyList()
-
         viewModelScope.launch {
             repository.confirmPickedUpBatch(idsToConfirm)
-            if (undoGeneration != generation) return@launch
-            _undoableItemIds.value = idsToConfirm
-            undoTimerJob?.cancel()
-            undoTimerJob = viewModelScope.launch {
-                delay(3000L)
-                if (undoGeneration == generation) {
-                    _undoableItemIds.value = emptyList()
-                }
-            }
+            showToast("已标为已取 ${idsToConfirm.size} 件，可在历史包裹中恢复")
         }
     }
 
     /**
-     * 长按单条取件码直接标记为已取（同样支持 3 秒底部撤销）
+     * 长按单条取件码直接标记为已取，并通过系统 Toast 提示
      */
     fun markSingleItemPickedUp(item: PickupItemEntity) {
         _selectedItemIds.value = _selectedItemIds.value - item.id
-        val generation = ++undoGeneration
-        undoTimerJob?.cancel()
-        _undoableItemIds.value = emptyList()
-
         viewModelScope.launch {
             repository.confirmPickedUpBatch(listOf(item.id))
-            if (undoGeneration != generation) return@launch
-            _undoableItemIds.value = listOf(item.id)
-            undoTimerJob?.cancel()
-            undoTimerJob = viewModelScope.launch {
-                delay(3000L)
-                if (undoGeneration == generation) {
-                    _undoableItemIds.value = emptyList()
-                }
-            }
+            showToast("已将 ${item.code} 标为已取，可在历史包裹中恢复")
         }
     }
 
     /**
-     * 同快递房一键全部已取（复用 3 秒底部「撤销已取」防误操作）
+     * 同快递房一键全部已取，并通过系统 Toast 提示
      */
     fun markStationItemsPickedUp(stationDisplayName: String, stationItems: List<PickupItemEntity>) {
         val idsToConfirm = stationItems.asSequence()
@@ -203,39 +170,9 @@ class PickupViewModel(
 
         val idSet = idsToConfirm.toSet()
         _selectedItemIds.value = _selectedItemIds.value - idSet
-        val generation = ++undoGeneration
-        undoTimerJob?.cancel()
-        _undoableItemIds.value = emptyList()
-
         viewModelScope.launch {
             repository.confirmPickedUpBatch(idsToConfirm)
-            showCapsuleToast("已将「$stationDisplayName」全部 ${idsToConfirm.size} 件标为已取")
-            if (undoGeneration != generation) return@launch
-            _undoableItemIds.value = idsToConfirm
-            undoTimerJob?.cancel()
-            undoTimerJob = viewModelScope.launch {
-                delay(3000L)
-                if (undoGeneration == generation) {
-                    _undoableItemIds.value = emptyList()
-                }
-            }
-        }
-    }
-
-    /**
-     * 3 秒内点击底部中间「撤销」按钮：恢复刚刚确认已取的快递
-     */
-    fun undoRecentPickedUp() {
-        val idsToRestore = _undoableItemIds.value
-        if (idsToRestore.isEmpty()) return
-
-        undoGeneration++
-        undoTimerJob?.cancel()
-        _undoableItemIds.value = emptyList()
-
-        viewModelScope.launch {
-            repository.undoPickedUpBatch(idsToRestore)
-            showCapsuleToast("已撤销，恢复 ${idsToRestore.size} 件待取快递")
+            showToast("已将「$stationDisplayName」全部 ${idsToConfirm.size} 件标为已取")
         }
     }
 
@@ -245,14 +182,14 @@ class PickupViewModel(
     fun restorePickedUpItem(item: PickupItemEntity) {
         viewModelScope.launch {
             repository.undoPickedUpBatch(listOf(item.id))
-            showCapsuleToast("已将 ${item.code} 恢复至待取列表")
+            showToast("已将 ${item.code} 恢复至待取列表")
         }
     }
 
     fun updateProductRemark(itemId: Long, productName: String) {
         viewModelScope.launch {
             repository.updateProductRemark(itemId, productName)
-            showCapsuleToast(if (productName.isBlank()) "已清空商品备注" else "已备注商品：${productName.trim()}")
+            showToast(if (productName.isBlank()) "已清空商品备注" else "已备注商品：${productName.trim()}")
         }
     }
 
@@ -285,11 +222,11 @@ class PickupViewModel(
                 if (existingKeywords.none { it.equals(trimmedKw, ignoreCase = true) }) {
                     settingsDataStore.addKeywordToStation(stationNumber, trimmedKw)
                     repository.reapplyStationRules()
-                    showCapsuleToast("已归入 $label 并记住关键词「$trimmedKw」")
+                    showToast("已归入 $label 并记住关键词「$trimmedKw」")
                     return@launch
                 }
             }
-            showCapsuleToast("已归入 $label")
+            showToast("已归入 $label")
         }
     }
 
@@ -297,15 +234,12 @@ class PickupViewModel(
      * 清空全部已取历史包裹
      */
     fun clearAllPickedUpHistory() {
-        undoGeneration++
-        undoTimerJob?.cancel()
-        _undoableItemIds.value = emptyList()
         viewModelScope.launch {
             val deleted = repository.clearAllPickedUpHistory()
             if (deleted > 0) {
-                showCapsuleToast("已清空 $deleted 条历史包裹")
+                showToast("已清空 $deleted 条历史包裹")
             } else {
-                showCapsuleToast("暂无历史包裹可清空")
+                showToast("暂无历史包裹可清空")
             }
         }
     }
@@ -313,9 +247,8 @@ class PickupViewModel(
     fun deleteItem(item: PickupItemEntity) {
         viewModelScope.launch {
             _selectedItemIds.value = _selectedItemIds.value - item.id
-            _undoableItemIds.value = _undoableItemIds.value.filterNot { it == item.id }
             repository.deleteItem(item.id)
-            showCapsuleToast("已删除取件码 ${item.code}")
+            showToast("已删除取件码 ${item.code}")
         }
     }
 
@@ -330,12 +263,10 @@ class PickupViewModel(
             return
         }
 
-        val deleteSet = idsToDelete.toSet()
         _selectedItemIds.value = emptySet()
-        _undoableItemIds.value = _undoableItemIds.value.filterNot { it in deleteSet }
         viewModelScope.launch {
             repository.deleteItemsBatch(idsToDelete)
-            showCapsuleToast("已删除 ${idsToDelete.size} 条取件码")
+            showToast("已删除 ${idsToDelete.size} 条取件码")
         }
     }
 
@@ -351,9 +282,9 @@ class PickupViewModel(
                 preferredStationNumber = preferredStationNumber
             )
             if (count > 0) {
-                showCapsuleToast("智能解析成功：提取 $count 个取件码")
+                showToast("智能解析成功：提取 $count 个取件码")
             } else {
-                showCapsuleToast("未识别到新的有效取件码")
+                showToast("未识别到新的有效取件码")
             }
         }
     }
@@ -367,7 +298,7 @@ class PickupViewModel(
                 stationNumber = stationNumber,
                 productName = productName
             )
-            showCapsuleToast(
+            showToast(
                 if (added) "已添加取件码 $cleanCode" else "取件码 $cleanCode 已在待取列表中"
             )
         }
@@ -384,14 +315,14 @@ class PickupViewModel(
         viewModelScope.launch {
             settingsDataStore.configureStationRulesByCount(safeCount)
             repository.reapplyStationRules()
-            showCapsuleToast("已配置 $safeCount 个快递房识别规则")
+            showToast("已配置 $safeCount 个快递房识别规则")
         }
     }
 
     fun setShowCainiaoAppIdentityBanner(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setShowCainiaoAppIdentityBanner(enabled)
-            showCapsuleToast(
+            showToast(
                 if (enabled) "已开启：菜鸟APP" else "已关闭：菜鸟APP"
             )
         }
@@ -400,7 +331,7 @@ class PickupViewModel(
     fun setShowCainiaoIdentityBanner(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setShowCainiaoIdentityBanner(enabled)
-            showCapsuleToast(
+            showToast(
                 if (enabled) "已开启：菜鸟身份码" else "已关闭：菜鸟身份码"
             )
         }
@@ -409,7 +340,7 @@ class PickupViewModel(
     fun setShowTaobaoIdentityBanner(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setShowTaobaoIdentityBanner(enabled)
-            showCapsuleToast(
+            showToast(
                 if (enabled) "已开启：淘宝身份码" else "已关闭：淘宝身份码"
             )
         }
@@ -418,7 +349,7 @@ class PickupViewModel(
     fun setShowPinduoduoIdentityBanner(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setShowPinduoduoIdentityBanner(enabled)
-            showCapsuleToast(
+            showToast(
                 if (enabled) "已开启：拼多多取件码" else "已关闭：拼多多取件码"
             )
         }
@@ -427,7 +358,7 @@ class PickupViewModel(
     fun setShowJdIdentityBanner(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setShowJdIdentityBanner(enabled)
-            showCapsuleToast(
+            showToast(
                 if (enabled) "已开启：京东身份码" else "已关闭：京东身份码"
             )
         }
@@ -436,7 +367,7 @@ class PickupViewModel(
     fun setShowDouyinIdentityBanner(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setShowDouyinIdentityBanner(enabled)
-            showCapsuleToast(
+            showToast(
                 if (enabled) "已开启：抖音订单" else "已关闭：抖音订单"
             )
         }
@@ -457,7 +388,7 @@ class PickupViewModel(
     fun setPickupSortMode(mode: io.github.mashirojkb.pickupcode.data.local.PickupSortMode) {
         viewModelScope.launch {
             settingsDataStore.setPickupSortMode(mode)
-            showCapsuleToast("已切换为：${mode.displayName}")
+            showToast("已切换为：${mode.displayName}")
         }
     }
 
@@ -466,7 +397,7 @@ class PickupViewModel(
         val token = settingsDataStore.exportStationRulesToken(rules)
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("取件码识别规则", token))
-        showCapsuleToast("已复制规则口令，可直接分享给同学")
+        showToast("已复制规则口令，可直接分享给同学")
     }
 
     fun importStationRulesFromText(rawText: String) {
@@ -474,9 +405,9 @@ class PickupViewModel(
             val count = settingsDataStore.importStationRulesToken(rawText)
             if (count > 0) {
                 repository.reapplyStationRules()
-                showCapsuleToast("成功导入 $count 个快递房识别规则")
+                showToast("成功导入 $count 个快递房识别规则")
             } else {
-                showCapsuleToast("未识别到有效的识别规则口令")
+                showToast("未识别到有效的识别规则口令")
             }
         }
     }
@@ -486,7 +417,7 @@ class PickupViewModel(
             val num = settingsDataStore.addStationRule(displayName, badgeNumber, keywords)
             repository.reapplyStationRules()
             val trimmedName = displayName.trim().ifEmpty { "${num}号快递房" }
-            showCapsuleToast("已添加 $trimmedName")
+            showToast("已添加 $trimmedName")
         }
     }
 
@@ -504,7 +435,7 @@ class PickupViewModel(
                 ?: "${stationNumber}号快递房"
             settingsDataStore.removeStationRule(stationNumber)
             repository.reapplyStationRules()
-            showCapsuleToast("已删除 $name 规则")
+            showToast("已删除 $name 规则")
         }
     }
 
@@ -516,7 +447,7 @@ class PickupViewModel(
             ?.keywords
             .orEmpty()
         if (existingKeywords.any { it.equals(trimmed, ignoreCase = true) }) {
-            showCapsuleToast("关键词「$trimmed」已存在")
+            showToast("关键词「$trimmed」已存在")
             return
         }
         viewModelScope.launch {
@@ -526,7 +457,7 @@ class PickupViewModel(
                 .firstOrNull { it.stationNumber == stationNumber }
                 ?.displayName
                 ?: "${stationNumber}号快递房"
-            showCapsuleToast("已将「$trimmed」添加至 $name")
+            showToast("已将「$trimmed」添加至 $name")
         }
     }
 
@@ -534,7 +465,7 @@ class PickupViewModel(
         viewModelScope.launch {
             settingsDataStore.removeKeywordFromStation(stationNumber, keyword)
             repository.reapplyStationRules()
-            showCapsuleToast("已移除关键词「$keyword」")
+            showToast("已移除关键词「$keyword」")
         }
     }
 
@@ -554,7 +485,7 @@ class PickupViewModel(
             }
             settingsDataStore.updateStationRule(stationNumber, displayName, badgeNumber, mergedKeywords)
             repository.reapplyStationRules()
-            showCapsuleToast("已保存规则修改")
+            showToast("已保存规则修改")
         }
     }
 
@@ -562,7 +493,7 @@ class PickupViewModel(
         viewModelScope.launch {
             settingsDataStore.resetStationRulesToDefault()
             repository.reapplyStationRules()
-            showCapsuleToast("已恢复默认识别规则")
+            showToast("已恢复默认识别规则")
         }
     }
 

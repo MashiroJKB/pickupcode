@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -15,22 +16,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.MutatePriority
@@ -42,15 +34,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -83,11 +72,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -111,8 +96,6 @@ import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingStep
 import io.github.mashirojkb.pickupcode.ui.home.StationCountSetupDialog
 import io.github.mashirojkb.pickupcode.ui.home.copyPickupCodeToClipboard
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
-import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.FloatingLiquidGlassSurface
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdrop
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdropState
 import io.github.mashirojkb.pickupcode.ui.theme.LocalLiquidGlassBackdropState
@@ -226,10 +209,18 @@ fun PickupMainApp(
     val settings by viewModel.settingsState.collectAsState()
     val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsState()
     val selectedItemIds by viewModel.selectedItemIds.collectAsState()
-    val undoableItemIds by viewModel.undoableItemIds.collectAsState()
-    val capsuleToast by viewModel.capsuleToastMessage.collectAsState()
     val latestItemsLoaded by rememberUpdatedState(isItemsLoaded)
     val latestSettings by rememberUpdatedState(settings)
+
+    // 统一将所有临时信息提示通过 Android 原生 Toast 展示（连续触发即时顶替，不排队不遮挡）
+    LaunchedEffect(viewModel, context) {
+        val appContext = context.applicationContext
+        var activeToast: Toast? = null
+        viewModel.toastEvents.collect { message ->
+            activeToast?.cancel()
+            activeToast = Toast.makeText(appContext, message, Toast.LENGTH_SHORT).also { it.show() }
+        }
+    }
 
     val coroutineScope = rememberCoroutineScope()
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
@@ -293,11 +284,6 @@ fun PickupMainApp(
             }
     }
 
-    val lastToastHolder = remember { object { var text = "" } }
-    if (capsuleToast != null) {
-        lastToastHolder.text = capsuleToast.orEmpty()
-    }
-    val renderedToast = capsuleToast ?: lastToastHolder.text
     val homeListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
     val homeItemHeights = remember { mutableMapOf<Int, Int>() }
@@ -410,7 +396,7 @@ fun PickupMainApp(
         if (smsGranted) {
             (context.applicationContext as? PickupApplication)?.ensureSmsObserverRegistered()
             viewModel.scanRecentSmsOnAppOpen(context)
-            viewModel.showCapsuleToast("短信读取权限已开启")
+            viewModel.showToast("短信读取权限已开启")
             completeOnboardingAndContinue()
         } else {
             val explicitlyRestrictedNow = RestrictedSettingsHelper.isRestrictedAppOpExplicitlyDenied(context)
@@ -499,7 +485,7 @@ fun PickupMainApp(
                     viewModel.scanRecentSmsOnAppOpen(context)
                     if (showSmsOnboardingDialog) {
                         if (!wasSmsGranted) {
-                            viewModel.showCapsuleToast("短信读取权限已开启")
+                            viewModel.showToast("短信读取权限已开启")
                         }
                         completeOnboardingAndContinue()
                     }
@@ -719,12 +705,13 @@ fun PickupMainApp(
                                                 hasSmsPermission = hasSmsPermission,
                                                 onEnterShareMode = {
                                                     if (pendingItems.isEmpty()) {
-                                                        viewModel.showCapsuleToast("暂无待取快递可分享")
+                                                        viewModel.showToast("暂无待取快递可分享")
                                                     } else if (activeSelectedItems.isNotEmpty()) {
                                                         showShareMethodDialog = true
                                                     } else {
                                                         shareSelectedIds = emptySet()
                                                         isShareSelectionMode = true
+                                                        viewModel.showToast("请勾选要分享的取件码")
                                                     }
                                                 },
                                                 onConfirmShare = {
@@ -768,7 +755,7 @@ fun PickupMainApp(
                                                 onClickProductRemark = { activeEditProductItem = it },
                                                 onMarkStationAllPickedUp = viewModel::markStationItemsPickedUp,
                                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
-                                                onFeedbackMessage = viewModel::showCapsuleToast,
+                                                onFeedbackMessage = viewModel::showToast,
                                                 listState = homeListState
                                             )
                                         }
@@ -796,7 +783,7 @@ fun PickupMainApp(
                                                 onResetStationRules = viewModel::resetStationRules,
                                                 onExportStationRules = { viewModel.exportStationRulesToClipboard(context) },
                                                 onImportStationRules = viewModel::importStationRulesFromText,
-                                                onFeedbackMessage = viewModel::showCapsuleToast,
+                                                onFeedbackMessage = viewModel::showToast,
                                                 listState = settingsListState
                                             )
                                         }
@@ -809,15 +796,13 @@ fun PickupMainApp(
             }
         }
 
-        // 层级 2：同级悬浮液态玻璃覆盖层（底部三段式悬浮导航底栏 + 顶部胶囊轻提示）
+        // 层级 2：同级悬浮液态玻璃覆盖层（底部三段式悬浮导航底栏）
         CompositionLocalProvider(LocalLiquidGlassBackdropState provides backdropState) {
             Box(modifier = Modifier.fillMaxSize()) {
                 HomeBottomFloatingBar(
                     currentTab = currentTab,
                     selectedCount = activeSelectedCount,
-                    canUndo = undoableItemIds.isNotEmpty(),
                     isShareSelectionMode = isShareSelectionMode,
-                    shareSelectedCount = activeShareSelectedItems.size,
                     onSelectTab = navigateToTab,
                     onReselectTab = { tab ->
                         scrollToTopJob?.cancel()
@@ -834,7 +819,6 @@ fun PickupMainApp(
                     },
                     onConfirmPickedUp = viewModel::confirmSelectedPickedUp,
                     onDeleteSelected = viewModel::deleteSelectedItems,
-                    onUndoPickedUp = viewModel::undoRecentPickedUp,
                     pagerProgressProvider = {
                         (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
                     },
@@ -849,56 +833,6 @@ fun PickupMainApp(
                         .navigationBarsPadding()
                         .padding(bottom = 14.dp)
                 )
-
-                // 顶部液态玻璃胶囊轻提示（统一 Material Fade + 短距轻弹进退场）
-                AnimatedVisibility(
-                    visible = capsuleToast != null,
-                    enter = slideInVertically(
-                        initialOffsetY = { -it / 3 },
-                        animationSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing)
-                    ) + scaleIn(
-                        initialScale = 0.92f,
-                        transformOrigin = TransformOrigin(0.5f, 0f),
-                        animationSpec = tween(durationMillis = 190, easing = LinearOutSlowInEasing)
-                    ) + fadeIn(
-                        animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
-                    ),
-                    exit = slideOutVertically(
-                        targetOffsetY = { -it / 4 },
-                        animationSpec = tween(durationMillis = 120, easing = FastOutLinearInEasing)
-                    ) + scaleOut(
-                        targetScale = 0.94f,
-                        transformOrigin = TransformOrigin(0.5f, 0f),
-                        animationSpec = tween(durationMillis = 110, easing = FastOutLinearInEasing)
-                    ) + fadeOut(
-                        animationSpec = tween(durationMillis = 100, easing = FastOutLinearInEasing)
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = 8.dp, start = 24.dp, end = 24.dp)
-                ) {
-                    FloatingLiquidGlassSurface(
-                        cornerRadius = AppleCorners.Pill,
-                        elevation = 10.dp
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = renderedToast,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -923,7 +857,7 @@ fun PickupMainApp(
             },
             onCopyCode = { item ->
                 if (copyPickupCodeToClipboard(context, item.code)) {
-                    viewModel.showCapsuleToast("已复制取件码 ${item.code}")
+                    viewModel.showToast("已复制取件码 ${item.code}")
                 }
             },
             onDelete = { viewModel.deleteItem(it) }
@@ -951,7 +885,7 @@ fun PickupMainApp(
             onConfirmPickedUp = viewModel::markSingleItemPickedUp,
             onCopyCode = { item ->
                 if (copyPickupCodeToClipboard(context, item.code)) {
-                    viewModel.showCapsuleToast("已复制取件码 ${item.code}")
+                    viewModel.showToast("已复制取件码 ${item.code}")
                 }
             },
             onDelete = viewModel::deleteItem
@@ -1001,7 +935,7 @@ fun PickupMainApp(
                 if (RestrictedSettingsHelper.openAppDetailsSettings(context)) {
                     awaitingAppInfoReturn = true
                 } else {
-                    viewModel.showCapsuleToast("无法打开系统应用信息页面")
+                    viewModel.showToast("无法打开系统应用信息页面")
                 }
             },
             onRequestSmsPermission = launchRuntimeSmsRequest
@@ -1051,7 +985,7 @@ fun PickupMainApp(
                             viewModel.clearSelection()
                         }
                     } else {
-                        viewModel.showCapsuleToast("暂无可调用的图片分享应用")
+                        viewModel.showToast("暂无可调用的图片分享应用")
                     }
                 }
             }
