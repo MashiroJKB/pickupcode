@@ -17,7 +17,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +78,9 @@ import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
+import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.StationGroupCard
+import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
@@ -433,21 +435,27 @@ private fun HomeTopHeader(
                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         label = "select_all_pill_fg"
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(AppleCorners.PillShape)
-                            .background(selectAllBg)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (headerMode == HomeHeaderMode.SHARE_SELECT) {
-                                    onToggleSelectAllForShare()
-                                } else {
-                                    onToggleSelectAllForPickup()
-                                }
+                    val selectAllBorder by animateColorAsState(
+                        targetValue = if (displayedAllSelected) {
+                            Color.White.copy(alpha = 0.34f)
+                        } else {
+                            primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f)
+                        },
+                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        label = "select_all_pill_border"
+                    )
+                    LiquidGlassCapsuleButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (headerMode == HomeHeaderMode.SHARE_SELECT) {
+                                onToggleSelectAllForShare()
+                            } else {
+                                onToggleSelectAllForPickup()
                             }
-                            .padding(horizontal = 14.dp)
+                        },
+                        containerColor = selectAllBg,
+                        borderColor = selectAllBorder,
+                        horizontalPadding = 14.dp
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DoneAll,
@@ -481,10 +489,11 @@ private fun HomeTopHeader(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
+                                    .background(statusAmber.copy(alpha = 0.15f), AppleCorners.PillShape)
+                                    .border(0.75.dp, statusAmber.copy(alpha = 0.30f), AppleCorners.PillShape)
                                     .clip(AppleCorners.PillShape)
-                                    .background(statusAmber.copy(alpha = 0.15f))
-                                    .clickable(onClick = onRequestSmsPermission)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .appleBounceClick(pressedScale = 0.95f, onClick = onRequestSmsPermission)
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -528,18 +537,17 @@ private fun HomeTopHeader(
                     )
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        val headerPillBg = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f)
+                        val headerPillBorder = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f)
                         if (hasSmsPermission) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .height(36.dp)
-                                    .clip(AppleCorners.PillShape)
-                                    .background(primaryColor.copy(alpha = 0.14f))
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onToggleCollapseAllStations()
-                                    }
-                                    .padding(horizontal = 11.dp)
+                            LiquidGlassCapsuleButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleCollapseAllStations()
+                                },
+                                containerColor = headerPillBg,
+                                borderColor = headerPillBorder,
+                                horizontalPadding = 11.dp
                             ) {
                                 AnimatedContent(
                                     targetState = areAllStationsCollapsed,
@@ -582,9 +590,10 @@ private fun HomeTopHeader(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(36.dp)
+                                    .background(headerPillBg, CircleShape)
+                                    .border(0.8.dp, headerPillBorder, CircleShape)
                                     .clip(CircleShape)
-                                    .background(primaryColor.copy(alpha = 0.14f))
-                                    .clickable {
+                                    .appleBounceClick(pressedScale = 0.93f) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onToggleCollapseAllStations()
                                     }
@@ -631,21 +640,18 @@ private fun HomeTopHeader(
                         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                     )
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(AppleCorners.PillShape)
-                            .background(primaryColor.copy(alpha = 0.14f))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (headerMode == HomeHeaderMode.SHARE_SELECT) {
-                                    onConfirmShare()
-                                } else {
-                                    onEnterShareMode()
-                                }
+                    LiquidGlassCapsuleButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (headerMode == HomeHeaderMode.SHARE_SELECT) {
+                                onConfirmShare()
+                            } else {
+                                onEnterShareMode()
                             }
-                            .padding(horizontal = 12.dp)
+                        },
+                        containerColor = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f),
+                        borderColor = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f),
+                        horizontalPadding = 12.dp
                     ) {
                         ForwardArrowIcon(
                             tint = primaryColor,
@@ -685,25 +691,22 @@ private fun HomeTopHeader(
                         if (showShareActionButton) {
                             Spacer(modifier = Modifier.width(8.dp))
                         }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .height(36.dp)
-                                .clip(AppleCorners.PillShape)
-                                .background(
-                                    MaterialTheme.colorScheme.onSurface.copy(
-                                        alpha = if (isDark) 0.14f else 0.08f
-                                    )
-                                )
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (isShareSelectionMode) {
-                                        onExitShareMode()
-                                    } else {
-                                        onClearPickupSelection()
-                                    }
+                        LiquidGlassCapsuleButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (isShareSelectionMode) {
+                                    onExitShareMode()
+                                } else {
+                                    onClearPickupSelection()
                                 }
-                                .padding(horizontal = 16.dp)
+                            },
+                            containerColor = MaterialTheme.colorScheme.onSurface.copy(
+                                alpha = if (isDark) 0.14f else 0.075f
+                            ),
+                            borderColor = MaterialTheme.colorScheme.onSurface.copy(
+                                alpha = if (isDark) 0.16f else 0.10f
+                            ),
+                            horizontalPadding = 16.dp
                         ) {
                             Text(
                                 text = "取消",
@@ -793,16 +796,25 @@ private fun EmptyPickupStateCard(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(56.dp)
+                .size(64.dp)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f), CircleShape)
+                .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.20f), CircleShape)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Security,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp)
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(46.dp)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape)
+                    .clip(CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Security,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -869,7 +881,7 @@ private fun HistoryPackagesBannerCard(
                 cornerRadius = AppleCorners.OuterCard,
                 tintColor = statusGreen
             )
-            .clickable {
+            .appleBounceClick(pressedScale = 0.982f, highlightAlpha = 0.08f) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
@@ -901,7 +913,8 @@ private fun HistoryPackagesBannerCard(
                     text = "$pickedUpCount",
                     style = MaterialTheme.typography.headlineLarge.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 24.sp
+                        fontSize = 24.sp,
+                        fontFeatureSettings = "tnum"
                     ),
                     color = statusGreen,
                     softWrap = false,
@@ -917,13 +930,22 @@ private fun HistoryPackagesBannerCard(
                     modifier = Modifier.padding(bottom = 3.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                contentDescription = "查看历史包裹",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp)
-            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(statusGreen.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
+                    .border(0.75.dp, statusGreen.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
+                    .clip(CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = "查看历史包裹",
+                    tint = statusGreen,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
         }
     }
 }

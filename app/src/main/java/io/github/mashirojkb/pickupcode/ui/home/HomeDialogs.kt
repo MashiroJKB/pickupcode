@@ -91,6 +91,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
@@ -118,7 +119,8 @@ fun SpringGlassDialog(
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val scale = remember { Animatable(0.90f) }
+    val isDark = isSystemInDarkTheme()
+    val scale = remember { Animatable(0.92f) }
     val alpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
@@ -126,17 +128,23 @@ fun SpringGlassDialog(
             scale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
+                    dampingRatio = 0.82f,
+                    stiffness = 420f
                 )
             )
         }
         launch {
             alpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 140)
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
             )
         }
+    }
+
+    val scrimColor = if (isDark) {
+        Color.Black.copy(alpha = 0.42f)
+    } else {
+        Color(0xFF1E293B).copy(alpha = 0.16f)
     }
 
     Dialog(
@@ -150,6 +158,7 @@ fun SpringGlassDialog(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
+                .background(scrimColor.copy(alpha = scrimColor.alpha * alpha.value))
                 .imePadding()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -596,49 +605,13 @@ fun AddOrPastePickupDialog(
             }
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                        shape = AppleCorners.InnerCardShape
-                    )
-                    .padding(4.dp)
-            ) {
-                listOf("手动输入取件码", "粘贴短信解析").forEachIndexed { idx, title ->
-                    val selected = tabIndex == idx
-                    val tabBg by animateColorAsState(
-                        targetValue = if (selected) primaryColor else Color.Transparent,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                        label = "add_tab_bg_$idx"
-                    )
-                    val tabTextColor by animateColorAsState(
-                        targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                        label = "add_tab_fg_$idx"
-                    )
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(color = tabBg, shape = AppleCorners.SmallElementShape)
-                            .clip(AppleCorners.SmallElementShape)
-                            .clickable { tabIndex = idx }
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            ),
-                            color = tabTextColor,
-                            softWrap = false,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
+            LiquidSegmentedControl(
+                options = listOf("手动输入取件码", "粘贴短信解析"),
+                selectedIndex = tabIndex,
+                onSelectIndex = { tabIndex = it },
+                accentColor = primaryColor,
+                height = 40.dp
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 

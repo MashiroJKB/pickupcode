@@ -391,14 +391,16 @@ fun StationGroupCard(
             ) {
                 Box(
                     modifier = Modifier
+                        .background(accentColor, AppleCorners.PillShape)
+                        .border(0.75.dp, Color.White.copy(alpha = 0.32f), AppleCorners.PillShape)
                         .clip(AppleCorners.PillShape)
-                        .background(accentColor)
                         .padding(horizontal = 11.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "${items.size} 件",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = Color.White,
                         softWrap = false,
@@ -427,9 +429,10 @@ fun StationGroupCard(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(28.dp)
+                                .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
+                                .border(0.75.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
                                 .clip(CircleShape)
-                                .background(accentColor.copy(alpha = 0.14f))
-                                .clickable {
+                                .appleBounceClick(pressedScale = 0.90f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onQuickAddToStation()
                                 }
@@ -451,9 +454,10 @@ fun StationGroupCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(28.dp)
+                        .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
+                        .border(0.75.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
                         .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.14f))
-                        .clickable {
+                        .appleBounceClick(pressedScale = 0.90f) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggleExpand()
                         }
