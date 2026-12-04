@@ -3,7 +3,7 @@
     android:id="@+id/widget_item_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/widget_group_top_bg_c1"
+    android:background="@drawable/widget_group_top_bg"
     android:orientation="vertical">
 
     <LinearLayout

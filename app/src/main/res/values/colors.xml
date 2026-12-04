@@ -3,35 +3,25 @@
     <color name="launcher_icon_bg">#FFFFFFFF</color>
     <color name="launcher_icon_fg">#FF1C1F23</color>
     <color name="app_window_bg">#FFEEF2F9</color>
-    <color name="widget_glass_bg_start">#F2E4F0FF</color>
-    <color name="widget_glass_bg_center">#EEF2F6FC</color>
-    <color name="widget_glass_bg_end">#EAF5F8FE</color>
-    <color name="widget_glow_top_left">#38007AFF</color>
-    <color name="widget_glow_top_right">#2CFF7A22</color>
-    <color name="widget_glow_bottom">#1C34C759</color>
-    <color name="widget_glass_border">#B3FFFFFF</color>
-    <color name="widget_row_bg">#EBFFFFFF</color>
-    <color name="widget_row_border">#40CBD5E1</color>
-    <color name="widget_group_divider">#2694A3B8</color>
+    <!-- 纯净中性半透明毛玻璃桌面小组件色板（浅色模式） -->
+    <color name="widget_glass_bg_start">#BAFFFFFF</color>
+    <color name="widget_glass_bg_end">#A6F2F4F8</color>
+    <color name="widget_glass_sheen">#48FFFFFF</color>
+    <color name="widget_glass_border">#CCFFFFFF</color>
+    <color name="widget_row_bg">#BDFFFFFF</color>
+    <color name="widget_row_border">#78FFFFFF</color>
+    <color name="widget_group_divider">#1F0F172A</color>
     <color name="widget_text_primary">#FF0F172A</color>
     <color name="widget_text_secondary">#FF64748B</color>
     <color name="widget_accent_blue">#FF007AFF</color>
     <color name="widget_accent_green">#FF34C759</color>
-    <!-- 与主界面 Color.kt stationAccentColor 1:1 对齐的 8 组快递房分色与顶部渐变色板 -->
+    <!-- 与主界面 Color.kt stationAccentColor 对齐的 8 组快递房标题与件数徽章强调色 -->
     <color name="widget_station_c0_accent">#FFD97706</color>
-    <color name="widget_station_c0_top">#F2FEF3DC</color>
     <color name="widget_station_c1_accent">#FF007AFF</color>
-    <color name="widget_station_c1_top">#F2DEEEFF</color>
     <color name="widget_station_c2_accent">#FF28B446</color>
-    <color name="widget_station_c2_top">#F2E0F7E6</color>
     <color name="widget_station_c3_accent">#FFFF8800</color>
-    <color name="widget_station_c3_top">#F2FFF0DB</color>
     <color name="widget_station_c4_accent">#FF5856D6</color>
-    <color name="widget_station_c4_top">#F2EAEAFD</color>
     <color name="widget_station_c5_accent">#FF0099B8</color>
-    <color name="widget_station_c5_top">#F2DCF4F9</color>
     <color name="widget_station_c6_accent">#FF9B38D0</color>
-    <color name="widget_station_c6_top">#F2F5E5FC</color>
     <color name="widget_station_c7_accent">#FFE8254D</color>
-    <color name="widget_station_c7_top">#F2FCE3E9</color>
 </resources>

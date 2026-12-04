@@ -195,11 +195,6 @@ internal fun buildWidgetItemRemoteViews(
         val accentColorRes = widgetStationAccentColorRes(bucket)
         val countPillBgRes = widgetCountPillBgRes(bucket)
 
-        if (row.position == WidgetRowPosition.SINGLE) {
-            views.setInt(R.id.widget_item_card_container, "setBackgroundResource", widgetSingleRowBgRes(bucket))
-        } else {
-            views.setInt(R.id.widget_item_root, "setBackgroundResource", widgetGroupTopBgRes(bucket))
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             views.setColor(R.id.widget_item_station, "setTextColor", accentColorRes)
         } else {
@@ -251,28 +246,6 @@ private fun widgetStationAccentColorRes(bucket: Int): Int = when (bucket) {
     5 -> R.color.widget_station_c5_accent
     6 -> R.color.widget_station_c6_accent
     else -> R.color.widget_station_c7_accent
-}
-
-private fun widgetSingleRowBgRes(bucket: Int): Int = when (bucket) {
-    0 -> R.drawable.widget_row_bg_c0
-    1 -> R.drawable.widget_row_bg_c1
-    2 -> R.drawable.widget_row_bg_c2
-    3 -> R.drawable.widget_row_bg_c3
-    4 -> R.drawable.widget_row_bg_c4
-    5 -> R.drawable.widget_row_bg_c5
-    6 -> R.drawable.widget_row_bg_c6
-    else -> R.drawable.widget_row_bg_c7
-}
-
-private fun widgetGroupTopBgRes(bucket: Int): Int = when (bucket) {
-    0 -> R.drawable.widget_group_top_bg_c0
-    1 -> R.drawable.widget_group_top_bg_c1
-    2 -> R.drawable.widget_group_top_bg_c2
-    3 -> R.drawable.widget_group_top_bg_c3
-    4 -> R.drawable.widget_group_top_bg_c4
-    5 -> R.drawable.widget_group_top_bg_c5
-    6 -> R.drawable.widget_group_top_bg_c6
-    else -> R.drawable.widget_group_top_bg_c7
 }
 
 private fun widgetCountPillBgRes(bucket: Int): Int = when (bucket) {
