@@ -116,6 +116,65 @@ class PickupMessageParserTest {
     }
 
     @Test
+    fun `sorts alphanumeric pickup codes naturally by A to Z and numeric value`() {
+        val codes = listOf(
+            "B1-2-1001",
+            "A11-1-2",
+            "2-B-1",
+            "J8-5-1008",
+            "11-1-2",
+            "a2-1-5",
+            "10A-1-1",
+            "2-1-5",
+            "Z1-1-1",
+            "10-2-5",
+            "2-A-5",
+            "A-2-1001",
+            "A-11-1001",
+            "10B-1-1",
+            "1-4-10"
+        )
+        val items = codes.map {
+            com.example.pickupcode.data.local.PickupItemEntity(
+                code = it,
+                stationNumber = 1,
+                rawMessage = it
+            )
+        }
+        val sortedCodes = items
+            .sortedWith(com.example.pickupcode.data.local.PickupItemEntity.NaturalCodeComparator)
+            .map { it.code }
+
+        assertEquals(
+            listOf(
+                "1-4-10",
+                "2-1-5",
+                "2-A-5",
+                "2-B-1",
+                "10-2-5",
+                "10A-1-1",
+                "10B-1-1",
+                "11-1-2",
+                "a2-1-5",
+                "A-2-1001",
+                "A11-1-2",
+                "A-11-1001",
+                "B1-2-1001",
+                "J8-5-1008",
+                "Z1-1-1"
+            ),
+            sortedCodes
+        )
+
+        // 验证核心规则：11 > 2、A < B、忽略大小写与严格反对称
+        assertTrue(com.example.pickupcode.data.local.PickupItemEntity.compareCodesNaturally("2-1-5", "11-1-2") < 0)
+        assertTrue(com.example.pickupcode.data.local.PickupItemEntity.compareCodesNaturally("A2-1-5", "A11-1-2") < 0)
+        assertTrue(com.example.pickupcode.data.local.PickupItemEntity.compareCodesNaturally("A11-1-2", "B1-1-1") < 0)
+        assertTrue(com.example.pickupcode.data.local.PickupItemEntity.compareCodesNaturally("B1-1-1", "A11-1-2") > 0)
+        assertEquals(0, com.example.pickupcode.data.local.PickupItemEntity.compareCodesNaturally("A2-1-5", "A2-1-5"))
+    }
+
+    @Test
     fun `parses multiline sms with cross-line locker pickup code`() {
         val lockerSms = """
             丰巢快递柜

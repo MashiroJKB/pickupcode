@@ -75,23 +75,124 @@ data class PickupItemEntity(
         const val SOURCE_MANUAL = "MANUAL"
         const val STATION_MANUAL_LOCK_TAG = "[MANUAL_STATION]"
 
-        private val NUMBER_TOKEN_REGEX = Regex("""\d+""")
+        private sealed interface NaturalSortToken : Comparable<NaturalSortToken> {
+            val typeRank: Int
+
+            data class Number(val normalizedDigits: String) : NaturalSortToken {
+                override val typeRank: Int = 0
+                override fun compareTo(other: NaturalSortToken): Int {
+                    if (other !is Number) return typeRank.compareTo(other.typeRank)
+                    val lenCmp = normalizedDigits.length.compareTo(other.normalizedDigits.length)
+                    if (lenCmp != 0) return lenCmp
+                    return normalizedDigits.compareTo(other.normalizedDigits)
+                }
+            }
+
+            data class Letter(val upperText: String) : NaturalSortToken {
+                override val typeRank: Int = 1
+                override fun compareTo(other: NaturalSortToken): Int {
+                    if (other !is Letter) return typeRank.compareTo(other.typeRank)
+                    return upperText.compareTo(other.upperText)
+                }
+            }
+
+            data class Other(val text: String) : NaturalSortToken {
+                override val typeRank: Int = 2
+                override fun compareTo(other: NaturalSortToken): Int {
+                    if (other !is Other) return typeRank.compareTo(other.typeRank)
+                    return text.compareTo(other.text)
+                }
+            }
+        }
+
+        private fun normalizeAsciiForSort(ch: Char): Char = when (ch) {
+            in '０'..'９' -> ('0'.code + (ch.code - '０'.code)).toChar()
+            in 'Ａ'..'Ｚ' -> ('A'.code + (ch.code - 'Ａ'.code)).toChar()
+            in 'ａ'..'ｚ' -> ('a'.code + (ch.code - 'ａ'.code)).toChar()
+            else -> ch
+        }
+
+        private fun isCodeSortSeparator(ch: Char): Boolean =
+            ch.isWhitespace() || ch == '-' || ch == '_' || ch == '.' || ch == '/' ||
+                ch == '—' || ch == '–' || ch == '·' || ch == '－'
+
+        private fun tokenizeCodeForSort(code: String): List<NaturalSortToken> {
+            val tokens = ArrayList<NaturalSortToken>()
+            var index = 0
+            val length = code.length
+            while (index < length) {
+                val ch = normalizeAsciiForSort(code[index])
+                if (isCodeSortSeparator(ch)) {
+                    index++
+                    continue
+                }
+                when {
+                    ch in '0'..'9' -> {
+                        val sb = StringBuilder()
+                        while (index < length) {
+                            val c = normalizeAsciiForSort(code[index])
+                            if (c !in '0'..'9') break
+                            sb.append(c)
+                            index++
+                        }
+                        val normalized = sb.toString().trimStart('0').ifEmpty { "0" }
+                        tokens.add(NaturalSortToken.Number(normalized))
+                    }
+                    ch in 'A'..'Z' || ch in 'a'..'z' -> {
+                        val sb = StringBuilder()
+                        while (index < length) {
+                            val c = normalizeAsciiForSort(code[index])
+                            if (c !in 'A'..'Z' && c !in 'a'..'z') break
+                            sb.append(c.uppercaseChar())
+                            index++
+                        }
+                        tokens.add(NaturalSortToken.Letter(sb.toString()))
+                    }
+                    else -> {
+                        val sb = StringBuilder()
+                        while (index < length) {
+                            val c = normalizeAsciiForSort(code[index])
+                            if (isCodeSortSeparator(c) || c in '0'..'9' || c in 'A'..'Z' || c in 'a'..'z') {
+                                break
+                            }
+                            sb.append(c)
+                            index++
+                        }
+                        tokens.add(NaturalSortToken.Other(sb.toString()))
+                    }
+                }
+            }
+            return tokens
+        }
 
         /**
-         * 同一快递房内取件码按货架号、层号、包裹序号从小到大自然排序
+         * 自然顺序比较两个取件码：
+         * - 逐段拆分数字段与字母段（忽略连字符、空白等分隔符）
+         * - 数字段按真实数值从小到大（如 2 < 11 < 100，支持任意长度无溢出）
+         * - 字母段按 A-Z 顺序（忽略大小写）
+         * - 同位置数字段排在字母段前（如 2-1-5 < 11-1-2 < A2-1-5 < A11-1-2 < B1-1-1）
+         */
+        fun compareCodesNaturally(codeA: String, codeB: String): Int {
+            val tokensA = tokenizeCodeForSort(codeA)
+            val tokensB = tokenizeCodeForSort(codeB)
+            val minSize = minOf(tokensA.size, tokensB.size)
+            for (i in 0 until minSize) {
+                val cmp = tokensA[i].compareTo(tokensB[i])
+                if (cmp != 0) return cmp
+            }
+            if (tokensA.size != tokensB.size) {
+                return tokensA.size.compareTo(tokensB.size)
+            }
+            val ignoreCaseCmp = codeA.compareTo(codeB, ignoreCase = true)
+            if (ignoreCaseCmp != 0) return ignoreCaseCmp
+            return codeA.compareTo(codeB)
+        }
+
+        /**
+         * 同一快递房内取件码按 A-Z 字母序与数字大小自然排序（11 > 2）
          */
         val NaturalCodeComparator: Comparator<PickupItemEntity> = Comparator { a, b ->
-            val numsA = NUMBER_TOKEN_REGEX.findAll(a.code).map { it.value.toLongOrNull() ?: 0L }.toList()
-            val numsB = NUMBER_TOKEN_REGEX.findAll(b.code).map { it.value.toLongOrNull() ?: 0L }.toList()
-            val minSize = minOf(numsA.size, numsB.size)
-            for (i in 0 until minSize) {
-                val cmp = numsA[i].compareTo(numsB[i])
-                if (cmp != 0) return@Comparator cmp
-            }
-            if (numsA.size != numsB.size) {
-                return@Comparator numsA.size.compareTo(numsB.size)
-            }
-            a.code.compareTo(b.code, ignoreCase = true)
+            compareCodesNaturally(a.code, b.code)
         }
 
         fun stationCircleSymbolFor(number: Int): String = when (number) {
