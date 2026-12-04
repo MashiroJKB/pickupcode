@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -25,6 +26,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -91,10 +94,18 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.PickupViewModel
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
+import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_INT_OFFSET_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_INT_SIZE_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_MOTION_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_IN_EASING
+import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_OUT_EASING
 import io.github.mashirojkb.pickupcode.ui.components.HomeBottomFloatingBar
 import io.github.mashirojkb.pickupcode.ui.home.AddOrPastePickupDialog
+import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHost
+import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHostState
 import io.github.mashirojkb.pickupcode.ui.home.EditProductRemarkDialog
 import io.github.mashirojkb.pickupcode.ui.home.HomeScreen
+import io.github.mashirojkb.pickupcode.ui.home.LocalDialogOverlayHost
 import io.github.mashirojkb.pickupcode.ui.home.LongPressQuickActionDialog
 import io.github.mashirojkb.pickupcode.ui.home.PickedUpHistoryDialog
 import io.github.mashirojkb.pickupcode.ui.home.RawMessageDetailDialog
@@ -588,6 +599,7 @@ fun PickupMainApp(
     // 实时液态玻璃背景采集层：录制底层页面内容，供同级悬浮底栏与轻提示实现真实 GPU 光学折射
     val backdropLayer = rememberGraphicsLayer()
     val backdropState = remember(backdropLayer) { LiquidGlassBackdropState(backdropLayer) }
+    val dialogOverlayHost = remember { DialogOverlayHostState() }
     var backdropContentVersion by remember { mutableIntStateOf(0) }
     LaunchedEffect(items, settings, isDark) {
         backdropContentVersion++
@@ -604,6 +616,7 @@ fun PickupMainApp(
         backdropContentVersion
     }
 
+    CompositionLocalProvider(LocalDialogOverlayHost provides dialogOverlayHost) {
     Box(modifier = Modifier.fillMaxSize()) {
         // 层级 1：主内容与光影背景录制层（首页与设置平级水平滑动双页，借鉴 Miuix / KernelSU 预热 Pager + 临界阻尼弹簧）
         Box(
@@ -708,6 +721,7 @@ fun PickupMainApp(
                                                 showPinduoduoIdentityBanner = settings.showPinduoduoIdentityBanner,
                                                 showJdIdentityBanner = settings.showJdIdentityBanner,
                                                 showDouyinIdentityBanner = settings.showDouyinIdentityBanner,
+                                                identityCodeOrder = settings.identityCodeOrder,
                                                 hasSmsPermission = hasSmsPermission,
                                                 onEnterShareMode = {
                                                     if (pendingItems.isEmpty()) {
@@ -761,7 +775,9 @@ fun PickupMainApp(
                                                 onMarkStationAllPickedUp = viewModel::markStationItemsPickedUp,
                                                 onReorderStationItems = viewModel::reorderStationPickupCodes,
                                                 isRefreshingSms = isRefreshingSms,
+                                                onPullRefreshStart = viewModel::clearCapsuleToast,
                                                 onRefreshSms = {
+                                                    viewModel.clearCapsuleToast()
                                                     if (hasSmsPermission) {
                                                         viewModel.refreshSmsManually(context)
                                                     } else {
@@ -786,6 +802,7 @@ fun PickupMainApp(
                                                 onToggleJdBanner = viewModel::setShowJdIdentityBanner,
                                                 onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
                                                 onSelectPickupSortMode = viewModel::setPickupSortMode,
+                                                onReorderIdentityCodes = viewModel::reorderIdentityCodes,
                                                 onReorderHomeSections = viewModel::reorderHomeSections,
                                                 onAddStation = viewModel::addStationRule,
                                                 onDeleteStation = viewModel::deleteStationRule,
@@ -850,20 +867,25 @@ fun PickupMainApp(
                         .padding(bottom = 14.dp)
                 )
 
-                // 顶部液态玻璃胶囊轻提示
+                // 顶部液态玻璃胶囊轻提示（类灵动岛短距轻弹 + 宽度平滑形变；下拉扫描短信期间自动退避绝不遮挡）
                 AnimatedVisibility(
-                    visible = capsuleToast != null,
+                    visible = capsuleToast != null && !isRefreshingSms,
                     enter = slideInVertically(
-                        initialOffsetY = { -it * 2 },
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
-                    ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)),
+                        initialOffsetY = { -(it * 0.45f).toInt() },
+                        animationSpec = CAPSULE_INT_OFFSET_SPRING
+                    ) + scaleIn(
+                        initialScale = 0.88f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = CAPSULE_MOTION_SPRING
+                    ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = GLASS_FADE_IN_EASING)),
                     exit = slideOutVertically(
-                        targetOffsetY = { -it * 2 },
-                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                    ) + fadeOut(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)),
+                        targetOffsetY = { -(it * 0.35f).toInt() },
+                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                    ) + scaleOut(
+                        targetScale = 0.90f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(durationMillis = 120, easing = GLASS_FADE_OUT_EASING)),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
@@ -874,7 +896,9 @@ fun PickupMainApp(
                         elevation = 10.dp
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                            modifier = Modifier
+                                .animateContentSize(animationSpec = CAPSULE_INT_SIZE_SPRING)
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
                         ) {
                             Text(
                                 text = renderedToast,
@@ -892,6 +916,9 @@ fun PickupMainApp(
                 }
             }
         }
+
+        // 层级 3：同窗口 120Hz 弹窗覆盖层（借鉴 Miuix OverlayDialog，零独立窗口黑幕闪烁）
+        DialogOverlayHost(hostState = dialogOverlayHost)
     }
 
     // 1. 原始短信全文与归类弹窗（支持复制取件码、待分类归类并记住关键词）
@@ -1061,6 +1088,7 @@ fun PickupMainApp(
             onDeleteItem = viewModel::deleteItem,
             onClearAllHistory = viewModel::clearAllPickedUpHistory
         )
+    }
     }
 }
 

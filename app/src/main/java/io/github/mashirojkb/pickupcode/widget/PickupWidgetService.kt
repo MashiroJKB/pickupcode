@@ -11,6 +11,8 @@ import androidx.core.content.ContextCompat
 import io.github.mashirojkb.pickupcode.PickupApplication
 import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
+import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -53,8 +55,21 @@ internal data class WidgetSnapshot(
     val showTaobao: Boolean = true,
     val showPinduoduo: Boolean = true,
     val showJd: Boolean = true,
-    val showDouyin: Boolean = true
-)
+    val showDouyin: Boolean = true,
+    val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries
+) {
+    fun enabledIdentityTypes(): List<IdentityCodeType> =
+        SettingsDataStore.normalizeIdentityCodeOrder(identityCodeOrder).filter { type ->
+            when (type) {
+                IdentityCodeType.CAINIAO_APP -> showCainiaoApp
+                IdentityCodeType.CAINIAO -> showCainiao
+                IdentityCodeType.TAOBAO -> showTaobao
+                IdentityCodeType.PINDUODUO -> showPinduoduo
+                IdentityCodeType.JD -> showJd
+                IdentityCodeType.DOUYIN -> showDouyin
+            }
+        }
+}
 
 private const val MAX_WIDGET_ROWS = 100
 
@@ -156,7 +171,8 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 showTaobao = settings.showTaobaoIdentityBanner,
                 showPinduoduo = settings.showPinduoduoIdentityBanner,
                 showJd = settings.showJdIdentityBanner,
-                showDouyin = settings.showDouyinIdentityBanner
+                showDouyin = settings.showDouyinIdentityBanner,
+                identityCodeOrder = settings.identityCodeOrder
             )
         } catch (_: Exception) {
             WidgetSnapshot(0, emptyList())

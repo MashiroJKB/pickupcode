@@ -413,28 +413,37 @@ fun StationGroupCard(
                 AnimatedVisibility(
                     visible = !isShareSelectionMode,
                     enter = fadeIn(
-                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 150, easing = GLASS_FADE_IN_EASING)
+                    ) + scaleIn(
+                        initialScale = 0.84f,
+                        transformOrigin = TransformOrigin(1f, 0.5f),
+                        animationSpec = CAPSULE_MOTION_SPRING
                     ) + expandHorizontally(
                         expandFrom = Alignment.End,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                        clip = false,
+                        animationSpec = CAPSULE_INT_SIZE_SPRING
                     ),
                     exit = fadeOut(
-                        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 100, easing = GLASS_FADE_OUT_EASING)
+                    ) + scaleOut(
+                        targetScale = 0.84f,
+                        transformOrigin = TransformOrigin(1f, 0.5f),
+                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
                     ) + shrinkHorizontally(
                         shrinkTowards = Alignment.End,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                        clip = false,
+                        animationSpec = CAPSULE_INT_SIZE_SPRING
                     )
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (items.isNotEmpty()) {
-                            val doneGreen = if (isDark) AppleGreenDark else AppleGreenLight
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .background(doneGreen.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
-                                    .border(0.75.dp, doneGreen.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
+                                    .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
+                                    .border(0.75.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
                                     .clip(CircleShape)
                                     .appleBounceClick(pressedScale = 0.90f) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -444,7 +453,7 @@ fun StationGroupCard(
                                 Icon(
                                     imageVector = Icons.Rounded.DoneAll,
                                     contentDescription = "一键已取$stationDisplayName",
-                                    tint = doneGreen,
+                                    tint = accentColor,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -809,8 +818,34 @@ fun PickupItemCard(
                     }
                 }
             )
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)
+            .padding(
+                start = if (showDragHandle) 8.dp else 16.dp,
+                end = 8.dp,
+                top = 12.dp,
+                bottom = 12.dp
+            )
     ) {
+        // 最左侧手动排序拖动手柄（独立消费按下事件，绝不触发勾选、长按菜单或左右滑页）
+        if (showDragHandle) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = dragHandleModifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isDragging) accentColor.copy(alpha = 0.14f) else Color.Transparent
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DragHandle,
+                    contentDescription = "按住拖动排序",
+                    tint = if (isDragging) accentColor else accentColor.copy(alpha = 0.85f),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+
         // 左侧多选圆形勾选框
         val checkFillColor by animateColorAsState(
             targetValue = if (isSelected) activeCheckColor else Color.Transparent,
@@ -912,25 +947,6 @@ fun PickupItemCard(
                     contentDescription = "备注商品",
                     tint = accentColor,
                     modifier = Modifier.size(15.dp)
-                )
-            }
-        }
-
-        if (showDragHandle) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = dragHandleModifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isDragging) accentColor.copy(alpha = 0.14f) else Color.Transparent
-                    )
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DragHandle,
-                    contentDescription = "按住拖动排序",
-                    tint = if (isDragging) accentColor else accentColor.copy(alpha = 0.85f),
-                    modifier = Modifier.size(20.dp)
                 )
             }
         }

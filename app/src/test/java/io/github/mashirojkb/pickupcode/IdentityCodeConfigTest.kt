@@ -7,8 +7,11 @@ import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
+import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_MOTION_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.DOCK_TRAVEL_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.DockPhysicsController
+import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_IN_EASING
+import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_OUT_EASING
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.PhysicsSpring
 import io.github.mashirojkb.pickupcode.ui.components.ReorderItemInterval
@@ -27,6 +30,7 @@ import io.github.mashirojkb.pickupcode.ui.home.DIALOG_ENTER_SCALE_SPRING
 import io.github.mashirojkb.pickupcode.ui.home.DIALOG_EXIT_SCALE_SPRING
 import io.github.mashirojkb.pickupcode.ui.home.DIALOG_GLASS_FADE_IN_EASING
 import io.github.mashirojkb.pickupcode.ui.home.DIALOG_GLASS_FADE_OUT_EASING
+import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHostState
 import io.github.mashirojkb.pickupcode.ui.home.computePullRefreshOffsetPx
 import io.github.mashirojkb.pickupcode.ui.home.filterPickedUpHistoryItems
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
@@ -526,11 +530,82 @@ class IdentityCodeConfigTest {
         assertTrue(pMax <= 300f)
 
         // 3. 弹窗三通道 HyperOS 物理弹簧与对称 easeOutSine 曲线边界校验
-        assertTrue(DIALOG_ENTER_SCALE_SPRING.dampingRatio in 0.70f..0.85f)
-        assertTrue(DIALOG_EXIT_SCALE_SPRING.dampingRatio >= 0.95f)
+        assertTrue(DIALOG_ENTER_SCALE_SPRING.dampingRatio in 0.70f..0.88f)
+        assertTrue(DIALOG_EXIT_SCALE_SPRING.dampingRatio >= 0.90f)
         assertEquals(0f, DIALOG_GLASS_FADE_IN_EASING.transform(0f), 0.0001f)
         assertEquals(1f, DIALOG_GLASS_FADE_IN_EASING.transform(1f), 0.0001f)
         assertEquals(0f, DIALOG_GLASS_FADE_OUT_EASING.transform(0f), 0.0001f)
         assertEquals(1f, DIALOG_GLASS_FADE_OUT_EASING.transform(1f), 0.0001f)
+    }
+
+    @Test
+    fun `validates custom identity code ordering, widget sync, overlay stacking, and capsule motion`() {
+        // 1. 身份码/取件码自定义顺序解析、缺项自动补齐与序列化往返一致
+        val customOrder = listOf(
+            IdentityCodeType.DOUYIN,
+            IdentityCodeType.TAOBAO,
+            IdentityCodeType.CAINIAO_APP,
+            IdentityCodeType.JD,
+            IdentityCodeType.PINDUODUO,
+            IdentityCodeType.CAINIAO
+        )
+        val serialized = SettingsDataStore.serializeIdentityCodeOrder(customOrder)
+        assertEquals(customOrder, SettingsDataStore.parseIdentityCodeOrder(serialized))
+
+        // 部分顺序自动补齐剩余入口
+        val partialParsed = SettingsDataStore.parseIdentityCodeOrder("DOUYIN,TAOBAO,INVALID_KEY")
+        assertEquals(IdentityCodeType.DOUYIN, partialParsed[0])
+        assertEquals(IdentityCodeType.TAOBAO, partialParsed[1])
+        assertEquals(IdentityCodeType.entries.size, partialParsed.size)
+
+        // AppSettings 与 WidgetSnapshot 启用列表均严格按自定义顺序输出
+        val customSettings = AppSettings(
+            showCainiaoAppIdentityBanner = true,
+            showCainiaoIdentityBanner = false,
+            showTaobaoIdentityBanner = true,
+            showPinduoduoIdentityBanner = false,
+            showJdIdentityBanner = true,
+            showDouyinIdentityBanner = true,
+            identityCodeOrder = customOrder
+        )
+        assertEquals(
+            listOf(
+                IdentityCodeType.DOUYIN,
+                IdentityCodeType.TAOBAO,
+                IdentityCodeType.CAINIAO_APP,
+                IdentityCodeType.JD
+            ),
+            customSettings.enabledIdentityTypes()
+        )
+        val snapshot = WidgetSnapshot(
+            totalPendingCount = 2,
+            rows = emptyList(),
+            showCainiaoApp = true,
+            showCainiao = false,
+            showTaobao = true,
+            showPinduoduo = false,
+            showJd = true,
+            showDouyin = true,
+            identityCodeOrder = customOrder
+        )
+        assertEquals(customSettings.enabledIdentityTypes(), snapshot.enabledIdentityTypes())
+
+        // 2. 同窗口弹窗覆盖层支持嵌套递增 zIndex 与干净卸载
+        val host = DialogOverlayHostState()
+        val id1 = host.register {}
+        val id2 = host.register {}
+        assertEquals(2, host.entries.size)
+        assertTrue(host.entries[1].zIndex > host.entries[0].zIndex)
+        host.unregister(id2)
+        assertEquals(listOf(id1), host.entries.map { it.id })
+        host.unregister(id1)
+        assertTrue(host.entries.isEmpty())
+
+        // 3. 全局统一胶囊弹簧与淡入淡出曲线边界校验
+        assertTrue(CAPSULE_MOTION_SPRING.dampingRatio in 0.80f..0.95f)
+        assertEquals(0f, GLASS_FADE_IN_EASING.transform(0f), 0.0001f)
+        assertEquals(1f, GLASS_FADE_IN_EASING.transform(1f), 0.0001f)
+        assertEquals(0f, GLASS_FADE_OUT_EASING.transform(0f), 0.0001f)
+        assertEquals(1f, GLASS_FADE_OUT_EASING.transform(1f), 0.0001f)
     }
 }

@@ -84,6 +84,15 @@ class PickupViewModel(
     }
 
     /**
+     * 立即收起顶部轻提示胶囊（如连续下拉刷新时避免旧提示遮挡扫描胶囊）
+     */
+    fun clearCapsuleToast() {
+        toastJob?.cancel()
+        toastJob = null
+        _capsuleToastMessage.value = null
+    }
+
+    /**
      * 每次打开应用（冷启动与热启动）自动扫描最近 7 天短信，自动排除已取快递
      */
     fun scanRecentSmsOnAppOpen(context: Context) {
@@ -108,6 +117,7 @@ class PickupViewModel(
      */
     fun refreshSmsManually(context: Context) {
         if (_isRefreshingSms.value) return
+        clearCapsuleToast()
         viewModelScope.launch {
             _isRefreshingSms.value = true
             isSmsScanRunning = true
@@ -476,6 +486,12 @@ class PickupViewModel(
     fun reorderHomeSections(orderedSections: List<io.github.mashirojkb.pickupcode.data.local.HomeSectionType>) {
         viewModelScope.launch {
             settingsDataStore.setHomeSectionOrder(orderedSections)
+        }
+    }
+
+    fun reorderIdentityCodes(orderedTypes: List<io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType>) {
+        viewModelScope.launch {
+            settingsDataStore.setIdentityCodeOrder(orderedTypes)
         }
     }
 

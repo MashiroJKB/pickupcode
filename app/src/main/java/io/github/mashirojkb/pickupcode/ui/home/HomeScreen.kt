@@ -1,19 +1,23 @@
 package io.github.mashirojkb.pickupcode.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -41,18 +45,23 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +81,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -91,7 +101,12 @@ import kotlin.math.tanh
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
+import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_INT_SIZE_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_MOTION_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_IN_EASING
+import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_OUT_EASING
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
@@ -129,6 +144,7 @@ fun HomeScreen(
     showPinduoduoIdentityBanner: Boolean,
     showJdIdentityBanner: Boolean,
     showDouyinIdentityBanner: Boolean,
+    identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     hasSmsPermission: Boolean,
     onEnterShareMode: () -> Unit,
     onConfirmShare: () -> Unit,
@@ -147,6 +163,7 @@ fun HomeScreen(
     onMarkStationAllPickedUp: (stationDisplayName: String, stationItems: List<PickupItemEntity>) -> Unit = { _, _ -> },
     onReorderStationItems: (List<Long>) -> Unit = {},
     isRefreshingSms: Boolean = false,
+    onPullRefreshStart: () -> Unit = {},
     onRefreshSms: () -> Unit = {},
     onOpenHistoryPackages: () -> Unit,
     onFeedbackMessage: (String) -> Unit,
@@ -177,23 +194,49 @@ fun HomeScreen(
         showTaobaoIdentityBanner,
         showPinduoduoIdentityBanner,
         showJdIdentityBanner,
-        showDouyinIdentityBanner
+        showDouyinIdentityBanner,
+        identityCodeOrder
     ) {
-        buildList {
-            if (showCainiaoAppIdentityBanner) add(IdentityCodeType.CAINIAO_APP)
-            if (showCainiaoIdentityBanner) add(IdentityCodeType.CAINIAO)
-            if (showTaobaoIdentityBanner) add(IdentityCodeType.TAOBAO)
-            if (showPinduoduoIdentityBanner) add(IdentityCodeType.PINDUODUO)
-            if (showJdIdentityBanner) add(IdentityCodeType.JD)
-            if (showDouyinIdentityBanner) add(IdentityCodeType.DOUYIN)
+        SettingsDataStore.normalizeIdentityCodeOrder(identityCodeOrder).filter { type ->
+            when (type) {
+                IdentityCodeType.CAINIAO_APP -> showCainiaoAppIdentityBanner
+                IdentityCodeType.CAINIAO -> showCainiaoIdentityBanner
+                IdentityCodeType.TAOBAO -> showTaobaoIdentityBanner
+                IdentityCodeType.PINDUODUO -> showPinduoduoIdentityBanner
+                IdentityCodeType.JD -> showJdIdentityBanner
+                IdentityCodeType.DOUYIN -> showDouyinIdentityBanner
+            }
         }
     }
 
-    val groupedSections = remember(pendingItems, stationRules, pickupSortMode, manualPickupOrder) {
+    var isSearchExpanded by remember { mutableStateOf(false) }
+    var pendingSearchQuery by remember { mutableStateOf("") }
+    LaunchedEffect(isShareSelectionMode, selectedItemIds.isNotEmpty(), pendingItems.isEmpty()) {
+        if (isShareSelectionMode || selectedItemIds.isNotEmpty() || pendingItems.isEmpty()) {
+            if (isSearchExpanded) {
+                isSearchExpanded = false
+                pendingSearchQuery = ""
+            }
+        }
+    }
+    BackHandler(enabled = isSearchExpanded) {
+        isSearchExpanded = false
+        pendingSearchQuery = ""
+    }
+
+    val displayedPendingItems = remember(pendingItems, isSearchExpanded, pendingSearchQuery, stationRules) {
+        if (isSearchExpanded && pendingSearchQuery.isNotBlank()) {
+            filterPickedUpHistoryItems(pendingItems, pendingSearchQuery, stationRules)
+        } else {
+            pendingItems
+        }
+    }
+
+    val groupedSections = remember(displayedPendingItems, stationRules, pickupSortMode, manualPickupOrder) {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
 
-        pendingItems
+        displayedPendingItems
             .groupBy { it.stationNumber }
             .map { (stationNum, groupItems) ->
                 val rule = rulesByNum[stationNum]
@@ -242,6 +285,7 @@ fun HomeScreen(
     val pullRefreshEnabled = !isShareSelectionMode && selectedItemIds.isEmpty()
     val latestPullRefreshEnabled by rememberUpdatedState(pullRefreshEnabled)
     val latestIsRefreshing by rememberUpdatedState(isRefreshingSms)
+    val latestOnPullRefreshStart by rememberUpdatedState(onPullRefreshStart)
     val latestOnRefreshSms by rememberUpdatedState(onRefreshSms)
 
     LaunchedEffect(isRefreshingSms) {
@@ -291,6 +335,10 @@ fun HomeScreen(
                     listState.firstVisibleItemIndex == 0 &&
                     listState.firstVisibleItemScrollOffset == 0
                 ) {
+                    if (rawPullDistancePx == 0f) {
+                        // 连续下拉刷新时第一时间收起旧提示胶囊，避免「已是最新」遮挡扫描胶囊
+                        latestOnPullRefreshStart()
+                    }
                     rawPullDistancePx = (rawPullDistancePx + available.y).coerceAtMost(maxPullPx * 4f)
                     val damped = computePullRefreshOffsetPx(rawPullDistancePx, maxPullPx)
                     if (damped >= triggerPullPx && !crossedTriggerHaptic) {
@@ -366,7 +414,7 @@ fun HomeScreen(
                 totalPending = pendingCount,
                 activeStationCount = activeStationCount,
                 hasSmsPermission = hasSmsPermission,
-                hasStationGroups = isDataReady && allStationNumbers.isNotEmpty(),
+                hasStationGroups = isDataReady && pendingCount > 0,
                 areAllStationsCollapsed = areAllStationsCollapsed,
                 onToggleCollapseAllStations = {
                     collapsedStationNumbers = if (areAllStationsCollapsed) {
@@ -375,6 +423,18 @@ fun HomeScreen(
                         allStationNumbers
                     }
                 },
+                isSearchExpanded = isSearchExpanded,
+                searchQuery = pendingSearchQuery,
+                matchedPendingCount = displayedPendingItems.size,
+                onToggleSearch = {
+                    if (isSearchExpanded) {
+                        isSearchExpanded = false
+                        pendingSearchQuery = ""
+                    } else {
+                        isSearchExpanded = true
+                    }
+                },
+                onSearchQueryChange = { pendingSearchQuery = it.take(36) },
                 pickupSelectedCount = activePickupSelectedCount,
                 allSelectedForPickup = pendingCount > 0 && activePickupSelectedCount == pendingCount,
                 isShareSelectionMode = isShareSelectionMode,
@@ -409,11 +469,18 @@ fun HomeScreen(
                     HomeSectionType.PICKUP_LIST -> {
                         if (groupedSections.isEmpty()) {
                             item(key = "empty_state", contentType = "empty") {
-                                EmptyPickupStateCard(
-                                    hasSmsPermission = hasSmsPermission,
-                                    onRequestSmsPermission = onRequestSmsPermission,
-                                    onQuickAddClick = onQuickAddClick
-                                )
+                                if (isSearchExpanded && pendingSearchQuery.isNotBlank() && pendingItems.isNotEmpty()) {
+                                    EmptySearchResultCard(
+                                        query = pendingSearchQuery,
+                                        onClearSearch = { pendingSearchQuery = "" }
+                                    )
+                                } else {
+                                    EmptyPickupStateCard(
+                                        hasSmsPermission = hasSmsPermission,
+                                        onRequestSmsPermission = onRequestSmsPermission,
+                                        onQuickAddClick = onQuickAddClick
+                                    )
+                                }
                             }
                         } else {
                             items(
@@ -421,7 +488,8 @@ fun HomeScreen(
                                 key = { section -> "station_group_${section.stationNumber}" },
                                 contentType = { "station_group" }
                             ) { section ->
-                                val isExpanded = section.stationNumber !in collapsedStationNumbers
+                                val isSearchingNow = isSearchExpanded && pendingSearchQuery.isNotBlank()
+                                val isExpanded = isSearchingNow || section.stationNumber !in collapsedStationNumbers
                                 StationGroupCard(
                                     stationNumber = section.stationNumber,
                                     badgeNumber = section.badgeNumber,
@@ -429,7 +497,7 @@ fun HomeScreen(
                                     items = section.items,
                                     selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
                                     isShareSelectionMode = isShareSelectionMode,
-                                    isManualSortMode = pickupSortMode == PickupSortMode.MANUAL,
+                                    isManualSortMode = pickupSortMode == PickupSortMode.MANUAL && !isSearchingNow,
                                     isExpanded = isExpanded,
                                     onToggleExpand = {
                                         collapsedStationNumbers = if (isExpanded) {
@@ -571,6 +639,11 @@ private fun HomeTopHeader(
     hasStationGroups: Boolean,
     areAllStationsCollapsed: Boolean,
     onToggleCollapseAllStations: () -> Unit,
+    isSearchExpanded: Boolean,
+    searchQuery: String,
+    matchedPendingCount: Int,
+    onToggleSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     pickupSelectedCount: Int,
     allSelectedForPickup: Boolean,
     isShareSelectionMode: Boolean,
@@ -621,16 +694,18 @@ private fun HomeTopHeader(
             AnimatedContent(
                 targetState = showSelectAllOnLeft,
                 transitionSpec = {
-                    (fadeIn(animationSpec = spring(stiffness = 460f)) +
+                    (fadeIn(animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)) +
                         scaleIn(
-                            initialScale = 0.92f,
-                            animationSpec = spring(stiffness = 460f)
+                            initialScale = 0.90f,
+                            transformOrigin = TransformOrigin(0f, 0.5f),
+                            animationSpec = CAPSULE_MOTION_SPRING
                         )) togetherWith
-                        (fadeOut(animationSpec = spring(stiffness = 520f)) +
+                        (fadeOut(animationSpec = tween(durationMillis = 110, easing = GLASS_FADE_OUT_EASING)) +
                             scaleOut(
-                                targetScale = 0.92f,
-                                animationSpec = spring(stiffness = 520f)
-                            )) using SizeTransform(clip = false)
+                                targetScale = 0.90f,
+                                transformOrigin = TransformOrigin(0f, 0.5f),
+                                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                            )) using SizeTransform(clip = false) { _, _ -> CAPSULE_INT_SIZE_SPRING }
                 },
                 contentAlignment = Alignment.CenterStart,
                 label = "home_header_left_transition",
@@ -730,27 +805,77 @@ private fun HomeTopHeader(
             Spacer(modifier = Modifier.width(8.dp))
 
             Row(
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.animateContentSize(animationSpec = CAPSULE_INT_SIZE_SPRING)
             ) {
-                // 正常模式且存在快递房分组时，在「分享取件码」左侧展示一键收起/一键展开按钮（与顶栏同色同高）
+                // 正常模式且存在待取包裹时，在「收起」左侧提供同色液态玻璃搜索图标，以及「收起/展开」胶囊
                 AnimatedVisibility(
                     visible = headerMode == HomeHeaderMode.NORMAL && hasStationGroups,
                     enter = fadeIn(
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)
+                    ) + scaleIn(
+                        initialScale = 0.86f,
+                        transformOrigin = TransformOrigin(1f, 0.5f),
+                        animationSpec = CAPSULE_MOTION_SPRING
                     ) + expandHorizontally(
                         expandFrom = Alignment.End,
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                        clip = false,
+                        animationSpec = CAPSULE_INT_SIZE_SPRING
                     ),
                     exit = fadeOut(
-                        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 100, easing = GLASS_FADE_OUT_EASING)
+                    ) + scaleOut(
+                        targetScale = 0.86f,
+                        transformOrigin = TransformOrigin(1f, 0.5f),
+                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
                     ) + shrinkHorizontally(
                         shrinkTowards = Alignment.End,
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                        clip = false,
+                        animationSpec = CAPSULE_INT_SIZE_SPRING
                     )
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val headerPillBg = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f)
                         val headerPillBorder = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f)
+                        val searchBg by animateColorAsState(
+                            targetValue = if (isSearchExpanded) primaryColor else headerPillBg,
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                            label = "home_search_btn_bg"
+                        )
+                        val searchFg by animateColorAsState(
+                            targetValue = if (isSearchExpanded) Color.White else primaryColor,
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                            label = "home_search_btn_fg"
+                        )
+                        val searchBorder by animateColorAsState(
+                            targetValue = if (isSearchExpanded) Color.White.copy(alpha = 0.34f) else headerPillBorder,
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                            label = "home_search_btn_border"
+                        )
+
+                        // 「收起」左侧同色系搜索图标按钮（搜索未取快递）
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(searchBg, CircleShape)
+                                .border(0.8.dp, searchBorder, CircleShape)
+                                .clip(CircleShape)
+                                .appleBounceClick(pressedScale = 0.92f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleSearch()
+                                }
+                        ) {
+                            Icon(
+                                imageVector = if (isSearchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = if (isSearchExpanded) "关闭搜索" else "搜索待取快递",
+                                tint = searchFg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
                         if (hasSmsPermission) {
                             LiquidGlassCapsuleButton(
                                 onClick = {
@@ -764,11 +889,17 @@ private fun HomeTopHeader(
                                 AnimatedContent(
                                     targetState = areAllStationsCollapsed,
                                     transitionSpec = {
-                                        fadeIn(
-                                            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
-                                        ) togetherWith fadeOut(
-                                            animationSpec = tween(durationMillis = 90, easing = FastOutSlowInEasing)
-                                        ) using SizeTransform(clip = false)
+                                        (fadeIn(
+                                            animationSpec = tween(durationMillis = 140, easing = GLASS_FADE_IN_EASING)
+                                        ) + scaleIn(
+                                            initialScale = 0.92f,
+                                            animationSpec = CAPSULE_MOTION_SPRING
+                                        )) togetherWith (fadeOut(
+                                            animationSpec = tween(durationMillis = 90, easing = GLASS_FADE_OUT_EASING)
+                                        ) + scaleOut(
+                                            targetScale = 0.92f,
+                                            animationSpec = tween(durationMillis = 90)
+                                        )) using SizeTransform(clip = false) { _, _ -> CAPSULE_INT_SIZE_SPRING }
                                     },
                                     label = "collapse_all_button_content"
                                 ) { collapsed ->
@@ -826,7 +957,7 @@ private fun HomeTopHeader(
                     }
                 }
 
-                // 正常模式展示「分享取件码」；任意勾选模式（普通勾选或分享勾选>=1项）均在「取消」左侧统一展示「分享已选」
+                // 正常模式展示「分享取件码」；任意勾选模式（普通勾选或分享勾选>=1项）均平滑形变为「分享已选」
                 val showShareActionButton = headerMode != HomeHeaderMode.SHARE_SELECT || shareSelectedCount > 0
                 val lastShareLabelHolder = remember { object { var label = "分享取件码" } }
                 if (showShareActionButton) {
@@ -840,100 +971,192 @@ private fun HomeTopHeader(
                 AnimatedVisibility(
                     visible = showShareActionButton,
                     enter = fadeIn(
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)
+                    ) + scaleIn(
+                        initialScale = 0.88f,
+                        transformOrigin = TransformOrigin(1f, 0.5f),
+                        animationSpec = CAPSULE_MOTION_SPRING
                     ) + expandHorizontally(
                         expandFrom = Alignment.End,
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                        clip = false,
+                        animationSpec = CAPSULE_INT_SIZE_SPRING
                     ),
                     exit = fadeOut(
-                        animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 100, easing = GLASS_FADE_OUT_EASING)
+                    ) + scaleOut(
+                        targetScale = 0.88f,
+                        transformOrigin = TransformOrigin(1f, 0.5f),
+                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
                     ) + shrinkHorizontally(
                         shrinkTowards = Alignment.End,
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                        clip = false,
+                        animationSpec = CAPSULE_INT_SIZE_SPRING
+                    )
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LiquidGlassCapsuleButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (headerMode == HomeHeaderMode.SHARE_SELECT) {
+                                    onConfirmShare()
+                                } else {
+                                    onEnterShareMode()
+                                }
+                            },
+                            containerColor = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f),
+                            borderColor = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f),
+                            horizontalPadding = 12.dp,
+                            modifier = Modifier.animateContentSize(animationSpec = CAPSULE_INT_SIZE_SPRING)
+                        ) {
+                            ForwardArrowIcon(
+                                tint = primaryColor,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            AnimatedContent(
+                                targetState = shareActionLabel,
+                                transitionSpec = {
+                                    fadeIn(
+                                        animationSpec = tween(durationMillis = 150, easing = GLASS_FADE_IN_EASING)
+                                    ) togetherWith fadeOut(
+                                        animationSpec = tween(durationMillis = 90, easing = GLASS_FADE_OUT_EASING)
+                                    ) using SizeTransform(clip = false) { _, _ -> CAPSULE_INT_SIZE_SPRING }
+                                },
+                                label = "share_label_morph"
+                            ) { label ->
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = primaryColor,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = headerMode != HomeHeaderMode.NORMAL,
+                            enter = expandHorizontally(clip = false, animationSpec = CAPSULE_INT_SIZE_SPRING),
+                            exit = shrinkHorizontally(clip = false, animationSpec = CAPSULE_INT_SIZE_SPRING)
+                        ) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                    }
+                }
+
+                // 最右侧：仅在勾选/分享选择状态下平滑展开「取消」按钮
+                AnimatedVisibility(
+                    visible = headerMode != HomeHeaderMode.NORMAL,
+                    enter = fadeIn(
+                        animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)
+                    ) + scaleIn(
+                        initialScale = 0.88f,
+                        transformOrigin = TransformOrigin(1f, 0.5f),
+                        animationSpec = CAPSULE_MOTION_SPRING
+                    ) + expandHorizontally(
+                        expandFrom = Alignment.End,
+                        clip = false,
+                        animationSpec = CAPSULE_INT_SIZE_SPRING
+                    ),
+                    exit = fadeOut(
+                        animationSpec = tween(durationMillis = 100, easing = GLASS_FADE_OUT_EASING)
+                    ) + scaleOut(
+                        targetScale = 0.88f,
+                        transformOrigin = TransformOrigin(1f, 0.5f),
+                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                    ) + shrinkHorizontally(
+                        shrinkTowards = Alignment.End,
+                        clip = false,
+                        animationSpec = CAPSULE_INT_SIZE_SPRING
                     )
                 ) {
                     LiquidGlassCapsuleButton(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (headerMode == HomeHeaderMode.SHARE_SELECT) {
-                                onConfirmShare()
+                            if (isShareSelectionMode) {
+                                onExitShareMode()
                             } else {
-                                onEnterShareMode()
+                                onClearPickupSelection()
                             }
                         },
-                        containerColor = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f),
-                        borderColor = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f),
-                        horizontalPadding = 12.dp
+                        containerColor = MaterialTheme.colorScheme.onSurface.copy(
+                            alpha = if (isDark) 0.14f else 0.075f
+                        ),
+                        borderColor = MaterialTheme.colorScheme.onSurface.copy(
+                            alpha = if (isDark) 0.16f else 0.10f
+                        ),
+                        horizontalPadding = 16.dp
                     ) {
-                        ForwardArrowIcon(
-                            tint = primaryColor,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = shareActionLabel,
+                            text = "取消",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             ),
-                            color = primaryColor,
+                            color = MaterialTheme.colorScheme.onSurface,
                             softWrap = false,
                             maxLines = 1
                         )
                     }
                 }
+            }
+        }
 
-                // 最右侧：仅在勾选/分享选择状态下平滑展开「取消」按钮（设置入口已迁移至底部悬浮液态玻璃底栏）
-                AnimatedVisibility(
-                    visible = headerMode != HomeHeaderMode.NORMAL,
-                    enter = fadeIn(
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                    ) + expandHorizontally(
-                        expandFrom = Alignment.End,
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                    ),
-                    exit = fadeOut(
-                        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
-                    ) + shrinkHorizontally(
-                        shrinkTowards = Alignment.End,
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+        // 首页待取快递搜索栏（点击顶栏搜索图标平滑展开，支持按取件码/备注/快递房实时筛选）
+        AnimatedVisibility(
+            visible = isSearchExpanded && headerMode == HomeHeaderMode.NORMAL,
+            enter = expandVertically(
+                expandFrom = Alignment.Top,
+                clip = false,
+                animationSpec = CAPSULE_INT_SIZE_SPRING
+            ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)),
+            exit = shrinkVertically(
+                shrinkTowards = Alignment.Top,
+                clip = false,
+                animationSpec = CAPSULE_INT_SIZE_SPRING
+            ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = GLASS_FADE_OUT_EASING))
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = {
+                    Text(
+                        text = "搜索待取取件码、备注或快递房",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (showShareActionButton) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        LiquidGlassCapsuleButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (isShareSelectionMode) {
-                                    onExitShareMode()
-                                } else {
-                                    onClearPickupSelection()
-                                }
-                            },
-                            containerColor = MaterialTheme.colorScheme.onSurface.copy(
-                                alpha = if (isDark) 0.14f else 0.075f
-                            ),
-                            borderColor = MaterialTheme.colorScheme.onSurface.copy(
-                                alpha = if (isDark) 0.16f else 0.10f
-                            ),
-                            horizontalPadding = 16.dp
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchQueryChange("") },
+                            modifier = Modifier.size(28.dp)
                         ) {
-                            Text(
-                                text = "取消",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                softWrap = false,
-                                maxLines = 1
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "清除搜索词",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
-                }
-            }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 4.dp)
+            )
         }
 
         Text(
@@ -942,6 +1165,8 @@ private fun HomeTopHeader(
                     "已选 $shareSelectedCount / $totalPending 件 · 点击卡片或「全选」"
                 pickupSelectedCount > 0 ->
                     "已选 $pickupSelectedCount / $totalPending 件 · 可底部操作或直接分享"
+                isSearchExpanded && searchQuery.isNotBlank() ->
+                    "匹配 $matchedPendingCount / 共 $totalPending 件待取快递"
                 totalPending > 0 && activeStationCount > 0 ->
                     "当前 $totalPending 件待取 · 分布在 $activeStationCount 个快递房"
                 totalPending > 0 ->
@@ -955,6 +1180,52 @@ private fun HomeTopHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp)
         )
+    }
+}
+
+@Composable
+private fun EmptySearchResultCard(
+    query: String,
+    onClearSearch: () -> Unit
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+            .padding(horizontal = 24.dp, vertical = 32.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = primaryColor.copy(alpha = 0.72f),
+            modifier = Modifier.size(34.dp)
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = "未找到「$query」相关待取快递",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        LiquidGlassCapsuleButton(
+            onClick = onClearSearch,
+            containerColor = primaryColor.copy(alpha = 0.14f),
+            borderColor = primaryColor.copy(alpha = 0.26f),
+            horizontalPadding = 16.dp
+        ) {
+            Text(
+                text = "清空搜索词",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = primaryColor,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
     }
 }
 

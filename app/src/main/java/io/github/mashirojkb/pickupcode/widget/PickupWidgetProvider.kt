@@ -360,110 +360,88 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 isFirstVisibleShortcut = false
             }
 
-            // 顶部原生 Apple 连续圆角应用图标（严格按设置页「身份码跳转链路」开关与顺序动态显隐）
-            if (snapshot.showCainiaoApp) {
+            // 顶部原生 Apple 连续圆角应用图标（按设置页「身份码/取件码」自定义顺序与开关动态绑定）
+            val shortcutSlotIds = listOf(
+                R.id.widget_btn_cainiao_app,
+                R.id.widget_btn_cainiao,
+                R.id.widget_btn_taobao,
+                R.id.widget_btn_pdd,
+                R.id.widget_btn_jd,
+                R.id.widget_btn_douyin
+            )
+            val orderedEnabledTypes = snapshot.enabledIdentityTypes()
+            for (slotIndex in shortcutSlotIds.indices) {
+                val viewId = shortcutSlotIds[slotIndex]
+                val type = orderedEnabledTypes.getOrNull(slotIndex)
+                if (type == null) {
+                    views.setViewVisibility(viewId, View.GONE)
+                    continue
+                }
+                val (bitmap, pendingIntent) = when (type) {
+                    IdentityCodeType.CAINIAO_APP -> brandIcons.cainiaoApp to
+                        createDirectPackageLaunchOrFallbackPendingIntent(
+                            context = context,
+                            targetPackage = TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE,
+                            fallbackBroadcastAction = ACTION_LAUNCH_CAINIAO_APP,
+                            requestCode = 100
+                        )
+                    IdentityCodeType.CAINIAO -> brandIcons.cainiao to
+                        createDirectLaunchOrFallbackPendingIntent(
+                            context = context,
+                            primaryUri = TaobaoDeepLinkLauncher.CAINIAO_IDENTITY_DEEPLINK,
+                            fallbackUri = TaobaoDeepLinkLauncher.TAOBAO_IDENTITY_DEEPLINK,
+                            targetPackage = TaobaoDeepLinkLauncher.TAOBAO_PACKAGE,
+                            allowImplicitFallback = false,
+                            fallbackBroadcastAction = ACTION_LAUNCH_CAINIAO,
+                            requestCode = 301
+                        )
+                    IdentityCodeType.TAOBAO -> brandIcons.taobao to
+                        createDirectLaunchOrFallbackPendingIntent(
+                            context = context,
+                            primaryUri = TaobaoDeepLinkLauncher.TAOBAO_IDENTITY_DEEPLINK,
+                            fallbackUri = TaobaoDeepLinkLauncher.CAINIAO_IDENTITY_DEEPLINK,
+                            targetPackage = TaobaoDeepLinkLauncher.TAOBAO_PACKAGE,
+                            allowImplicitFallback = false,
+                            fallbackBroadcastAction = ACTION_LAUNCH_TAOBAO,
+                            requestCode = 302
+                        )
+                    IdentityCodeType.PINDUODUO -> brandIcons.pinduoduo to
+                        createDirectLaunchOrFallbackPendingIntent(
+                            context = context,
+                            primaryUri = TaobaoDeepLinkLauncher.PINDUODUO_IDENTITY_DEEPLINK,
+                            fallbackUri = null,
+                            targetPackage = TaobaoDeepLinkLauncher.PINDUODUO_PACKAGE,
+                            allowImplicitFallback = true,
+                            fallbackBroadcastAction = ACTION_LAUNCH_PINDUODUO,
+                            requestCode = 303
+                        )
+                    IdentityCodeType.JD -> brandIcons.jd to
+                        createDirectLaunchOrFallbackPendingIntent(
+                            context = context,
+                            primaryUri = TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK,
+                            fallbackUri = null,
+                            targetPackage = TaobaoDeepLinkLauncher.JD_PACKAGE,
+                            allowImplicitFallback = true,
+                            fallbackBroadcastAction = ACTION_LAUNCH_JD,
+                            requestCode = 304
+                        )
+                    IdentityCodeType.DOUYIN -> brandIcons.douyin to
+                        createDirectLaunchOrFallbackPendingIntent(
+                            context = context,
+                            primaryUri = TaobaoDeepLinkLauncher.DOUYIN_ORDER_DEEPLINK,
+                            fallbackUri = null,
+                            targetPackage = TaobaoDeepLinkLauncher.DOUYIN_PACKAGE,
+                            allowImplicitFallback = true,
+                            fallbackBroadcastAction = ACTION_LAUNCH_DOUYIN,
+                            requestCode = 305
+                        )
+                }
                 bindVisibleShortcut(
-                    viewId = R.id.widget_btn_cainiao_app,
-                    bitmap = brandIcons.cainiaoApp,
-                    pendingIntent = createDirectPackageLaunchOrFallbackPendingIntent(
-                        context = context,
-                        targetPackage = TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE,
-                        fallbackBroadcastAction = ACTION_LAUNCH_CAINIAO_APP,
-                        requestCode = 100
-                    )
+                    viewId = viewId,
+                    bitmap = bitmap,
+                    pendingIntent = pendingIntent
                 )
-            } else {
-                views.setViewVisibility(R.id.widget_btn_cainiao_app, View.GONE)
-            }
-
-            if (snapshot.showCainiao) {
-                bindVisibleShortcut(
-                    viewId = R.id.widget_btn_cainiao,
-                    bitmap = brandIcons.cainiao,
-                    pendingIntent = createDirectLaunchOrFallbackPendingIntent(
-                        context = context,
-                        primaryUri = TaobaoDeepLinkLauncher.CAINIAO_IDENTITY_DEEPLINK,
-                        fallbackUri = TaobaoDeepLinkLauncher.TAOBAO_IDENTITY_DEEPLINK,
-                        targetPackage = TaobaoDeepLinkLauncher.TAOBAO_PACKAGE,
-                        allowImplicitFallback = false,
-                        fallbackBroadcastAction = ACTION_LAUNCH_CAINIAO,
-                        requestCode = 301
-                    )
-                )
-            } else {
-                views.setViewVisibility(R.id.widget_btn_cainiao, View.GONE)
-            }
-
-            if (snapshot.showTaobao) {
-                bindVisibleShortcut(
-                    viewId = R.id.widget_btn_taobao,
-                    bitmap = brandIcons.taobao,
-                    pendingIntent = createDirectLaunchOrFallbackPendingIntent(
-                        context = context,
-                        primaryUri = TaobaoDeepLinkLauncher.TAOBAO_IDENTITY_DEEPLINK,
-                        fallbackUri = TaobaoDeepLinkLauncher.CAINIAO_IDENTITY_DEEPLINK,
-                        targetPackage = TaobaoDeepLinkLauncher.TAOBAO_PACKAGE,
-                        allowImplicitFallback = false,
-                        fallbackBroadcastAction = ACTION_LAUNCH_TAOBAO,
-                        requestCode = 302
-                    )
-                )
-            } else {
-                views.setViewVisibility(R.id.widget_btn_taobao, View.GONE)
-            }
-
-            if (snapshot.showPinduoduo) {
-                bindVisibleShortcut(
-                    viewId = R.id.widget_btn_pdd,
-                    bitmap = brandIcons.pinduoduo,
-                    pendingIntent = createDirectLaunchOrFallbackPendingIntent(
-                        context = context,
-                        primaryUri = TaobaoDeepLinkLauncher.PINDUODUO_IDENTITY_DEEPLINK,
-                        fallbackUri = null,
-                        targetPackage = TaobaoDeepLinkLauncher.PINDUODUO_PACKAGE,
-                        allowImplicitFallback = true,
-                        fallbackBroadcastAction = ACTION_LAUNCH_PINDUODUO,
-                        requestCode = 303
-                    )
-                )
-            } else {
-                views.setViewVisibility(R.id.widget_btn_pdd, View.GONE)
-            }
-
-            if (snapshot.showJd) {
-                bindVisibleShortcut(
-                    viewId = R.id.widget_btn_jd,
-                    bitmap = brandIcons.jd,
-                    pendingIntent = createDirectLaunchOrFallbackPendingIntent(
-                        context = context,
-                        primaryUri = TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK,
-                        fallbackUri = null,
-                        targetPackage = TaobaoDeepLinkLauncher.JD_PACKAGE,
-                        allowImplicitFallback = true,
-                        fallbackBroadcastAction = ACTION_LAUNCH_JD,
-                        requestCode = 304
-                    )
-                )
-            } else {
-                views.setViewVisibility(R.id.widget_btn_jd, View.GONE)
-            }
-
-            if (snapshot.showDouyin) {
-                bindVisibleShortcut(
-                    viewId = R.id.widget_btn_douyin,
-                    bitmap = brandIcons.douyin,
-                    pendingIntent = createDirectLaunchOrFallbackPendingIntent(
-                        context = context,
-                        primaryUri = TaobaoDeepLinkLauncher.DOUYIN_ORDER_DEEPLINK,
-                        fallbackUri = null,
-                        targetPackage = TaobaoDeepLinkLauncher.DOUYIN_PACKAGE,
-                        allowImplicitFallback = true,
-                        fallbackBroadcastAction = ACTION_LAUNCH_DOUYIN,
-                        requestCode = 305
-                    )
-                )
-            } else {
-                views.setViewVisibility(R.id.widget_btn_douyin, View.GONE)
+                views.setContentDescription(viewId, type.title)
             }
 
             // 绑定列表数据：Android 12+ 使用原子 RemoteCollectionItems，避免改变高度时跨进程列表重载错位

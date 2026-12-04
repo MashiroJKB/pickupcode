@@ -3,6 +3,7 @@ package io.github.mashirojkb.pickupcode.ui.home
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -39,8 +40,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -77,14 +80,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,6 +102,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,6 +111,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.zIndex
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
@@ -176,17 +188,70 @@ internal fun filterPickedUpHistoryItems(
 }
 
 /**
+ * 借鉴 compose-miuix-ui/miuix（MiuixPopupUtils / OverlayDialog）的同窗口弹窗覆盖层宿主：
+ * 彻底规避 Android 原生 DialogWindow 独立窗口创建延迟、默认黑幕闪烁及系统 windowAnimations 冲突，
+ * 使全应用所有弹窗在主窗口内 120Hz 同步渲染并支持多层嵌套叠放。
+ */
+@Stable
+class DialogOverlayEntry internal constructor(
+    val id: Long,
+    val zIndex: Float,
+    val content: @Composable () -> Unit
+)
+
+@Stable
+class DialogOverlayHostState {
+    private var nextId = 1L
+    private var nextZIndex = 1f
+    val entries = mutableStateListOf<DialogOverlayEntry>()
+
+    internal fun register(content: @Composable () -> Unit): Long {
+        val id = nextId++
+        val z = nextZIndex++
+        entries.add(DialogOverlayEntry(id = id, zIndex = z, content = content))
+        return id
+    }
+
+    internal fun unregister(id: Long) {
+        entries.removeAll { it.id == id }
+    }
+}
+
+val LocalDialogOverlayHost = staticCompositionLocalOf<DialogOverlayHostState?> { null }
+
+@Composable
+fun DialogOverlayHost(
+    hostState: DialogOverlayHostState,
+    modifier: Modifier = Modifier
+) {
+    if (hostState.entries.isEmpty()) return
+    Box(modifier = modifier.fillMaxSize()) {
+        hostState.entries.forEach { entry ->
+            key(entry.id) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(entry.zIndex)
+                ) {
+                    entry.content()
+                }
+            }
+        }
+    }
+}
+
+/**
  * 借鉴 compose-miuix-ui/miuix（DialogMotion.Glass）的 HyperOS 液态玻璃弹窗多通道物理动效参数：
- * 缩放（Folme 物理弹簧）、面板透明（easeOutSine / 反向 easeInSine）与遮罩渐暗（线性 120ms/110ms）独立解耦驱动。
+ * 缩放+轻浮（Folme 物理弹簧）、面板透明（easeOutSine / 反向 easeInSine）与遮罩渐暗独立解耦驱动。
  */
 internal val DIALOG_ENTER_SCALE_SPRING = folmeSpringSpec(
-    damping = 0.78f,
-    response = 0.36f,
+    damping = 0.82f,
+    response = 0.34f,
     visibilityThreshold = 0.001f
 )
 internal val DIALOG_EXIT_SCALE_SPRING = folmeSpringSpec(
-    damping = 0.97f,
-    response = 0.28f,
+    damping = 0.95f,
+    response = 0.24f,
     visibilityThreshold = 0.001f
 )
 internal val DIALOG_GLASS_FADE_IN_EASING: Easing = CubicBezierEasing(0.39f, 0.575f, 0.565f, 1f)
@@ -196,9 +261,10 @@ internal val DIALOG_GLASS_FADE_OUT_EASING: Easing = Easing { fraction ->
 
 /**
  * 全局统一的屏幕正中心液态玻璃弹窗容器：
- * 1. 借鉴 miuix DialogMotion.Glass 将缩放、面板显隐与冷雾遮罩三通道分离驱动；
- * 2. 所有动画值均仅在 drawBehind / graphicsLayer 绘制阶段读取，进退场全程 120Hz 零重组；
- * 3. 遮罩点击、系统返回键与按钮关闭均经统一 SpringDialogScope 退场，防连点且绝不突兀消失。
+ * 1. 优先挂载于同窗口 LocalDialogOverlayHost（零独立 DialogWindow 黑幕闪屏与系统动画打架）；
+ * 2. 借鉴 miuix DialogMotion.Glass 将缩放/轻浮、面板显隐与冷雾遮罩三通道分离驱动；
+ * 3. 所有动画值均仅在 drawBehind / graphicsLayer 绘制阶段读取，进退场全程 120Hz 零重组；
+ * 4. 退场时自动收起软键盘，遮罩点击、系统返回键与按钮关闭均经统一 SpringDialogScope 丝滑退场。
  */
 @Composable
 fun SpringGlassDialog(
@@ -206,18 +272,70 @@ fun SpringGlassDialog(
     dismissEnabled: Boolean = true,
     content: @Composable SpringDialogScope.() -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
-    val scope = rememberCoroutineScope()
+    val overlayHost = LocalDialogOverlayHost.current
     val latestOnDismiss by rememberUpdatedState(onDismissRequest)
     val latestDismissEnabled by rememberUpdatedState(dismissEnabled)
-    val scale = remember { Animatable(0.86f) }
+    val latestContent by rememberUpdatedState(content)
+
+    if (overlayHost != null) {
+        DisposableEffect(overlayHost) {
+            val entryId = overlayHost.register {
+                SpringGlassDialogBody(
+                    latestOnDismiss = { latestOnDismiss() },
+                    latestDismissEnabled = { latestDismissEnabled },
+                    interceptBack = true,
+                    content = { latestContent() }
+                )
+            }
+            onDispose {
+                overlayHost.unregister(entryId)
+            }
+        }
+    } else {
+        Dialog(
+            onDismissRequest = { if (latestDismissEnabled) latestOnDismiss() },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+            LaunchedEffect(dialogWindow) {
+                dialogWindow?.apply {
+                    setDimAmount(0f)
+                    setWindowAnimations(0)
+                }
+            }
+            SpringGlassDialogBody(
+                latestOnDismiss = { latestOnDismiss() },
+                latestDismissEnabled = { latestDismissEnabled },
+                interceptBack = false,
+                content = { latestContent() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpringGlassDialogBody(
+    latestOnDismiss: () -> Unit,
+    latestDismissEnabled: () -> Boolean,
+    interceptBack: Boolean,
+    content: @Composable SpringDialogScope.() -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val scope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val scale = remember { Animatable(0.88f) }
+    val offsetYDp = remember { Animatable(18f) }
     val panelAlpha = remember { Animatable(0f) }
     val scrimAlpha = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     val triggerDismiss: ((() -> Unit)?) -> Unit = { afterDismiss ->
-        if (latestDismissEnabled && !isDismissing) {
+        if (latestDismissEnabled() && !isDismissing) {
             isDismissing = true
+            keyboardController?.hide()
             scope.launch {
                 try {
                     coroutineScope {
@@ -228,10 +346,16 @@ fun SpringGlassDialog(
                             )
                         }
                         launch {
+                            offsetYDp.animateTo(
+                                targetValue = 14f,
+                                animationSpec = DIALOG_EXIT_SCALE_SPRING
+                            )
+                        }
+                        launch {
                             panelAlpha.animateTo(
                                 targetValue = 0f,
                                 animationSpec = tween(
-                                    durationMillis = 112,
+                                    durationMillis = 140,
                                     easing = DIALOG_GLASS_FADE_OUT_EASING
                                 )
                             )
@@ -240,8 +364,8 @@ fun SpringGlassDialog(
                             scrimAlpha.animateTo(
                                 targetValue = 0f,
                                 animationSpec = tween(
-                                    durationMillis = 110,
-                                    easing = LinearEasing
+                                    durationMillis = 150,
+                                    easing = FastOutSlowInEasing
                                 )
                             )
                         }
@@ -251,6 +375,12 @@ fun SpringGlassDialog(
                     latestOnDismiss()
                 }
             }
+        }
+    }
+
+    if (interceptBack) {
+        BackHandler(enabled = true) {
+            triggerDismiss(null)
         }
     }
 
@@ -264,10 +394,16 @@ fun SpringGlassDialog(
             )
         }
         launch {
+            offsetYDp.animateTo(
+                targetValue = 0f,
+                animationSpec = DIALOG_ENTER_SCALE_SPRING
+            )
+        }
+        launch {
             panelAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 167,
+                    durationMillis = 160,
                     easing = DIALOG_GLASS_FADE_IN_EASING
                 )
             )
@@ -276,64 +412,59 @@ fun SpringGlassDialog(
             scrimAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 120,
-                    easing = LinearEasing
+                    durationMillis = 180,
+                    easing = FastOutSlowInEasing
                 )
             )
         }
     }
 
     val scrimColor = if (isDark) {
-        Color.Black.copy(alpha = 0.42f)
+        Color.Black.copy(alpha = 0.44f)
     } else {
-        Color(0xFF1E293B).copy(alpha = 0.16f)
+        Color(0xFF0F172A).copy(alpha = 0.20f)
     }
 
-    Dialog(
-        onDismissRequest = { triggerDismiss(null) },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val currentScrim = scrimAlpha.value.coerceIn(0f, 1f)
+                if (currentScrim > 0.001f) {
+                    drawRect(color = scrimColor.copy(alpha = scrimColor.alpha * currentScrim))
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { triggerDismiss(null) }
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
     ) {
         Box(
-            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val currentScrim = scrimAlpha.value.coerceIn(0f, 1f)
-                    if (currentScrim > 0.001f) {
-                        drawRect(color = scrimColor.copy(alpha = scrimColor.alpha * currentScrim))
-                    }
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .graphicsLayer {
+                    val s = scale.value
+                    scaleX = s
+                    scaleY = s
+                    translationY = offsetYDp.value.dp.toPx()
+                    alpha = panelAlpha.value.coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin.Center
                 }
-                .imePadding()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { triggerDismiss(null) }
+                    onClick = {}
                 )
+                .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                .padding(20.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
-                    .graphicsLayer {
-                        val s = scale.value
-                        scaleX = s
-                        scaleY = s
-                        alpha = panelAlpha.value.coerceIn(0f, 1f)
-                        transformOrigin = TransformOrigin.Center
-                    }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
-                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
-                    .padding(20.dp)
-            ) {
-                dialogScope.content()
-            }
+            dialogScope.content()
         }
     }
 }
