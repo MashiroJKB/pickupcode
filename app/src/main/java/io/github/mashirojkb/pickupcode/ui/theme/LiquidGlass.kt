@@ -379,6 +379,104 @@ fun Modifier.liquidGlass(
 }
 
 /**
+ * 弹窗专用高可读性雾面液态玻璃修饰符（参考 compose-miuix-ui/miuix GlassDialogSurface 规范）：
+ * - 相比普通列表卡片更高的近实心雾面底色（~98% 不透明度），彻底隔绝底层取件码与彩色卡片透字；
+ * - 保留 Apple 连续圆角、柔和悬浮投影、顶部玻璃倒角柔光与 45° 斜角镜面描边，兼顾通透质感与极致清晰度。
+ */
+@Composable
+fun Modifier.liquidGlassDialog(
+    cornerRadius: Dp = AppleCorners.OuterCard
+): Modifier {
+    val isDark = isSystemInDarkTheme()
+    val shape = remember(cornerRadius) { AppleCorners.shapeFor(cornerRadius) }
+
+    val surfaceBrush = remember(isDark) {
+        val topSurface = if (isDark) {
+            Color(0xFF232736).copy(alpha = 0.985f)
+        } else {
+            Color(0xFFFEFFFF).copy(alpha = 0.985f)
+        }
+        val bottomSurface = if (isDark) {
+            Color(0xFF191D28).copy(alpha = 0.975f)
+        } else {
+            Color(0xFFF4F7FD).copy(alpha = 0.975f)
+        }
+        Brush.verticalGradient(colors = listOf(topSurface, bottomSurface))
+    }
+
+    val outerHairlineColor = remember(isDark) {
+        if (isDark) Color.Black.copy(alpha = 0.42f) else Color(0xFF0F172A).copy(alpha = 0.08f)
+    }
+
+    val shadowColor = remember(isDark) {
+        if (isDark) Color.Black.copy(alpha = 0.56f) else Color(0xFF0F172A).copy(alpha = 0.18f)
+    }
+
+    return this
+        .shadow(
+            elevation = 18.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = shadowColor,
+            spotColor = shadowColor
+        )
+        .drawWithCache {
+            val w = size.width
+            val h = size.height
+            val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
+            val strokePx = 0.95.dp.toPx()
+            val halfStroke = strokePx * 0.5f
+            val hairlinePx = 0.5.dp.toPx()
+            val fillPath = Path().apply {
+                addAppleContinuousRectPath(w = w, h = h, cornerRadiusPx = rPx)
+            }
+            val borderPath = Path().apply {
+                addAppleContinuousRectPath(
+                    w = (w - strokePx).coerceAtLeast(0f),
+                    h = (h - strokePx).coerceAtLeast(0f),
+                    cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
+                )
+            }
+            val diagonalSpecularBorder = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.96f),
+                    0.36f to if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE2E8F0).copy(alpha = 0.72f),
+                    0.72f to if (isDark) Color.White.copy(alpha = 0.05f) else Color(0xFFCBD5E1).copy(alpha = 0.55f),
+                    1.00f to if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.78f)
+                ),
+                start = Offset.Zero,
+                end = Offset(w, h)
+            )
+            val topSheenHeight = minOf(h * 0.30f, 24.dp.toPx()).coerceAtLeast(1f)
+            val topSheenBrush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (isDark) 0.065f else 0.22f),
+                    Color.Transparent
+                ),
+                startY = 0f,
+                endY = topSheenHeight
+            )
+            onDrawBehind {
+                drawPath(path = fillPath, brush = surfaceBrush)
+                drawPath(path = fillPath, brush = topSheenBrush)
+                drawPath(
+                    path = fillPath,
+                    color = outerHairlineColor,
+                    style = Stroke(width = hairlinePx)
+                )
+                translate(left = halfStroke, top = halfStroke) {
+                    drawPath(
+                        path = borderPath,
+                        brush = diagonalSpecularBorder,
+                        style = Stroke(width = strokePx)
+                    )
+                }
+            }
+        }
+        .clip(shape)
+}
+
+/**
  * 内部子卡片专用高帧率液态玻璃修饰符（16.dp 同心嵌套圆角）
  */
 @Composable

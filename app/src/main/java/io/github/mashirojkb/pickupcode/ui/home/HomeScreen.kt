@@ -3,22 +3,18 @@ package io.github.mashirojkb.pickupcode.ui.home
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -45,79 +41,68 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
-import kotlin.math.tanh
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
-import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_INT_SIZE_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.CAPSULE_MOTION_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_IN_EASING
-import io.github.mashirojkb.pickupcode.ui.components.GLASS_FADE_OUT_EASING
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.StationGroupCard
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
+import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 
 data class StationGroupSection(
     val stationNumber: Int,
@@ -132,7 +117,6 @@ fun HomeScreen(
     items: List<PickupItemEntity>,
     stationRules: List<StationRule>,
     pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
-    manualPickupOrder: List<Long> = emptyList(),
     homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     isDataReady: Boolean = true,
     selectedItemIds: Set<Long>,
@@ -161,19 +145,12 @@ fun HomeScreen(
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
     onMarkStationAllPickedUp: (stationDisplayName: String, stationItems: List<PickupItemEntity>) -> Unit = { _, _ -> },
-    onReorderStationItems: (List<Long>) -> Unit = {},
-    isRefreshingSms: Boolean = false,
-    onPullRefreshStart: () -> Unit = {},
-    onRefreshSms: () -> Unit = {},
     onOpenHistoryPackages: () -> Unit,
     onFeedbackMessage: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
-    val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -232,7 +209,7 @@ fun HomeScreen(
         }
     }
 
-    val groupedSections = remember(displayedPendingItems, stationRules, pickupSortMode, manualPickupOrder) {
+    val groupedSections = remember(displayedPendingItems, stationRules, pickupSortMode) {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
 
@@ -251,8 +228,7 @@ fun HomeScreen(
                     displayName = displayName,
                     items = PickupItemEntity.sortItems(
                         items = groupItems,
-                        sortMode = pickupSortMode,
-                        manualOrderIds = manualPickupOrder
+                        sortMode = pickupSortMode
                     )
                 )
             }
@@ -275,122 +251,9 @@ fun HomeScreen(
     val areAllStationsCollapsed = allStationNumbers.isNotEmpty() &&
         allStationNumbers.all { it in collapsedStationNumbers }
 
-    // 首页液态玻璃下拉刷新（仅在列表顶部垂直下拉时生效，绝不抢占水平切页或手动排序拖拽）
-    val triggerPullPx = remember(density) { with(density) { 68.dp.toPx() } }
-    val restingPullPx = remember(density) { with(density) { 54.dp.toPx() } }
-    val maxPullPx = remember(density) { with(density) { 112.dp.toPx() } }
-    val pullOffsetAnim = remember { Animatable(0f) }
-    var rawPullDistancePx by remember { mutableFloatStateOf(0f) }
-    var crossedTriggerHaptic by remember { mutableStateOf(false) }
-    val pullRefreshEnabled = !isShareSelectionMode && selectedItemIds.isEmpty()
-    val latestPullRefreshEnabled by rememberUpdatedState(pullRefreshEnabled)
-    val latestIsRefreshing by rememberUpdatedState(isRefreshingSms)
-    val latestOnPullRefreshStart by rememberUpdatedState(onPullRefreshStart)
-    val latestOnRefreshSms by rememberUpdatedState(onRefreshSms)
-
-    LaunchedEffect(isRefreshingSms) {
-        if (isRefreshingSms) {
-            pullOffsetAnim.animateTo(
-                targetValue = restingPullPx,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
-            )
-        } else {
-            rawPullDistancePx = 0f
-            crossedTriggerHaptic = false
-            if (pullOffsetAnim.value > 0.5f) {
-                pullOffsetAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
-                )
-            }
-        }
-    }
-
-    val pullNestedScroll = remember(listState, triggerPullPx, restingPullPx, maxPullPx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y < 0f && rawPullDistancePx > 0f && !latestIsRefreshing) {
-                    val prev = rawPullDistancePx
-                    val next = (prev + available.y).coerceAtLeast(0f)
-                    rawPullDistancePx = next
-                    val damped = computePullRefreshOffsetPx(next, maxPullPx)
-                    if (damped < triggerPullPx) {
-                        crossedTriggerHaptic = false
-                    }
-                    coroutineScope.launch { pullOffsetAnim.snapTo(damped) }
-                    return Offset(0f, next - prev)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (source == NestedScrollSource.UserInput &&
-                    available.y > 0f &&
-                    latestPullRefreshEnabled &&
-                    !latestIsRefreshing &&
-                    listState.firstVisibleItemIndex == 0 &&
-                    listState.firstVisibleItemScrollOffset == 0
-                ) {
-                    if (rawPullDistancePx == 0f) {
-                        // 连续下拉刷新时第一时间收起旧提示胶囊，避免「已是最新」遮挡扫描胶囊
-                        latestOnPullRefreshStart()
-                    }
-                    rawPullDistancePx = (rawPullDistancePx + available.y).coerceAtMost(maxPullPx * 4f)
-                    val damped = computePullRefreshOffsetPx(rawPullDistancePx, maxPullPx)
-                    if (damped >= triggerPullPx && !crossedTriggerHaptic) {
-                        crossedTriggerHaptic = true
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                    coroutineScope.launch { pullOffsetAnim.snapTo(damped) }
-                    return Offset(0f, available.y)
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                if (rawPullDistancePx > 0f && !latestIsRefreshing) {
-                    val damped = computePullRefreshOffsetPx(rawPullDistancePx, maxPullPx)
-                    rawPullDistancePx = 0f
-                    crossedTriggerHaptic = false
-                    if (damped >= triggerPullPx && latestPullRefreshEnabled) {
-                        coroutineScope.launch {
-                            pullOffsetAnim.animateTo(
-                                targetValue = restingPullPx,
-                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
-                            )
-                        }
-                        latestOnRefreshSms()
-                    } else {
-                        coroutineScope.launch {
-                            pullOffsetAnim.animateTo(
-                                targetValue = 0f,
-                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f)
-                            )
-                        }
-                    }
-                    return Velocity(0f, available.y)
-                }
-                return Velocity.Zero
-            }
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .nestedScroll(pullNestedScroll)
-    ) {
     LazyColumn(
         state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                translationY = pullOffsetAnim.value * 0.42f
-            },
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -497,7 +360,6 @@ fun HomeScreen(
                                     items = section.items,
                                     selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
                                     isShareSelectionMode = isShareSelectionMode,
-                                    isManualSortMode = pickupSortMode == PickupSortMode.MANUAL && !isSearchingNow,
                                     isExpanded = isExpanded,
                                     onToggleExpand = {
                                         collapsedStationNumbers = if (isExpanded) {
@@ -514,7 +376,6 @@ fun HomeScreen(
                                     onMarkStationAllPickedUp = {
                                         onMarkStationAllPickedUp(section.displayName, section.items)
                                     },
-                                    onReorderItems = onReorderStationItems,
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         placementSpec = null,
@@ -544,85 +405,6 @@ fun HomeScreen(
             }
         }
     }
-
-        // 顶部液态玻璃下拉刷新胶囊（零 shadowElevation，derivedStateOf 仅在阈值跨越时切文案，下拉位移全程 graphicsLayer 零重组）
-        val showPullIndicator by remember(isRefreshingSms) {
-            derivedStateOf { isRefreshingSms || pullOffsetAnim.value > 2f }
-        }
-        val readyToRefresh by remember(isRefreshingSms, triggerPullPx) {
-            derivedStateOf { isRefreshingSms || pullOffsetAnim.value >= triggerPullPx }
-        }
-        if (showPullIndicator) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = statusBarTop + 6.dp)
-                    .graphicsLayer {
-                        val visualProgress = (pullOffsetAnim.value / restingPullPx).coerceIn(0f, 1f)
-                        alpha = visualProgress
-                        scaleX = 0.86f + 0.14f * visualProgress
-                        scaleY = 0.86f + 0.14f * visualProgress
-                        translationY = (pullOffsetAnim.value * 0.24f - 10.dp.toPx() * (1f - visualProgress))
-                    }
-                    .liquidGlass(
-                        cornerRadius = AppleCorners.Pill,
-                        tintColor = if (readyToRefresh) MaterialTheme.colorScheme.primary else Color.Transparent
-                    )
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
-            ) {
-                if (isRefreshingSms) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        tint = if (readyToRefresh) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier
-                            .size(15.dp)
-                            .graphicsLayer {
-                                rotationZ = (pullOffsetAnim.value / triggerPullPx).coerceIn(0f, 1.2f) * 180f
-                            }
-                    )
-                }
-                Text(
-                    text = when {
-                        isRefreshingSms -> "正在扫描短信..."
-                        readyToRefresh -> "松手立即扫描"
-                        else -> "下拉扫描短信"
-                    },
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    ),
-                    color = if (readyToRefresh) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    softWrap = false,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-/**
- * 首页下拉刷新双曲正切橡皮筋阻尼位移曲线：小幅下拉跟手，逼近上限平缓收束不拉飞。
- */
-internal fun computePullRefreshOffsetPx(rawPullPx: Float, maxPullPx: Float): Float {
-    if (rawPullPx <= 0f || maxPullPx <= 0f) return 0f
-    return maxPullPx * tanh(rawPullPx / (maxPullPx * 1.45f))
 }
 
 private enum class HomeHeaderMode {
@@ -659,6 +441,9 @@ private fun HomeTopHeader(
     isDark: Boolean
 ) {
     val haptic = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
     val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
     val primaryColor = MaterialTheme.colorScheme.primary
     val headerMode = when {
@@ -679,6 +464,17 @@ private fun HomeTopHeader(
     }
     val displayedAllSelected = if (showSelectAllOnLeft) isAllSelected else lastAllSelectedHolder.value
 
+    val showSearchField = isSearchExpanded && headerMode == HomeHeaderMode.NORMAL
+    LaunchedEffect(showSearchField) {
+        if (showSearchField) {
+            runCatching { searchFocusRequester.requestFocus() }
+            keyboardController?.show()
+        } else {
+            focusManager.clearFocus(force = false)
+            keyboardController?.hide()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -694,32 +490,24 @@ private fun HomeTopHeader(
             AnimatedContent(
                 targetState = showSelectAllOnLeft,
                 transitionSpec = {
-                    (fadeIn(animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)) +
-                        scaleIn(
-                            initialScale = 0.90f,
-                            transformOrigin = TransformOrigin(0f, 0.5f),
-                            animationSpec = CAPSULE_MOTION_SPRING
-                        )) togetherWith
-                        (fadeOut(animationSpec = tween(durationMillis = 110, easing = GLASS_FADE_OUT_EASING)) +
-                            scaleOut(
-                                targetScale = 0.90f,
-                                transformOrigin = TransformOrigin(0f, 0.5f),
-                                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
-                            )) using SizeTransform(clip = false) { _, _ -> CAPSULE_INT_SIZE_SPRING }
+                    materialFadeThrough(
+                        durationMillis = 220,
+                        initialScale = 0.92f,
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                    )
                 },
                 contentAlignment = Alignment.CenterStart,
-                label = "home_header_left_transition",
-                modifier = Modifier.weight(1f, fill = false)
+                label = "home_header_left_transition"
             ) { inSelectAllMode ->
                 if (inSelectAllMode) {
                     val selectAllBg by animateColorAsState(
                         targetValue = if (displayedAllSelected) primaryColor else primaryColor.copy(alpha = 0.14f),
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                         label = "select_all_pill_bg"
                     )
                     val selectAllFg by animateColorAsState(
                         targetValue = if (displayedAllSelected) Color.White else primaryColor,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                         label = "select_all_pill_fg"
                     )
                     val selectAllBorder by animateColorAsState(
@@ -728,7 +516,7 @@ private fun HomeTopHeader(
                         } else {
                             primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f)
                         },
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                         label = "select_all_pill_border"
                     )
                     LiquidGlassCapsuleButton(
@@ -804,359 +592,258 @@ private fun HomeTopHeader(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.animateContentSize(animationSpec = CAPSULE_INT_SIZE_SPRING)
-            ) {
-                // 正常模式且存在待取包裹时，在「收起」左侧提供同色液态玻璃搜索图标，以及「收起/展开」胶囊
-                AnimatedVisibility(
-                    visible = headerMode == HomeHeaderMode.NORMAL && hasStationGroups,
-                    enter = fadeIn(
-                        animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)
-                    ) + scaleIn(
-                        initialScale = 0.86f,
-                        transformOrigin = TransformOrigin(1f, 0.5f),
-                        animationSpec = CAPSULE_MOTION_SPRING
-                    ) + expandHorizontally(
-                        expandFrom = Alignment.End,
-                        clip = false,
-                        animationSpec = CAPSULE_INT_SIZE_SPRING
-                    ),
-                    exit = fadeOut(
-                        animationSpec = tween(durationMillis = 100, easing = GLASS_FADE_OUT_EASING)
-                    ) + scaleOut(
-                        targetScale = 0.86f,
-                        transformOrigin = TransformOrigin(1f, 0.5f),
-                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
-                    ) + shrinkHorizontally(
-                        shrinkTowards = Alignment.End,
-                        clip = false,
-                        animationSpec = CAPSULE_INT_SIZE_SPRING
+            // 顶栏右侧胶囊组：采用 MaterialFadeThrough 顺序淡换，普通态与选择态绝不同时占位，杜绝右侧越界或胶囊碰撞
+            AnimatedContent(
+                targetState = headerMode == HomeHeaderMode.NORMAL,
+                transitionSpec = {
+                    materialFadeThrough(
+                        durationMillis = 220,
+                        initialScale = 0.92f,
+                        transformOrigin = TransformOrigin(1f, 0.5f)
                     )
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val headerPillBg = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f)
-                        val headerPillBorder = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f)
-                        val searchBg by animateColorAsState(
-                            targetValue = if (isSearchExpanded) primaryColor else headerPillBg,
-                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                            label = "home_search_btn_bg"
-                        )
-                        val searchFg by animateColorAsState(
-                            targetValue = if (isSearchExpanded) Color.White else primaryColor,
-                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                            label = "home_search_btn_fg"
-                        )
-                        val searchBorder by animateColorAsState(
-                            targetValue = if (isSearchExpanded) Color.White.copy(alpha = 0.34f) else headerPillBorder,
-                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                            label = "home_search_btn_border"
-                        )
-
-                        // 「收起」左侧同色系搜索图标按钮（搜索未取快递）
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(searchBg, CircleShape)
-                                .border(0.8.dp, searchBorder, CircleShape)
-                                .clip(CircleShape)
-                                .appleBounceClick(pressedScale = 0.92f) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleSearch()
-                                }
-                        ) {
-                            Icon(
-                                imageVector = if (isSearchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                                contentDescription = if (isSearchExpanded) "关闭搜索" else "搜索待取快递",
-                                tint = searchFg,
-                                modifier = Modifier.size(18.dp)
+                },
+                contentAlignment = Alignment.CenterEnd,
+                label = "home_header_right_transition"
+            ) { isNormalMode ->
+                if (isNormalMode) {
+                    val headerPillBg = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f)
+                    val headerPillBorder = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (hasStationGroups) {
+                            val searchBg by animateColorAsState(
+                                targetValue = if (isSearchExpanded) primaryColor else headerPillBg,
+                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                label = "home_search_btn_bg"
                             )
-                        }
+                            val searchFg by animateColorAsState(
+                                targetValue = if (isSearchExpanded) Color.White else primaryColor,
+                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                label = "home_search_btn_fg"
+                            )
+                            val searchBorder by animateColorAsState(
+                                targetValue = if (isSearchExpanded) Color.White.copy(alpha = 0.34f) else headerPillBorder,
+                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                label = "home_search_btn_border"
+                            )
 
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        if (hasSmsPermission) {
-                            LiquidGlassCapsuleButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleCollapseAllStations()
-                                },
-                                containerColor = headerPillBg,
-                                borderColor = headerPillBorder,
-                                horizontalPadding = 11.dp
-                            ) {
-                                AnimatedContent(
-                                    targetState = areAllStationsCollapsed,
-                                    transitionSpec = {
-                                        (fadeIn(
-                                            animationSpec = tween(durationMillis = 140, easing = GLASS_FADE_IN_EASING)
-                                        ) + scaleIn(
-                                            initialScale = 0.92f,
-                                            animationSpec = CAPSULE_MOTION_SPRING
-                                        )) togetherWith (fadeOut(
-                                            animationSpec = tween(durationMillis = 90, easing = GLASS_FADE_OUT_EASING)
-                                        ) + scaleOut(
-                                            targetScale = 0.92f,
-                                            animationSpec = tween(durationMillis = 90)
-                                        )) using SizeTransform(clip = false) { _, _ -> CAPSULE_INT_SIZE_SPRING }
-                                    },
-                                    label = "collapse_all_button_content"
-                                ) { collapsed ->
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = if (collapsed) {
-                                                Icons.Rounded.UnfoldMore
-                                            } else {
-                                                Icons.Rounded.UnfoldLess
-                                            },
-                                            contentDescription = if (collapsed) "一键展开" else "一键收起",
-                                            tint = primaryColor,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text(
-                                            text = if (collapsed) "展开" else "收起",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp
-                                            ),
-                                            color = primaryColor,
-                                            softWrap = false,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
+                            // 「收起」左侧同色系搜索图标按钮（搜索未取快递）
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .background(headerPillBg, CircleShape)
-                                    .border(0.8.dp, headerPillBorder, CircleShape)
+                                    .background(searchBg, CircleShape)
+                                    .border(0.8.dp, searchBorder, CircleShape)
                                     .clip(CircleShape)
-                                    .appleBounceClick(pressedScale = 0.93f) {
+                                    .appleBounceClick(pressedScale = 0.92f) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onToggleCollapseAllStations()
+                                        onToggleSearch()
                                     }
                             ) {
-                                Icon(
-                                    imageVector = if (areAllStationsCollapsed) {
-                                        Icons.Rounded.UnfoldMore
-                                    } else {
-                                        Icons.Rounded.UnfoldLess
+                                AnimatedContent(
+                                    targetState = isSearchExpanded,
+                                    transitionSpec = {
+                                        materialFadeThrough(durationMillis = 180, initialScale = 0.85f)
                                     },
-                                    contentDescription = if (areAllStationsCollapsed) "一键展开" else "一键收起",
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                    contentAlignment = Alignment.Center,
+                                    label = "home_search_icon_morph"
+                                ) { expanded ->
+                                    Icon(
+                                        imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                                        contentDescription = if (expanded) "关闭搜索" else "搜索待取快递",
+                                        tint = searchFg,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            if (hasSmsPermission) {
+                                LiquidGlassCapsuleButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleCollapseAllStations()
+                                    },
+                                    containerColor = headerPillBg,
+                                    borderColor = headerPillBorder,
+                                    horizontalPadding = 11.dp
+                                ) {
+                                    AnimatedContent(
+                                        targetState = areAllStationsCollapsed,
+                                        transitionSpec = {
+                                            materialFadeThrough(durationMillis = 180, initialScale = 0.92f)
+                                        },
+                                        contentAlignment = Alignment.Center,
+                                        label = "collapse_all_button_content"
+                                    ) { collapsed ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = if (collapsed) {
+                                                    Icons.Rounded.UnfoldMore
+                                                } else {
+                                                    Icons.Rounded.UnfoldLess
+                                                },
+                                                contentDescription = if (collapsed) "一键展开" else "一键收起",
+                                                tint = primaryColor,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text(
+                                                text = if (collapsed) "展开" else "收起",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp
+                                                ),
+                                                color = primaryColor,
+                                                softWrap = false,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .background(headerPillBg, CircleShape)
+                                        .border(0.8.dp, headerPillBorder, CircleShape)
+                                        .clip(CircleShape)
+                                        .appleBounceClick(pressedScale = 0.93f) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleCollapseAllStations()
+                                        }
+                                ) {
+                                    Icon(
+                                        imageVector = if (areAllStationsCollapsed) {
+                                            Icons.Rounded.UnfoldMore
+                                        } else {
+                                            Icons.Rounded.UnfoldLess
+                                        },
+                                        contentDescription = if (areAllStationsCollapsed) "一键展开" else "一键收起",
+                                        tint = primaryColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
-                }
 
-                // 正常模式展示「分享取件码」；任意勾选模式（普通勾选或分享勾选>=1项）均平滑形变为「分享已选」
-                val showShareActionButton = headerMode != HomeHeaderMode.SHARE_SELECT || shareSelectedCount > 0
-                val lastShareLabelHolder = remember { object { var label = "分享取件码" } }
-                if (showShareActionButton) {
-                    lastShareLabelHolder.label = if (headerMode == HomeHeaderMode.NORMAL) "分享取件码" else "分享已选"
-                }
-                val shareActionLabel = if (showShareActionButton) {
-                    if (headerMode == HomeHeaderMode.NORMAL) "分享取件码" else "分享已选"
-                } else {
-                    lastShareLabelHolder.label
-                }
-                AnimatedVisibility(
-                    visible = showShareActionButton,
-                    enter = fadeIn(
-                        animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)
-                    ) + scaleIn(
-                        initialScale = 0.88f,
-                        transformOrigin = TransformOrigin(1f, 0.5f),
-                        animationSpec = CAPSULE_MOTION_SPRING
-                    ) + expandHorizontally(
-                        expandFrom = Alignment.End,
-                        clip = false,
-                        animationSpec = CAPSULE_INT_SIZE_SPRING
-                    ),
-                    exit = fadeOut(
-                        animationSpec = tween(durationMillis = 100, easing = GLASS_FADE_OUT_EASING)
-                    ) + scaleOut(
-                        targetScale = 0.88f,
-                        transformOrigin = TransformOrigin(1f, 0.5f),
-                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
-                    ) + shrinkHorizontally(
-                        shrinkTowards = Alignment.End,
-                        clip = false,
-                        animationSpec = CAPSULE_INT_SIZE_SPRING
-                    )
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
                         LiquidGlassCapsuleButton(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (headerMode == HomeHeaderMode.SHARE_SELECT) {
-                                    onConfirmShare()
-                                } else {
-                                    onEnterShareMode()
-                                }
+                                onEnterShareMode()
                             },
-                            containerColor = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f),
-                            borderColor = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f),
-                            horizontalPadding = 12.dp,
-                            modifier = Modifier.animateContentSize(animationSpec = CAPSULE_INT_SIZE_SPRING)
+                            containerColor = headerPillBg,
+                            borderColor = headerPillBorder,
+                            horizontalPadding = 12.dp
                         ) {
                             ForwardArrowIcon(
                                 tint = primaryColor,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
-                            AnimatedContent(
-                                targetState = shareActionLabel,
-                                transitionSpec = {
-                                    fadeIn(
-                                        animationSpec = tween(durationMillis = 150, easing = GLASS_FADE_IN_EASING)
-                                    ) togetherWith fadeOut(
-                                        animationSpec = tween(durationMillis = 90, easing = GLASS_FADE_OUT_EASING)
-                                    ) using SizeTransform(clip = false) { _, _ -> CAPSULE_INT_SIZE_SPRING }
-                                },
-                                label = "share_label_morph"
-                            ) { label ->
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    ),
-                                    color = primaryColor,
-                                    softWrap = false,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        AnimatedVisibility(
-                            visible = headerMode != HomeHeaderMode.NORMAL,
-                            enter = expandHorizontally(clip = false, animationSpec = CAPSULE_INT_SIZE_SPRING),
-                            exit = shrinkHorizontally(clip = false, animationSpec = CAPSULE_INT_SIZE_SPRING)
-                        ) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                    }
-                }
-
-                // 最右侧：仅在勾选/分享选择状态下平滑展开「取消」按钮
-                AnimatedVisibility(
-                    visible = headerMode != HomeHeaderMode.NORMAL,
-                    enter = fadeIn(
-                        animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)
-                    ) + scaleIn(
-                        initialScale = 0.88f,
-                        transformOrigin = TransformOrigin(1f, 0.5f),
-                        animationSpec = CAPSULE_MOTION_SPRING
-                    ) + expandHorizontally(
-                        expandFrom = Alignment.End,
-                        clip = false,
-                        animationSpec = CAPSULE_INT_SIZE_SPRING
-                    ),
-                    exit = fadeOut(
-                        animationSpec = tween(durationMillis = 100, easing = GLASS_FADE_OUT_EASING)
-                    ) + scaleOut(
-                        targetScale = 0.88f,
-                        transformOrigin = TransformOrigin(1f, 0.5f),
-                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
-                    ) + shrinkHorizontally(
-                        shrinkTowards = Alignment.End,
-                        clip = false,
-                        animationSpec = CAPSULE_INT_SIZE_SPRING
-                    )
-                ) {
-                    LiquidGlassCapsuleButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (isShareSelectionMode) {
-                                onExitShareMode()
-                            } else {
-                                onClearPickupSelection()
-                            }
-                        },
-                        containerColor = MaterialTheme.colorScheme.onSurface.copy(
-                            alpha = if (isDark) 0.14f else 0.075f
-                        ),
-                        borderColor = MaterialTheme.colorScheme.onSurface.copy(
-                            alpha = if (isDark) 0.16f else 0.10f
-                        ),
-                        horizontalPadding = 16.dp
-                    ) {
-                        Text(
-                            text = "取消",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            softWrap = false,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
-        // 首页待取快递搜索栏（点击顶栏搜索图标平滑展开，支持按取件码/备注/快递房实时筛选）
-        AnimatedVisibility(
-            visible = isSearchExpanded && headerMode == HomeHeaderMode.NORMAL,
-            enter = expandVertically(
-                expandFrom = Alignment.Top,
-                clip = false,
-                animationSpec = CAPSULE_INT_SIZE_SPRING
-            ) + fadeIn(animationSpec = tween(durationMillis = 160, easing = GLASS_FADE_IN_EASING)),
-            exit = shrinkVertically(
-                shrinkTowards = Alignment.Top,
-                clip = false,
-                animationSpec = CAPSULE_INT_SIZE_SPRING
-            ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = GLASS_FADE_OUT_EASING))
-        ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = {
-                    Text(
-                        text = "搜索待取取件码、备注或快递房",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = primaryColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onSearchQueryChange("") },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "清除搜索词",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                            Text(
+                                text = "分享取件码",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                ),
+                                color = primaryColor,
+                                softWrap = false,
+                                maxLines = 1
                             )
                         }
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 4.dp)
-            )
+                } else {
+                    val showShareSelectedButton = headerMode == HomeHeaderMode.PICKUP_SELECT || shareSelectedCount > 0
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        // 「取消」恒定锚定最右侧不动；「分享已选」在其左侧就地微缩淡入淡出，零横向推挤零抖动
+                        AnimatedVisibility(
+                            visible = showShareSelectedButton,
+                            enter = fadeIn(
+                                animationSpec = tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+                            ) + scaleIn(
+                                initialScale = 0.92f,
+                                transformOrigin = TransformOrigin(1f, 0.5f),
+                                animationSpec = tween(durationMillis = 170, easing = LinearOutSlowInEasing)
+                            ),
+                            exit = fadeOut(
+                                animationSpec = tween(durationMillis = 90, easing = FastOutLinearInEasing)
+                            ) + scaleOut(
+                                targetScale = 0.92f,
+                                transformOrigin = TransformOrigin(1f, 0.5f),
+                                animationSpec = tween(durationMillis = 90, easing = FastOutLinearInEasing)
+                            )
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                LiquidGlassCapsuleButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (headerMode == HomeHeaderMode.SHARE_SELECT) {
+                                            onConfirmShare()
+                                        } else {
+                                            onEnterShareMode()
+                                        }
+                                    },
+                                    containerColor = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f),
+                                    borderColor = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f),
+                                    horizontalPadding = 12.dp
+                                ) {
+                                    ForwardArrowIcon(
+                                        tint = primaryColor,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "分享已选",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        ),
+                                        color = primaryColor,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                        }
+
+                        LiquidGlassCapsuleButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (isShareSelectionMode) {
+                                    onExitShareMode()
+                                } else {
+                                    onClearPickupSelection()
+                                }
+                            },
+                            containerColor = MaterialTheme.colorScheme.onSurface.copy(
+                                alpha = if (isDark) 0.14f else 0.075f
+                            ),
+                            borderColor = MaterialTheme.colorScheme.onSurface.copy(
+                                alpha = if (isDark) 0.16f else 0.10f
+                            ),
+                            horizontalPadding = 16.dp
+                        ) {
+                            Text(
+                                text = "取消",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Text(
@@ -1180,6 +867,113 @@ private fun HomeTopHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp)
         )
+
+        // 首页液态玻璃待取快递搜索胶囊（参考 compose-miuix-ui/miuix InputField：严格裁切平滑展开、自动聚焦、关闭收键盘）
+        AnimatedVisibility(
+            visible = showSearchField,
+            enter = expandVertically(
+                expandFrom = Alignment.Top,
+                clip = true,
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+            ) + fadeIn(
+                animationSpec = tween(durationMillis = 160, delayMillis = 50, easing = LinearOutSlowInEasing)
+            ),
+            exit = fadeOut(
+                animationSpec = tween(durationMillis = 85, easing = FastOutLinearInEasing)
+            ) + shrinkVertically(
+                shrinkTowards = Alignment.Top,
+                clip = true,
+                animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .liquidGlassInnerCard(
+                            cornerRadius = AppleCorners.Pill,
+                            accentTint = primaryColor
+                        )
+                        .border(
+                            width = 0.9.dp,
+                            color = primaryColor.copy(alpha = if (isDark) 0.36f else 0.26f),
+                            shape = AppleCorners.PillShape
+                        )
+                        .padding(start = 14.dp, end = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "搜索待取取件码、备注或快递房",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            cursorBrush = SolidColor(primaryColor),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = searchQuery.isNotEmpty(),
+                        enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.85f, animationSpec = tween(120)),
+                        exit = fadeOut(tween(80)) + scaleOut(targetScale = 0.85f, animationSpec = tween(80))
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.14f else 0.08f))
+                                .appleBounceClick(pressedScale = 0.90f) {
+                                    onSearchQueryChange("")
+                                }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "清除搜索词",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -10,11 +10,9 @@
     <color name="widget_glow_top_right">#30FF6A00</color>
     <color name="widget_glow_bottom">#2230D158</color>
     <color name="widget_glass_border">#3DFFFFFF</color>
-    <color name="widget_row_bg_top">#DC25344D</color>
     <color name="widget_row_bg">#D0242836</color>
     <color name="widget_row_border">#22FFFFFF</color>
     <color name="widget_group_divider">#1FFFFFFF</color>
-    <color name="widget_count_pill_bg">#240A84FF</color>
     <color name="widget_text_primary">#FFF8FAFC</color>
     <color name="widget_text_secondary">#FF94A3B8</color>
     <color name="widget_accent_blue">#FF0A84FF</color>

@@ -13,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -21,16 +20,13 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,7 +65,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
@@ -206,9 +201,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.4.1" }
+            info.versionName.orEmpty().ifBlank { "3.4.2" }
         } catch (_: Exception) {
-            "3.4.1"
+            "3.4.2"
         }
     }
 
@@ -325,7 +320,7 @@ fun SettingsScreen(
             }
         }
 
-        // 0. 取件码排序方式（位于设置界面最顶上：名称（A~Z）、到站时间、手动排序）
+        // 0. 取件码排序方式（位于设置界面最顶上：名称（A~Z）、到站时间）
         item(key = "pickup_sort_mode_card") {
             val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
             val sortOptions = remember { PickupSortMode.entries.map { it.displayName } }
@@ -348,35 +343,16 @@ fun SettingsScreen(
 
                 LiquidSegmentedControl(
                     options = sortOptions,
-                    selectedIndex = PickupSortMode.entries.indexOf(settings.pickupSortMode),
+                    selectedIndex = PickupSortMode.entries.indexOf(settings.pickupSortMode).coerceAtLeast(0),
                     onSelectIndex = { idx ->
                         PickupSortMode.entries.getOrNull(idx)?.let(onSelectPickupSortMode)
                     },
                     accentColor = blueAccent
                 )
-
-                AnimatedVisibility(
-                    visible = settings.pickupSortMode == PickupSortMode.MANUAL,
-                    enter = expandVertically(
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                    ) + fadeIn(animationSpec = tween(durationMillis = 160)),
-                    exit = shrinkVertically(
-                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
-                    ) + fadeOut(animationSpec = tween(durationMillis = 110))
-                ) {
-                    Text(
-                        text = "可在首页按住取件码左侧手柄上下拖动排序",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 10.dp)
-                    )
-                }
             }
         }
 
-        // 1. 首页布局排序卡片（长按拖动调整身份码、取件码区域、历史包裹上下顺序）
+        // 1. 首页布局排序卡片（长按并拖动条目调整身份码、取件码区域、历史包裹上下顺序）
         item(key = "home_layout_order_card") {
             val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
             Column(
@@ -395,7 +371,7 @@ fun SettingsScreen(
                 )
 
                 Text(
-                    text = "按住左侧手柄上下拖动可调整首页各区域展示顺序",
+                    text = "长按并拖动条目可调整首页各区域展示顺序",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -459,149 +435,132 @@ fun SettingsScreen(
                                         color = dragBorderColor,
                                         shape = AppleCorners.InnerCardShape
                                     )
-                                    .padding(start = 10.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isDragging) sectionAccent.copy(alpha = 0.14f) else Color.Transparent
-                                        )
-                                        .pointerInput(sectionType) {
-                                            awaitEachGesture {
-                                                val down = awaitFirstDown(requireUnconsumed = false)
-                                                down.consume()
-                                                if (draggingHomeSection != null || settlingHomeSection != null) {
-                                                    return@awaitEachGesture
-                                                }
-                                                val startList = localHomeSections
-                                                val startIndex = startList.indexOf(sectionType)
-                                                if (startIndex == -1) return@awaitEachGesture
+                                    .pointerInput(sectionType) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            val longPress = awaitLongPressOrCancellation(down.id)
+                                                ?: return@awaitEachGesture
+                                            longPress.consume()
+                                            if (draggingHomeSection != null || settlingHomeSection != null) {
+                                                return@awaitEachGesture
+                                            }
+                                            val startList = localHomeSections
+                                            val startIndex = startList.indexOf(sectionType)
+                                            if (startIndex == -1) return@awaitEachGesture
 
-                                                val intervals = startList.mapIndexed { idx, entry ->
-                                                    homeSectionIntervals[entry] ?: ReorderItemInterval(
-                                                        start = idx * (58.dp.toPx() + itemSpacingPx),
-                                                        size = 58.dp.toPx()
-                                                    )
-                                                }
-                                                val draggedInterval = intervals[startIndex]
-                                                val minOffset = intervals.first().start - draggedInterval.start
-                                                val maxOffset = intervals.last().end - draggedInterval.end
+                                            val intervals = startList.mapIndexed { idx, entry ->
+                                                homeSectionIntervals[entry] ?: ReorderItemInterval(
+                                                    start = idx * (58.dp.toPx() + itemSpacingPx),
+                                                    size = 58.dp.toPx()
+                                                )
+                                            }
+                                            val draggedInterval = intervals[startIndex]
+                                            val minOffset = intervals.first().start - draggedInterval.start
+                                            val maxOffset = intervals.last().end - draggedInterval.end
 
-                                                draggingHomeSection = sectionType
-                                                settlingHomeSection = sectionType
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            draggingHomeSection = sectionType
+                                            settlingHomeSection = sectionType
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
 
-                                                val velocityTracker = VelocityTracker()
-                                                velocityTracker.addPointerInputChange(down)
-                                                var rawAccumulatedOffset = 0f
-                                                var currentClampedOffset = 0f
-                                                val lastDisplaced = MutableList(startList.size) { 0f }
-                                                val pointerId = down.id
+                                            val velocityTracker = VelocityTracker()
+                                            velocityTracker.addPointerInputChange(longPress)
+                                            var rawAccumulatedOffset = 0f
+                                            var currentClampedOffset = 0f
+                                            val lastDisplaced = MutableList(startList.size) { 0f }
+                                            val pointerId = down.id
 
-                                                try {
-                                                    while (true) {
-                                                        val event = awaitPointerEvent()
-                                                        val change = event.changes.firstOrNull { it.id == pointerId }
-                                                            ?: event.changes.firstOrNull()
-                                                            ?: break
-                                                        if (!change.pressed) {
-                                                            change.consume()
-                                                            break
-                                                        }
-                                                        val deltaY = change.positionChange().y
+                                            try {
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val change = event.changes.firstOrNull { it.id == pointerId }
+                                                        ?: event.changes.firstOrNull()
+                                                        ?: break
+                                                    if (!change.pressed) {
                                                         change.consume()
-                                                        if (deltaY != 0f) {
-                                                            velocityTracker.addPointerInputChange(change)
-                                                            rawAccumulatedOffset += deltaY
-                                                            currentClampedOffset = clampReorderDragOffset(
-                                                                rawOffset = rawAccumulatedOffset,
-                                                                minOffset = minOffset,
-                                                                maxOffset = maxOffset,
-                                                                overdragLimitPx = overdragLimitPx
-                                                            )
-                                                            coroutineScope.launch {
-                                                                rowOffsetAnim.snapTo(currentClampedOffset)
-                                                            }
-                                                            val neighborTargets = computeReorderNeighborTargetOffsets(
-                                                                intervals = intervals,
-                                                                draggingIndex = startIndex,
-                                                                draggingOffset = currentClampedOffset,
-                                                                spacingPx = itemSpacingPx
-                                                            )
-                                                            var moved = false
-                                                            for (j in startList.indices) {
-                                                                if (j == startIndex) continue
-                                                                val targetOffset = neighborTargets[j]
-                                                                if (lastDisplaced[j] != targetOffset) {
-                                                                    lastDisplaced[j] = targetOffset
-                                                                    val neighborAnim = homeSectionOffsetAnimFor(startList[j])
-                                                                    coroutineScope.launch {
-                                                                        neighborAnim.animateTo(
-                                                                            targetValue = targetOffset,
-                                                                            animationSpec = REORDER_DISPLACE_SPRING
-                                                                        )
-                                                                    }
-                                                                    moved = true
+                                                        break
+                                                    }
+                                                    val deltaY = change.positionChange().y
+                                                    change.consume()
+                                                    if (deltaY != 0f) {
+                                                        velocityTracker.addPointerInputChange(change)
+                                                        rawAccumulatedOffset += deltaY
+                                                        currentClampedOffset = clampReorderDragOffset(
+                                                            rawOffset = rawAccumulatedOffset,
+                                                            minOffset = minOffset,
+                                                            maxOffset = maxOffset,
+                                                            overdragLimitPx = overdragLimitPx
+                                                        )
+                                                        coroutineScope.launch {
+                                                            rowOffsetAnim.snapTo(currentClampedOffset)
+                                                        }
+                                                        val neighborTargets = computeReorderNeighborTargetOffsets(
+                                                            intervals = intervals,
+                                                            draggingIndex = startIndex,
+                                                            draggingOffset = currentClampedOffset,
+                                                            spacingPx = itemSpacingPx
+                                                        )
+                                                        var moved = false
+                                                        for (j in startList.indices) {
+                                                            if (j == startIndex) continue
+                                                            val targetOffset = neighborTargets[j]
+                                                            if (lastDisplaced[j] != targetOffset) {
+                                                                lastDisplaced[j] = targetOffset
+                                                                val neighborAnim = homeSectionOffsetAnimFor(startList[j])
+                                                                coroutineScope.launch {
+                                                                    neighborAnim.animateTo(
+                                                                        targetValue = targetOffset,
+                                                                        animationSpec = REORDER_DISPLACE_SPRING
+                                                                    )
                                                                 }
+                                                                moved = true
                                                             }
-                                                            if (moved) {
-                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            }
+                                                        }
+                                                        if (moved) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         }
                                                     }
-                                                } finally {
-                                                    val releaseVelocityY = velocityTracker.calculateVelocity().y
-                                                    val (targetIndex, settleOffset) = computeReorderSettleTarget(
-                                                        intervals = intervals,
-                                                        draggingIndex = startIndex,
-                                                        draggingOffset = currentClampedOffset
+                                                }
+                                            } finally {
+                                                val releaseVelocityY = velocityTracker.calculateVelocity().y
+                                                val (targetIndex, settleOffset) = computeReorderSettleTarget(
+                                                    intervals = intervals,
+                                                    draggingIndex = startIndex,
+                                                    draggingOffset = currentClampedOffset
+                                                )
+                                                draggingHomeSection = null
+                                                coroutineScope.launch {
+                                                    rowOffsetAnim.animateTo(
+                                                        targetValue = settleOffset,
+                                                        animationSpec = REORDER_SETTLE_SPRING,
+                                                        initialVelocity = releaseVelocityY
                                                     )
-                                                    draggingHomeSection = null
-                                                    coroutineScope.launch {
-                                                        rowOffsetAnim.animateTo(
-                                                            targetValue = settleOffset,
-                                                            animationSpec = REORDER_SETTLE_SPRING,
-                                                            initialVelocity = releaseVelocityY
-                                                        )
-                                                        if (targetIndex != startIndex &&
-                                                            startIndex in localHomeSections.indices &&
-                                                            targetIndex in localHomeSections.indices
-                                                        ) {
-                                                            val reordered = localHomeSections.toMutableList()
-                                                            val movedItem = reordered.removeAt(startIndex)
-                                                            reordered.add(targetIndex, movedItem)
-                                                            for (entry in startList) {
-                                                                homeSectionOffsetAnimFor(entry).snapTo(0f)
-                                                            }
-                                                            localHomeSections = reordered
-                                                            settlingHomeSection = null
-                                                            if (reordered != latestPersistedHomeSections) {
-                                                                latestOnReorderHomeSections(reordered)
-                                                            }
-                                                        } else {
-                                                            for (entry in startList) {
-                                                                homeSectionOffsetAnimFor(entry).snapTo(0f)
-                                                            }
-                                                            settlingHomeSection = null
+                                                    if (targetIndex != startIndex &&
+                                                        startIndex in localHomeSections.indices &&
+                                                        targetIndex in localHomeSections.indices
+                                                    ) {
+                                                        val reordered = localHomeSections.toMutableList()
+                                                        val movedItem = reordered.removeAt(startIndex)
+                                                        reordered.add(targetIndex, movedItem)
+                                                        for (entry in startList) {
+                                                            homeSectionOffsetAnimFor(entry).snapTo(0f)
                                                         }
+                                                        localHomeSections = reordered
+                                                        settlingHomeSection = null
+                                                        if (reordered != latestPersistedHomeSections) {
+                                                            latestOnReorderHomeSections(reordered)
+                                                        }
+                                                    } else {
+                                                        for (entry in startList) {
+                                                            homeSectionOffsetAnimFor(entry).snapTo(0f)
+                                                        }
+                                                        settlingHomeSection = null
                                                     }
                                                 }
                                             }
                                         }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DragHandle,
-                                        contentDescription = "按住手柄拖动排序",
-                                        tint = if (isDragging) sectionAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = sectionType.displayName,
@@ -867,7 +826,16 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "长按并拖动条目可调整快递房显示顺序",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
 
                 if (localRules.isEmpty()) {
                     Box(
@@ -938,27 +906,14 @@ fun SettingsScreen(
                                         color = dragBorderColor,
                                         shape = AppleCorners.InnerCardShape
                                     )
-                                    .padding(
-                                        start = if (localRules.size > 1) 10.dp else 14.dp,
-                                        end = 14.dp,
-                                        top = 12.dp,
-                                        bottom = 12.dp
-                                    )
-                            ) {
-                                // 最左侧独立弹簧拖拽手柄（与首页手动排序同源，按住即拖且绝不误触编辑/删除）
-                                if (localRules.size > 1) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (isDragging) accent.copy(alpha = 0.14f) else Color.Transparent
-                                            )
-                                            .pointerInput(rule.stationNumber) {
+                                    .then(
+                                        if (localRules.size > 1) {
+                                            Modifier.pointerInput(rule.stationNumber) {
                                                 awaitEachGesture {
-                                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                                    down.consume()
+                                                    val down = awaitFirstDown(requireUnconsumed = true)
+                                                    val longPress = awaitLongPressOrCancellation(down.id)
+                                                        ?: return@awaitEachGesture
+                                                    longPress.consume()
                                                     if (draggingStationNumber != null || settlingStationNumber != null) {
                                                         return@awaitEachGesture
                                                     }
@@ -981,7 +936,7 @@ fun SettingsScreen(
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
 
                                                     val velocityTracker = VelocityTracker()
-                                                    velocityTracker.addPointerInputChange(down)
+                                                    velocityTracker.addPointerInputChange(longPress)
                                                     var rawAccumulatedOffset = 0f
                                                     var currentClampedOffset = 0f
                                                     val lastDisplaced = MutableList(startList.size) { 0f }
@@ -1077,17 +1032,12 @@ fun SettingsScreen(
                                                     }
                                                 }
                                             }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DragHandle,
-                                            contentDescription = "按住手柄拖动排序",
-                                            tint = if (isDragging) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
-
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
                                 Text(
                                     text = rule.displayName,
                                     style = MaterialTheme.typography.titleSmall,
@@ -1151,7 +1101,7 @@ fun SettingsScreen(
             }
         }
 
-        // 4. 身份码/取件码卡片（支持按住左侧手柄拖动自定义展示顺序，同步生效于首页与桌面小组件）
+        // 4. 身份码/取件码卡片（支持长按并拖动条目自定义展示顺序，同步生效于首页与桌面小组件）
         item(key = "identity_code_switches_card") {
             Column(
                 modifier = Modifier
@@ -1169,7 +1119,7 @@ fun SettingsScreen(
                 )
 
                 Text(
-                    text = "按住左侧手柄上下拖动可调整展示顺序",
+                    text = "长按并拖动条目可调整展示顺序",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1202,10 +1152,12 @@ fun SettingsScreen(
                                 label = "identity_drag_border"
                             )
 
-                            val dragHandleModifier = Modifier.pointerInput(type) {
+                            val longPressDragModifier = Modifier.pointerInput(type) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
-                                    down.consume()
+                                    val longPress = awaitLongPressOrCancellation(down.id)
+                                        ?: return@awaitEachGesture
+                                    longPress.consume()
                                     if (draggingIdentityType != null || settlingIdentityType != null) {
                                         return@awaitEachGesture
                                     }
@@ -1228,7 +1180,7 @@ fun SettingsScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
 
                                     val velocityTracker = VelocityTracker()
-                                    velocityTracker.addPointerInputChange(down)
+                                    velocityTracker.addPointerInputChange(longPress)
                                     var rawAccumulatedOffset = 0f
                                     var currentClampedOffset = 0f
                                     val lastDisplaced = MutableList(startList.size) { 0f }
@@ -1330,7 +1282,7 @@ fun SettingsScreen(
                                 checked = checked,
                                 isDragging = isDragging,
                                 dragBorderColor = dragBorderColor,
-                                dragHandleModifier = dragHandleModifier,
+                                longPressDragModifier = longPressDragModifier,
                                 onCheckedChange = { enabled ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     when (type) {
@@ -1762,7 +1714,7 @@ private fun IdentitySwitchRow(
     checked: Boolean,
     isDragging: Boolean,
     dragBorderColor: Color,
-    dragHandleModifier: Modifier,
+    longPressDragModifier: Modifier,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1783,29 +1735,13 @@ private fun IdentitySwitchRow(
             .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.06f) {
                 onCheckedChange(!checked)
             }
-            .padding(start = 10.dp, end = 14.dp, top = 11.dp, bottom = 11.dp)
+            .then(longPressDragModifier)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = dragHandleModifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isDragging) type.primaryColor.copy(alpha = 0.14f) else Color.Transparent
-                    )
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DragHandle,
-                    contentDescription = "按住手柄拖动排序",
-                    tint = if (isDragging) type.primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
             AppBrandIcon(
                 type = type,
                 size = 32.dp
@@ -2587,42 +2523,28 @@ private suspend fun saveSupportPosterToGallery(context: Context): Boolean =
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/取件码")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/取件码")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: return@withContext false
         var committed = false
         try {
             val wrote = resolver.openOutputStream(uri)?.use { out ->
-                val rawCopied = runCatching {
-                    context.resources.openRawResource(R.drawable.img_support_alipay).use { input ->
-                        input.copyTo(out)
-                    }
-                    true
-                }.getOrDefault(false)
-                if (!rawCopied) {
-                    val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.img_support_alipay)
-                        ?: return@use false
-                    try {
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 96, out)
-                    } finally {
-                        bitmap.recycle()
-                    }
-                } else {
-                    true
+                val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.img_support_alipay)
+                    ?: return@use false
+                try {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 98, out)
+                } finally {
+                    bitmap.recycle()
                 }
             } ?: false
             if (!wrote) return@withContext false
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val doneValues = ContentValues().apply {
-                    put(MediaStore.Images.Media.IS_PENDING, 0)
-                }
-                resolver.update(uri, doneValues, null, null)
+            val doneValues = ContentValues().apply {
+                put(MediaStore.Images.Media.IS_PENDING, 0)
             }
+            resolver.update(uri, doneValues, null, null)
             committed = true
             true
         } catch (_: Exception) {

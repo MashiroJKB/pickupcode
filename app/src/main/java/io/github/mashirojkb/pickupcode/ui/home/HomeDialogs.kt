@@ -130,7 +130,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
-import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import io.github.mashirojkb.pickupcode.util.RomRestrictedGuide
@@ -241,17 +241,17 @@ fun DialogOverlayHost(
 }
 
 /**
- * 借鉴 compose-miuix-ui/miuix（DialogMotion.Glass）的 HyperOS 液态玻璃弹窗多通道物理动效参数：
- * 缩放+轻浮（Folme 物理弹簧）、面板透明（easeOutSine / 反向 easeInSine）与遮罩渐暗独立解耦驱动。
+ * 严格对齐 compose-miuix-ui/miuix（DialogMotion.Glass）的 HyperOS 液态玻璃弹窗多通道物理动效参数：
+ * 缩放+轻浮（Folme 物理弹簧）、面板透明（167ms easeOutSine / 112ms 反向 easeInSine）与冷雾遮罩独立解耦驱动。
  */
 internal val DIALOG_ENTER_SCALE_SPRING = folmeSpringSpec(
-    damping = 0.82f,
-    response = 0.34f,
+    damping = 0.84f,
+    response = 0.30f,
     visibilityThreshold = 0.001f
 )
 internal val DIALOG_EXIT_SCALE_SPRING = folmeSpringSpec(
-    damping = 0.95f,
-    response = 0.24f,
+    damping = 0.97f,
+    response = 0.30f,
     visibilityThreshold = 0.001f
 )
 internal val DIALOG_GLASS_FADE_IN_EASING: Easing = CubicBezierEasing(0.39f, 0.575f, 0.565f, 1f)
@@ -326,8 +326,8 @@ private fun SpringGlassDialogBody(
     val isDark = isSystemInDarkTheme()
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
-    val scale = remember { Animatable(0.88f) }
-    val offsetYDp = remember { Animatable(18f) }
+    val scale = remember { Animatable(0.86f) }
+    val offsetYDp = remember { Animatable(12f) }
     val panelAlpha = remember { Animatable(0f) }
     val scrimAlpha = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
@@ -347,7 +347,7 @@ private fun SpringGlassDialogBody(
                         }
                         launch {
                             offsetYDp.animateTo(
-                                targetValue = 14f,
+                                targetValue = 10f,
                                 animationSpec = DIALOG_EXIT_SCALE_SPRING
                             )
                         }
@@ -355,7 +355,7 @@ private fun SpringGlassDialogBody(
                             panelAlpha.animateTo(
                                 targetValue = 0f,
                                 animationSpec = tween(
-                                    durationMillis = 140,
+                                    durationMillis = 112,
                                     easing = DIALOG_GLASS_FADE_OUT_EASING
                                 )
                             )
@@ -364,8 +364,8 @@ private fun SpringGlassDialogBody(
                             scrimAlpha.animateTo(
                                 targetValue = 0f,
                                 animationSpec = tween(
-                                    durationMillis = 150,
-                                    easing = FastOutSlowInEasing
+                                    durationMillis = 120,
+                                    easing = LinearEasing
                                 )
                             )
                         }
@@ -403,7 +403,7 @@ private fun SpringGlassDialogBody(
             panelAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 160,
+                    durationMillis = 167,
                     easing = DIALOG_GLASS_FADE_IN_EASING
                 )
             )
@@ -412,17 +412,17 @@ private fun SpringGlassDialogBody(
             scrimAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 180,
-                    easing = FastOutSlowInEasing
+                    durationMillis = 120,
+                    easing = LinearEasing
                 )
             )
         }
     }
 
     val scrimColor = if (isDark) {
-        Color.Black.copy(alpha = 0.44f)
+        Color.Black.copy(alpha = 0.64f)
     } else {
-        Color(0xFF0F172A).copy(alpha = 0.20f)
+        Color(0xFF0F172A).copy(alpha = 0.42f)
     }
 
     Box(
@@ -461,7 +461,7 @@ private fun SpringGlassDialogBody(
                     indication = null,
                     onClick = {}
                 )
-                .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                .liquidGlassDialog(cornerRadius = AppleCorners.OuterCard)
                 .padding(20.dp)
         ) {
             dialogScope.content()
