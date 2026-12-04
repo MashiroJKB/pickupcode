@@ -74,7 +74,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -142,32 +141,6 @@ internal fun computeStationElasticTransform(progress: Float): StationElasticTran
 private val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response = 0.42f)
 private val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
 private val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
-
-/**
- * 统一的快递房前缀主题色圆点组件（主页、弹窗与设置页共用）：
- * 去除易受字体影响的 ①② 编号，保留纯净的主题色视觉色点。
- */
-@Composable
-fun StationBadgeSymbol(
-    badgeNumber: Int? = null,
-    accentColor: Color,
-    isUnclassified: Boolean = false,
-    size: Dp = 14.dp,
-    modifier: Modifier = Modifier
-) {
-    val dotSize = (size * 0.72f).coerceAtLeast(8.dp)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier.size(size)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(dotSize)
-                .clip(CircleShape)
-                .background(accentColor)
-        )
-    }
-}
 
 /**
  * 快递房分组卡片（支持 120Hz 平滑高度过渡）
@@ -261,13 +234,6 @@ fun StationGroupCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                StationBadgeSymbol(
-                    accentColor = accentColor,
-                    isUnclassified = stationNumber == 0
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
                 Column {
                     Text(
                         text = stationDisplayName,

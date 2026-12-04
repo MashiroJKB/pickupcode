@@ -117,7 +117,6 @@ import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.AppBrandIcon
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
-import io.github.mashirojkb.pickupcode.ui.components.StationBadgeSymbol
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
@@ -188,9 +187,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.2.0" }
+            info.versionName.orEmpty().ifBlank { "3.2.1" }
         } catch (_: Exception) {
-            "3.2.0"
+            "3.2.1"
         }
     }
 
@@ -821,22 +820,14 @@ fun SettingsScreen(
                                     }
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Text(
+                                    text = rule.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
-                                ) {
-                                    StationBadgeSymbol(
-                                        accentColor = accent
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = rule.displayName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                )
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1416,19 +1407,13 @@ private fun EditStationRuleDialog(
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StationBadgeSymbol(
-                    accentColor = accent
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "配置识别规则",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    softWrap = false,
-                    maxLines = 1
-                )
-            }
+            Text(
+                text = "配置识别规则",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                softWrap = false,
+                maxLines = 1
+            )
             Spacer(modifier = Modifier.height(14.dp))
 
             OutlinedTextField(
@@ -1571,26 +1556,18 @@ private fun AddNewStationDialog(
     onDismiss: () -> Unit,
     onConfirm: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
     var displayName by remember { mutableStateOf("") }
     var keywordsText by remember { mutableStateOf("") }
-    val previewAccent = stationAccentColor(1, isDark)
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StationBadgeSymbol(
-                    accentColor = previewAccent
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "添加快递房",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    softWrap = false,
-                    maxLines = 1
-                )
-            }
+            Text(
+                text = "添加快递房",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                softWrap = false,
+                maxLines = 1
+            )
             Spacer(modifier = Modifier.height(14.dp))
 
             OutlinedTextField(
