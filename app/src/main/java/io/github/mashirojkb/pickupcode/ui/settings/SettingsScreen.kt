@@ -15,6 +15,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -27,7 +29,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +61,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -82,8 +86,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,8 +99,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -113,11 +120,19 @@ import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.data.parser.ParseDiagnoseStatus
+import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.ui.components.AppBrandIcon
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
+import io.github.mashirojkb.pickupcode.ui.components.REORDER_DISPLACE_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.REORDER_SETTLE_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.ReorderItemInterval
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
+import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
+import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
+import io.github.mashirojkb.pickupcode.ui.components.computeReorderSettleTarget
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
@@ -128,6 +143,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
+import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
@@ -170,6 +186,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
     val isDark = isSystemInDarkTheme()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -188,44 +205,60 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.3.1" }
+            info.versionName.orEmpty().ifBlank { "3.4.0" }
         } catch (_: Exception) {
-            "3.3.1"
+            "3.4.0"
         }
     }
 
     var editingStationNumber by remember { mutableStateOf<Int?>(null) }
     var showAddStationDialog by remember { mutableStateOf(false) }
     var showImportRulesDialog by remember { mutableStateOf(false) }
+    var showRuleTestDialog by remember { mutableStateOf(false) }
     var showResetRulesConfirmDialog by remember { mutableStateOf(false) }
     var showSupportPosterDialog by remember { mutableStateOf(false) }
 
-    // 支持按住拖动排序的本地规则列表状态
+    val itemSpacingPx = remember(density) { with(density) { 9.dp.toPx() } }
+    val overdragLimitPx = remember(density) { with(density) { 6.dp.toPx() } }
+
+    // 统一首页 Reorderable 弹簧手感：识别规则拖拽排序状态（邻居弹簧让位 + 落槽零闪烁提交）
     var localRules by remember { mutableStateOf(settings.stationRules) }
     var draggingStationNumber by remember { mutableStateOf<Int?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var itemRowHeightPx by remember { mutableIntStateOf(with(density) { 52.dp.roundToPx() }) }
-    val itemSpacingPx = remember(density) { with(density) { 9.dp.toPx() } }
+    var settlingStationNumber by remember { mutableStateOf<Int?>(null) }
+    val stationIntervals = remember { mutableStateMapOf<Int, ReorderItemInterval>() }
+    val stationOffsets = remember { mutableMapOf<Int, Animatable<Float, AnimationVector1D>>() }
+    val isStationReorderActive = draggingStationNumber != null || settlingStationNumber != null
     val latestOnReorderStations by rememberUpdatedState(onReorderStations)
     val latestPersistedRules by rememberUpdatedState(settings.stationRules)
+    fun stationOffsetAnimFor(num: Int): Animatable<Float, AnimationVector1D> =
+        stationOffsets.getOrPut(num) { Animatable(0f) }
 
     LaunchedEffect(settings.stationRules) {
-        if (draggingStationNumber == null) {
+        if (draggingStationNumber == null && settlingStationNumber == null) {
             localRules = settings.stationRules
+            val validNums = settings.stationRules.asSequence().map { it.stationNumber }.toSet()
+            stationOffsets.keys.retainAll(validNums)
+            stationIntervals.keys.retainAll(validNums)
+            stationOffsets.values.forEach { it.snapTo(0f) }
         }
     }
 
-    // 支持按住拖动排序的首页模块顺序状态（身份码/取件码、取件码区域、历史包裹）
+    // 统一首页 Reorderable 弹簧手感：首页模块顺序拖拽状态（身份码/取件码、取件码区域、历史包裹）
     var localHomeSections by remember { mutableStateOf(settings.homeSectionOrder) }
     var draggingHomeSection by remember { mutableStateOf<HomeSectionType?>(null) }
-    var homeSectionDragOffsetY by remember { mutableFloatStateOf(0f) }
-    var homeSectionRowHeightPx by remember { mutableIntStateOf(with(density) { 58.dp.roundToPx() }) }
+    var settlingHomeSection by remember { mutableStateOf<HomeSectionType?>(null) }
+    val homeSectionIntervals = remember { mutableStateMapOf<HomeSectionType, ReorderItemInterval>() }
+    val homeSectionOffsets = remember { mutableMapOf<HomeSectionType, Animatable<Float, AnimationVector1D>>() }
+    val isHomeSectionReorderActive = draggingHomeSection != null || settlingHomeSection != null
     val latestOnReorderHomeSections by rememberUpdatedState(onReorderHomeSections)
     val latestPersistedHomeSections by rememberUpdatedState(settings.homeSectionOrder)
+    fun homeSectionOffsetAnimFor(type: HomeSectionType): Animatable<Float, AnimationVector1D> =
+        homeSectionOffsets.getOrPut(type) { Animatable(0f) }
 
     LaunchedEffect(settings.homeSectionOrder) {
-        if (draggingHomeSection == null) {
+        if (draggingHomeSection == null && settlingHomeSection == null) {
             localHomeSections = settings.homeSectionOrder
+            homeSectionOffsets.values.forEach { it.snapTo(0f) }
         }
     }
 
@@ -342,7 +375,7 @@ fun SettingsScreen(
                 )
 
                 Text(
-                    text = "长按并拖动条目可调整首页各区域展示顺序",
+                    text = "按住右侧手柄上下拖动可调整首页各区域展示顺序",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -353,19 +386,30 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     localHomeSections.forEach { sectionType ->
                         key(sectionType.key) {
+                            val rowOffsetAnim = remember(sectionType) { homeSectionOffsetAnimFor(sectionType) }
                             val isDragging = draggingHomeSection == sectionType
+                            val isElevated = isDragging || settlingHomeSection == sectionType
                             val sectionAccent = when (sectionType) {
                                 HomeSectionType.IDENTITY_CODES -> blueAccent
                                 HomeSectionType.PICKUP_LIST -> statusAmber
                                 HomeSectionType.HISTORY_PACKAGES -> statusGreen
                             }
                             val dragScale by animateFloatAsState(
-                                targetValue = if (isDragging) 1.03f else 1f,
+                                targetValue = if (isDragging) 1.022f else 1f,
                                 animationSpec = spring(
-                                    dampingRatio = 0.85f,
-                                    stiffness = 500f
+                                    dampingRatio = 0.78f,
+                                    stiffness = 460f
                                 ),
                                 label = "home_section_drag_scale"
+                            )
+                            val dragBorderColor by animateColorAsState(
+                                targetValue = if (isDragging) {
+                                    sectionAccent.copy(alpha = if (isDark) 0.50f else 0.36f)
+                                } else {
+                                    Color.Transparent
+                                },
+                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                                label = "home_section_drag_border"
                             )
 
                             Row(
@@ -373,16 +417,17 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .zIndex(if (isElevated) 2f else 0f)
                                     .onGloballyPositioned { coords ->
-                                        if (coords.size.height > 0) {
-                                            homeSectionRowHeightPx = coords.size.height
+                                        if (!isHomeSectionReorderActive && coords.size.height > 0) {
+                                            homeSectionIntervals[sectionType] = ReorderItemInterval(
+                                                start = coords.positionInParent().y,
+                                                size = coords.size.height.toFloat()
+                                            )
                                         }
                                     }
                                     .graphicsLayer {
-                                        if (isDragging) {
-                                            translationY = homeSectionDragOffsetY
-                                        }
+                                        translationY = rowOffsetAnim.value
                                         scaleX = dragScale
                                         scaleY = dragScale
                                     }
@@ -390,62 +435,11 @@ fun SettingsScreen(
                                         cornerRadius = AppleCorners.InnerCard,
                                         accentTint = sectionAccent
                                     )
-                                    .pointerInput(sectionType) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                draggingHomeSection = sectionType
-                                                homeSectionDragOffsetY = 0f
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                homeSectionDragOffsetY += dragAmount.y
-                                                val stepPx = homeSectionRowHeightPx + itemSpacingPx
-                                                if (stepPx > 0f) {
-                                                    while (homeSectionDragOffsetY > stepPx * 0.55f) {
-                                                        val idx = localHomeSections.indexOf(sectionType)
-                                                        if (idx == -1 || idx >= localHomeSections.lastIndex) break
-                                                        val mutable = localHomeSections.toMutableList()
-                                                        val moved = mutable.removeAt(idx)
-                                                        mutable.add(idx + 1, moved)
-                                                        localHomeSections = mutable
-                                                        homeSectionDragOffsetY -= stepPx
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                    while (homeSectionDragOffsetY < -stepPx * 0.55f) {
-                                                        val idx = localHomeSections.indexOf(sectionType)
-                                                        if (idx <= 0) break
-                                                        val mutable = localHomeSections.toMutableList()
-                                                        val moved = mutable.removeAt(idx)
-                                                        mutable.add(idx - 1, moved)
-                                                        localHomeSections = mutable
-                                                        homeSectionDragOffsetY += stepPx
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                    val currentIdx = localHomeSections.indexOf(sectionType)
-                                                    if (currentIdx == 0 && homeSectionDragOffsetY < -stepPx * 0.25f) {
-                                                        homeSectionDragOffsetY = -stepPx * 0.25f
-                                                    } else if (currentIdx == localHomeSections.lastIndex && homeSectionDragOffsetY > stepPx * 0.25f) {
-                                                        homeSectionDragOffsetY = stepPx * 0.25f
-                                                    }
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                draggingHomeSection = null
-                                                homeSectionDragOffsetY = 0f
-                                                if (localHomeSections != latestPersistedHomeSections) {
-                                                    latestOnReorderHomeSections(localHomeSections)
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                draggingHomeSection = null
-                                                homeSectionDragOffsetY = 0f
-                                                if (localHomeSections != latestPersistedHomeSections) {
-                                                    latestOnReorderHomeSections(localHomeSections)
-                                                }
-                                            }
-                                        )
-                                    }
+                                    .border(
+                                        width = if (isDragging) 1.2.dp else 0.dp,
+                                        color = dragBorderColor,
+                                        shape = AppleCorners.InnerCardShape
+                                    )
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
                                 Row(
@@ -480,12 +474,144 @@ fun SettingsScreen(
 
                                 Spacer(modifier = Modifier.width(8.dp))
 
-                                Icon(
-                                    imageVector = Icons.Rounded.DragHandle,
-                                    contentDescription = "长按拖动排序",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isDragging) sectionAccent.copy(alpha = 0.14f) else Color.Transparent
+                                        )
+                                        .pointerInput(sectionType) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                down.consume()
+                                                if (draggingHomeSection != null || settlingHomeSection != null) {
+                                                    return@awaitEachGesture
+                                                }
+                                                val startList = localHomeSections
+                                                val startIndex = startList.indexOf(sectionType)
+                                                if (startIndex == -1) return@awaitEachGesture
+
+                                                val intervals = startList.mapIndexed { idx, entry ->
+                                                    homeSectionIntervals[entry] ?: ReorderItemInterval(
+                                                        start = idx * (58.dp.toPx() + itemSpacingPx),
+                                                        size = 58.dp.toPx()
+                                                    )
+                                                }
+                                                val draggedInterval = intervals[startIndex]
+                                                val minOffset = intervals.first().start - draggedInterval.start
+                                                val maxOffset = intervals.last().end - draggedInterval.end
+
+                                                draggingHomeSection = sectionType
+                                                settlingHomeSection = sectionType
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+
+                                                val velocityTracker = VelocityTracker()
+                                                velocityTracker.addPointerInputChange(down)
+                                                var rawAccumulatedOffset = 0f
+                                                var currentClampedOffset = 0f
+                                                val lastDisplaced = MutableList(startList.size) { 0f }
+                                                val pointerId = down.id
+
+                                                try {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent()
+                                                        val change = event.changes.firstOrNull { it.id == pointerId }
+                                                            ?: event.changes.firstOrNull()
+                                                            ?: break
+                                                        if (!change.pressed) {
+                                                            change.consume()
+                                                            break
+                                                        }
+                                                        val deltaY = change.positionChange().y
+                                                        change.consume()
+                                                        if (deltaY != 0f) {
+                                                            velocityTracker.addPointerInputChange(change)
+                                                            rawAccumulatedOffset += deltaY
+                                                            currentClampedOffset = clampReorderDragOffset(
+                                                                rawOffset = rawAccumulatedOffset,
+                                                                minOffset = minOffset,
+                                                                maxOffset = maxOffset,
+                                                                overdragLimitPx = overdragLimitPx
+                                                            )
+                                                            coroutineScope.launch {
+                                                                rowOffsetAnim.snapTo(currentClampedOffset)
+                                                            }
+                                                            val neighborTargets = computeReorderNeighborTargetOffsets(
+                                                                intervals = intervals,
+                                                                draggingIndex = startIndex,
+                                                                draggingOffset = currentClampedOffset,
+                                                                spacingPx = itemSpacingPx
+                                                            )
+                                                            var moved = false
+                                                            for (j in startList.indices) {
+                                                                if (j == startIndex) continue
+                                                                val targetOffset = neighborTargets[j]
+                                                                if (lastDisplaced[j] != targetOffset) {
+                                                                    lastDisplaced[j] = targetOffset
+                                                                    val neighborAnim = homeSectionOffsetAnimFor(startList[j])
+                                                                    coroutineScope.launch {
+                                                                        neighborAnim.animateTo(
+                                                                            targetValue = targetOffset,
+                                                                            animationSpec = REORDER_DISPLACE_SPRING
+                                                                        )
+                                                                    }
+                                                                    moved = true
+                                                                }
+                                                            }
+                                                            if (moved) {
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                        }
+                                                    }
+                                                } finally {
+                                                    val releaseVelocityY = velocityTracker.calculateVelocity().y
+                                                    val (targetIndex, settleOffset) = computeReorderSettleTarget(
+                                                        intervals = intervals,
+                                                        draggingIndex = startIndex,
+                                                        draggingOffset = currentClampedOffset
+                                                    )
+                                                    draggingHomeSection = null
+                                                    coroutineScope.launch {
+                                                        rowOffsetAnim.animateTo(
+                                                            targetValue = settleOffset,
+                                                            animationSpec = REORDER_SETTLE_SPRING,
+                                                            initialVelocity = releaseVelocityY
+                                                        )
+                                                        if (targetIndex != startIndex &&
+                                                            startIndex in localHomeSections.indices &&
+                                                            targetIndex in localHomeSections.indices
+                                                        ) {
+                                                            val reordered = localHomeSections.toMutableList()
+                                                            val movedItem = reordered.removeAt(startIndex)
+                                                            reordered.add(targetIndex, movedItem)
+                                                            for (entry in startList) {
+                                                                homeSectionOffsetAnimFor(entry).snapTo(0f)
+                                                            }
+                                                            localHomeSections = reordered
+                                                            settlingHomeSection = null
+                                                            if (reordered != latestPersistedHomeSections) {
+                                                                latestOnReorderHomeSections(reordered)
+                                                            }
+                                                        } else {
+                                                            for (entry in startList) {
+                                                                homeSectionOffsetAnimFor(entry).snapTo(0f)
+                                                            }
+                                                            settlingHomeSection = null
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DragHandle,
+                                        contentDescription = "按住手柄拖动排序",
+                                        tint = if (isDragging) sectionAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -611,11 +737,50 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 识别规则一键导出 / 导入口令操作栏
+                // 识别规则模拟测试 / 一键导出 / 导入口令三联操作栏
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                shape = AppleCorners.SmallElementShape
+                            )
+                            .border(
+                                width = 0.75.dp,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.28f else 0.20f),
+                                shape = AppleCorners.SmallElementShape
+                            )
+                            .clip(AppleCorners.SmallElementShape)
+                            .appleBounceClick(pressedScale = 0.96f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showRuleTestDialog = true
+                            }
+                            .padding(vertical = 9.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.FactCheck,
+                            contentDescription = "模拟测试",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "模拟测试",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
@@ -639,13 +804,13 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FileUpload,
-                            contentDescription = "导出规则口令",
+                            contentDescription = "导出规则",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "导出规则口令",
+                            text = "导出规则",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold
                             ),
@@ -678,13 +843,13 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FileDownload,
-                            contentDescription = "导入规则口令",
+                            contentDescription = "导入规则",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "导入规则口令",
+                            text = "导入规则",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold
                             ),
@@ -716,15 +881,26 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     localRules.forEach { rule ->
                         key(rule.stationNumber) {
+                            val rowOffsetAnim = remember(rule.stationNumber) { stationOffsetAnimFor(rule.stationNumber) }
                             val isDragging = draggingStationNumber == rule.stationNumber
+                            val isElevated = isDragging || settlingStationNumber == rule.stationNumber
                             val accent = stationAccentColor(rule.stationNumber, isDark)
                             val dragScale by animateFloatAsState(
-                                targetValue = if (isDragging) 1.03f else 1f,
+                                targetValue = if (isDragging) 1.022f else 1f,
                                 animationSpec = spring(
-                                    dampingRatio = 0.85f,
-                                    stiffness = 500f
+                                    dampingRatio = 0.78f,
+                                    stiffness = 460f
                                 ),
                                 label = "station_drag_scale"
+                            )
+                            val dragBorderColor by animateColorAsState(
+                                targetValue = if (isDragging) {
+                                    accent.copy(alpha = if (isDark) 0.50f else 0.36f)
+                                } else {
+                                    Color.Transparent
+                                },
+                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                                label = "station_drag_border"
                             )
 
                             Row(
@@ -732,16 +908,17 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .zIndex(if (isElevated) 2f else 0f)
                                     .onGloballyPositioned { coords ->
-                                        if (coords.size.height > 0) {
-                                            itemRowHeightPx = coords.size.height
+                                        if (!isStationReorderActive && coords.size.height > 0) {
+                                            stationIntervals[rule.stationNumber] = ReorderItemInterval(
+                                                start = coords.positionInParent().y,
+                                                size = coords.size.height.toFloat()
+                                            )
                                         }
                                     }
                                     .graphicsLayer {
-                                        if (isDragging) {
-                                            translationY = dragOffsetY
-                                        }
+                                        translationY = rowOffsetAnim.value
                                         scaleX = dragScale
                                         scaleY = dragScale
                                     }
@@ -749,62 +926,11 @@ fun SettingsScreen(
                                         cornerRadius = AppleCorners.InnerCard,
                                         accentTint = accent
                                     )
-                                    .pointerInput(rule.stationNumber) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                draggingStationNumber = rule.stationNumber
-                                                dragOffsetY = 0f
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                dragOffsetY += dragAmount.y
-                                                val stepPx = itemRowHeightPx + itemSpacingPx
-                                                if (stepPx > 0f) {
-                                                    while (dragOffsetY > stepPx * 0.55f) {
-                                                        val idx = localRules.indexOfFirst { it.stationNumber == rule.stationNumber }
-                                                        if (idx == -1 || idx >= localRules.lastIndex) break
-                                                        val mutable = localRules.toMutableList()
-                                                        val moved = mutable.removeAt(idx)
-                                                        mutable.add(idx + 1, moved)
-                                                        localRules = mutable
-                                                        dragOffsetY -= stepPx
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                    while (dragOffsetY < -stepPx * 0.55f) {
-                                                        val idx = localRules.indexOfFirst { it.stationNumber == rule.stationNumber }
-                                                        if (idx <= 0) break
-                                                        val mutable = localRules.toMutableList()
-                                                        val moved = mutable.removeAt(idx)
-                                                        mutable.add(idx - 1, moved)
-                                                        localRules = mutable
-                                                        dragOffsetY += stepPx
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                    val currentIdx = localRules.indexOfFirst { it.stationNumber == rule.stationNumber }
-                                                    if (currentIdx == 0 && dragOffsetY < -stepPx * 0.25f) {
-                                                        dragOffsetY = -stepPx * 0.25f
-                                                    } else if (currentIdx == localRules.lastIndex && dragOffsetY > stepPx * 0.25f) {
-                                                        dragOffsetY = stepPx * 0.25f
-                                                    }
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                draggingStationNumber = null
-                                                dragOffsetY = 0f
-                                                if (localRules != latestPersistedRules) {
-                                                    latestOnReorderStations(localRules)
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                draggingStationNumber = null
-                                                dragOffsetY = 0f
-                                                if (localRules != latestPersistedRules) {
-                                                    latestOnReorderStations(localRules)
-                                                }
-                                            }
-                                        )
-                                    }
+                                    .border(
+                                        width = if (isDragging) 1.2.dp else 0.dp,
+                                        color = dragBorderColor,
+                                        shape = AppleCorners.InnerCardShape
+                                    )
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
                                 Text(
@@ -818,8 +944,150 @@ fun SettingsScreen(
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    // 独立弹簧拖拽手柄（与首页手动排序同源，按住即拖且绝不误触编辑/删除）
+                                    if (localRules.size > 1) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isDragging) accent.copy(alpha = 0.14f) else Color.Transparent
+                                                )
+                                                .pointerInput(rule.stationNumber) {
+                                                    awaitEachGesture {
+                                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                                        down.consume()
+                                                        if (draggingStationNumber != null || settlingStationNumber != null) {
+                                                            return@awaitEachGesture
+                                                        }
+                                                        val startList = localRules
+                                                        val startIndex = startList.indexOfFirst { it.stationNumber == rule.stationNumber }
+                                                        if (startIndex == -1) return@awaitEachGesture
+
+                                                        val intervals = startList.mapIndexed { idx, entry ->
+                                                            stationIntervals[entry.stationNumber] ?: ReorderItemInterval(
+                                                                start = idx * (54.dp.toPx() + itemSpacingPx),
+                                                                size = 54.dp.toPx()
+                                                            )
+                                                        }
+                                                        val draggedInterval = intervals[startIndex]
+                                                        val minOffset = intervals.first().start - draggedInterval.start
+                                                        val maxOffset = intervals.last().end - draggedInterval.end
+
+                                                        draggingStationNumber = rule.stationNumber
+                                                        settlingStationNumber = rule.stationNumber
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+
+                                                        val velocityTracker = VelocityTracker()
+                                                        velocityTracker.addPointerInputChange(down)
+                                                        var rawAccumulatedOffset = 0f
+                                                        var currentClampedOffset = 0f
+                                                        val lastDisplaced = MutableList(startList.size) { 0f }
+                                                        val pointerId = down.id
+
+                                                        try {
+                                                            while (true) {
+                                                                val event = awaitPointerEvent()
+                                                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                                                    ?: event.changes.firstOrNull()
+                                                                    ?: break
+                                                                if (!change.pressed) {
+                                                                    change.consume()
+                                                                    break
+                                                                }
+                                                                val deltaY = change.positionChange().y
+                                                                change.consume()
+                                                                if (deltaY != 0f) {
+                                                                    velocityTracker.addPointerInputChange(change)
+                                                                    rawAccumulatedOffset += deltaY
+                                                                    currentClampedOffset = clampReorderDragOffset(
+                                                                        rawOffset = rawAccumulatedOffset,
+                                                                        minOffset = minOffset,
+                                                                        maxOffset = maxOffset,
+                                                                        overdragLimitPx = overdragLimitPx
+                                                                    )
+                                                                    coroutineScope.launch {
+                                                                        rowOffsetAnim.snapTo(currentClampedOffset)
+                                                                    }
+                                                                    val neighborTargets = computeReorderNeighborTargetOffsets(
+                                                                        intervals = intervals,
+                                                                        draggingIndex = startIndex,
+                                                                        draggingOffset = currentClampedOffset,
+                                                                        spacingPx = itemSpacingPx
+                                                                    )
+                                                                    var moved = false
+                                                                    for (j in startList.indices) {
+                                                                        if (j == startIndex) continue
+                                                                        val targetOffset = neighborTargets[j]
+                                                                        if (lastDisplaced[j] != targetOffset) {
+                                                                            lastDisplaced[j] = targetOffset
+                                                                            val neighborAnim = stationOffsetAnimFor(startList[j].stationNumber)
+                                                                            coroutineScope.launch {
+                                                                                neighborAnim.animateTo(
+                                                                                    targetValue = targetOffset,
+                                                                                    animationSpec = REORDER_DISPLACE_SPRING
+                                                                                )
+                                                                            }
+                                                                            moved = true
+                                                                        }
+                                                                    }
+                                                                    if (moved) {
+                                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                    }
+                                                                }
+                                                            }
+                                                        } finally {
+                                                            val releaseVelocityY = velocityTracker.calculateVelocity().y
+                                                            val (targetIndex, settleOffset) = computeReorderSettleTarget(
+                                                                intervals = intervals,
+                                                                draggingIndex = startIndex,
+                                                                draggingOffset = currentClampedOffset
+                                                            )
+                                                            draggingStationNumber = null
+                                                            coroutineScope.launch {
+                                                                rowOffsetAnim.animateTo(
+                                                                    targetValue = settleOffset,
+                                                                    animationSpec = REORDER_SETTLE_SPRING,
+                                                                    initialVelocity = releaseVelocityY
+                                                                )
+                                                                if (targetIndex != startIndex &&
+                                                                    startIndex in localRules.indices &&
+                                                                    targetIndex in localRules.indices
+                                                                ) {
+                                                                    val reordered = localRules.toMutableList()
+                                                                    val movedItem = reordered.removeAt(startIndex)
+                                                                    reordered.add(targetIndex, movedItem)
+                                                                    for (entry in startList) {
+                                                                        stationOffsetAnimFor(entry.stationNumber).snapTo(0f)
+                                                                    }
+                                                                    localRules = reordered
+                                                                    settlingStationNumber = null
+                                                                    if (reordered != latestPersistedRules) {
+                                                                        latestOnReorderStations(reordered)
+                                                                    }
+                                                                } else {
+                                                                    for (entry in startList) {
+                                                                        stationOffsetAnimFor(entry.stationNumber).snapTo(0f)
+                                                                    }
+                                                                    settlingStationNumber = null
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DragHandle,
+                                                contentDescription = "按住手柄拖动排序",
+                                                tint = if (isDragging) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+
                                     // 圆形笔图标按钮
                                     Box(
                                         contentAlignment = Alignment.Center,
@@ -827,7 +1095,7 @@ fun SettingsScreen(
                                             .size(30.dp)
                                             .clip(CircleShape)
                                             .background(accent.copy(alpha = 0.14f))
-                                            .clickable {
+                                            .appleBounceClick(pressedScale = 0.90f) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 editingStationNumber = rule.stationNumber
                                             }
@@ -847,10 +1115,10 @@ fun SettingsScreen(
                                             .size(30.dp)
                                             .clip(CircleShape)
                                             .background(deleteRed.copy(alpha = 0.12f))
-                                            .clickable {
+                                            .appleBounceClick(pressedScale = 0.90f) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 draggingStationNumber = null
-                                                dragOffsetY = 0f
+                                                settlingStationNumber = null
                                                 onDeleteStation(rule.stationNumber)
                                             }
                                     ) {
@@ -1118,6 +1386,15 @@ fun SettingsScreen(
         )
     }
 
+    // 识别规则模拟测试弹窗（实时离线预览提取结果与命中关键词）
+    if (showRuleTestDialog) {
+        RuleMatchTestDialog(
+            stationRules = settings.stationRules,
+            onDismiss = { showRuleTestDialog = false },
+            onFeedbackMessage = onFeedbackMessage
+        )
+    }
+
     // 重置默认识别规则确认弹窗（防止误触直接清空自定义配置）
     if (showResetRulesConfirmDialog) {
         ResetStationRulesConfirmDialog(
@@ -1211,7 +1488,7 @@ private fun UpdateChannelRow(
                 cornerRadius = AppleCorners.InnerCard,
                 accentTint = accentColor
             )
-            .clickable(onClick = onClick)
+            .appleBounceClick(pressedScale = 0.975f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 13.dp)
     ) {
         Row(
@@ -1316,7 +1593,7 @@ private fun PermissionStatusCard(
                 .clip(AppleCorners.PillShape)
                 .background(accentColor.copy(alpha = 0.16f))
                 .border(0.8.dp, accentColor.copy(alpha = 0.4f), AppleCorners.PillShape)
-                .clickable(onClick = onClick)
+                .appleBounceClick(pressedScale = 0.93f, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Text(
@@ -1516,7 +1793,7 @@ private fun EditStationRuleDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = { dismiss() },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("取消", softWrap = false, maxLines = 1)
@@ -1525,8 +1802,7 @@ private fun EditStationRuleDialog(
                 Button(
                     onClick = {
                         val finalName = displayName.trim().ifEmpty { rule.displayName }
-                        onSaveRuleInfo(finalName, null, newKeyword.trim())
-                        onDismiss()
+                        dismiss { onSaveRuleInfo(finalName, null, newKeyword.trim()) }
                     },
                     shape = AppleCorners.InnerCardShape
                 ) {
@@ -1584,7 +1860,7 @@ private fun AddNewStationDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = { dismiss() },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("取消", softWrap = false, maxLines = 1)
@@ -1596,7 +1872,7 @@ private fun AddNewStationDialog(
                             .split(Regex("""[、,，/\s]+"""))
                             .map { it.trim() }
                             .filter { it.isNotEmpty() }
-                        onConfirm(displayName.trim(), null, kws)
+                        dismiss { onConfirm(displayName.trim(), null, kws) }
                     },
                     shape = AppleCorners.InnerCardShape
                 ) {
@@ -1640,14 +1916,14 @@ private fun ResetStationRulesConfirmDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = { dismiss() },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("取消", softWrap = false, maxLines = 1)
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Button(
-                    onClick = onConfirmReset,
+                    onClick = { dismiss { onConfirmReset() } },
                     colors = ButtonDefaults.buttonColors(containerColor = deleteRed),
                     shape = AppleCorners.InnerCardShape
                 ) {
@@ -1734,7 +2010,7 @@ private fun ImportStationRulesDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = { dismiss() },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("取消", softWrap = false, maxLines = 1)
@@ -1742,10 +2018,259 @@ private fun ImportStationRulesDialog(
                 Spacer(modifier = Modifier.width(6.dp))
                 Button(
                     enabled = inputToken.isNotBlank(),
-                    onClick = { onImport(inputToken) },
+                    onClick = { dismiss { onImport(inputToken) } },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("导入规则", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RuleMatchTestDialog(
+    stationRules: List<StationRule>,
+    onDismiss: () -> Unit,
+    onFeedbackMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val isDark = isSystemInDarkTheme()
+    val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
+    val statusRed = if (isDark) AppleRedDark else AppleRedLight
+    var sampleText by remember { mutableStateOf("") }
+
+    val diagnostic = remember(sampleText, stationRules) {
+        PickupMessageParser.diagnose(sampleText, stationRules)
+    }
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "识别规则模拟测试",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+
+                TextButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val clip = clipboard?.primaryClip
+                        val clipText = if (clip != null && clip.itemCount > 0) {
+                            clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                        } else {
+                            ""
+                        }
+                        if (clipText.isNotBlank()) {
+                            sampleText = clipText
+                        } else {
+                            onFeedbackMessage("剪贴板暂无内容")
+                        }
+                    },
+                    shape = AppleCorners.SmallElementShape
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentPaste,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("粘贴短信", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = sampleText,
+                onValueChange = { sampleText = it },
+                placeholder = { Text("粘贴任意快递短信，实时测试取件码提取与快递房归类...") },
+                minLines = 3,
+                maxLines = 5,
+                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val resultAccent = when {
+                diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT -> MaterialTheme.colorScheme.primary
+                diagnostic.status == ParseDiagnoseStatus.MATCHED && diagnostic.stationNumber > 0 ->
+                    stationAccentColor(diagnostic.stationNumber, isDark)
+                diagnostic.status == ParseDiagnoseStatus.MATCHED -> statusAmber
+                else -> statusRed
+            }
+            val statusBadgeText = when {
+                diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT -> "等待输入"
+                diagnostic.status == ParseDiagnoseStatus.MATCHED && diagnostic.stationNumber > 0 -> "识别成功"
+                diagnostic.status == ParseDiagnoseStatus.MATCHED -> "待分类"
+                else -> "未识别"
+            }
+            val statusBadgeColor = when {
+                diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT -> MaterialTheme.colorScheme.onSurfaceVariant
+                diagnostic.status == ParseDiagnoseStatus.MATCHED && diagnostic.stationNumber > 0 -> statusGreen
+                diagnostic.status == ParseDiagnoseStatus.MATCHED -> statusAmber
+                else -> statusRed
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassInnerCard(
+                        cornerRadius = AppleCorners.InnerCard,
+                        accentTint = if (diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT) {
+                            Color.Transparent
+                        } else {
+                            resultAccent
+                        }
+                    )
+                    .padding(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "测试结果",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                    Box(
+                        modifier = Modifier
+                            .background(statusBadgeColor.copy(alpha = 0.14f), AppleCorners.PillShape)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = statusBadgeText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            ),
+                            color = statusBadgeColor,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = diagnostic.reasonText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (diagnostic.status == ParseDiagnoseStatus.MATCHED) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "归属快递房",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                        Box(
+                            modifier = Modifier
+                                .background(resultAccent.copy(alpha = 0.14f), AppleCorners.SmallElementShape)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = diagnostic.stationDisplayName,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = resultAccent,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        diagnostic.codes.forEach { code ->
+                            Box(
+                                modifier = Modifier
+                                    .background(
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.06f),
+                                        shape = AppleCorners.SmallElementShape
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = code,
+                                    style = PickupCodeMonospaceStyle.copy(fontSize = 15.sp),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    if (diagnostic.productName.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "识别商品：${diagnostic.productName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (diagnostic.suggestedKeywords.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "建议可添加到规则的关键词：${diagnostic.suggestedKeywords.joinToString("、")}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = statusAmber
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (sampleText.isNotEmpty()) {
+                    TextButton(
+                        onClick = { sampleText = "" },
+                        shape = AppleCorners.InnerCardShape
+                    ) {
+                        Text("清空", softWrap = false, maxLines = 1)
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Button(
+                    onClick = { dismiss() },
+                    shape = AppleCorners.InnerCardShape
+                ) {
+                    Text("完成", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                 }
             }
         }
@@ -1788,7 +2313,7 @@ private fun SupportPosterDialog(
                 )
 
                 IconButton(
-                    onClick = onDismiss,
+                    onClick = { dismiss() },
                     modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
@@ -1842,7 +2367,7 @@ private fun SupportPosterDialog(
                     .fillMaxWidth()
                     .background(color = saveBtnBg, shape = AppleCorners.InnerCardShape)
                     .clip(AppleCorners.InnerCardShape)
-                    .clickable(enabled = !isSaving) {
+                    .appleBounceClick(enabled = !isSaving, pressedScale = 0.97f) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         isSaving = true
                         scope.launch {

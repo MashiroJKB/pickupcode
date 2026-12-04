@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.MoreVert
@@ -150,11 +151,11 @@ internal fun computeStationElasticTransform(progress: Float): StationElasticTran
 private val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response = 0.42f)
 private val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
 private val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
-private val REORDER_DISPLACE_SPRING = spring<Float>(
+internal val REORDER_DISPLACE_SPRING = spring<Float>(
     dampingRatio = 0.84f,
     stiffness = Spring.StiffnessMediumLow
 )
-private val REORDER_SETTLE_SPRING = spring<Float>(
+internal val REORDER_SETTLE_SPRING = spring<Float>(
     dampingRatio = 0.86f,
     stiffness = Spring.StiffnessMediumLow
 )
@@ -279,6 +280,7 @@ fun StationGroupCard(
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
     onQuickAddToStation: () -> Unit,
+    onMarkStationAllPickedUp: () -> Unit = {},
     onReorderItems: (List<Long>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -424,6 +426,29 @@ fun StationGroupCard(
                     )
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (items.isNotEmpty()) {
+                            val doneGreen = if (isDark) AppleGreenDark else AppleGreenLight
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .background(doneGreen.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
+                                    .border(0.75.dp, doneGreen.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
+                                    .clip(CircleShape)
+                                    .appleBounceClick(pressedScale = 0.90f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onMarkStationAllPickedUp()
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DoneAll,
+                                    contentDescription = "一键已取$stationDisplayName",
+                                    tint = doneGreen,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.width(6.dp))
                         Box(
                             contentAlignment = Alignment.Center,

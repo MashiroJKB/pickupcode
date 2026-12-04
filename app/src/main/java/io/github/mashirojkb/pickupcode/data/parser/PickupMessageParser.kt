@@ -13,6 +13,31 @@ data class ParsedPickupResult(
     val rawMessage: String
 )
 
+enum class ParseDiagnoseStatus {
+    EMPTY_INPUT,
+    TOO_SHORT,
+    FILTERED_VERIFICATION,
+    FILTERED_MARKETING_OR_DONE,
+    MISSING_PICKUP_KEYWORD,
+    NO_CODE_FOUND,
+    MATCHED
+}
+
+/**
+ * 识别规则模拟测试的只读诊断结果
+ */
+data class RuleTestDiagnostic(
+    val status: ParseDiagnoseStatus,
+    val codes: List<String> = emptyList(),
+    val stationNumber: Int = 0,
+    val stationDisplayName: String = "待分类快递房",
+    val matchedKeyword: String = "",
+    val matchedByBuiltinRegex: Boolean = false,
+    val productName: String = "",
+    val suggestedKeywords: List<String> = emptyList(),
+    val reasonText: String = ""
+)
+
 /**
  * 智能取件码解析引擎
  *
@@ -81,6 +106,16 @@ object PickupMessageParser {
     private val PRODUCT_NAME_PATTERNS = listOf(
         Regex("""(?:您购买的|购买的|选购的|订单商品)\s*[【「"“（(]([^】」"”）)\n]{2,30})[】」"”）)]"""),
         Regex("""(?:商品名称|商品名|物品名称)\s*[:：]\s*([^\n，,。；;【】]{2,26})""")
+    )
+
+    // 供「归类并记住关键词」与「规则模拟测试」使用的驿站位置关键词候选提取正则
+    private val SUGGEST_LOCATION_REGEX = Regex(
+        """(?:已到达|已放至|已存放至|已存放|存放于|暂存至|送至|地址\s*[:：]?|请到|请至|到|至|在)\s*([\u4e00-\u9fa5A-Za-z0-9#\-]{2,18}?(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|兔喜驿站|兔喜超市|兔喜生活|驿站|快递柜|丰巢柜|近邻宝|熊猫快收|速递易|代收点|服务点|自提点|自提柜|站点|号房|号柜|超市))"""
+    )
+    private val SUGGEST_BRACKET_SIGNATURE_REGEX = Regex("""【([^】\n]{2,16})】""")
+    private val SUGGEST_GENERIC_STOPWORDS = setOf(
+        "取件码", "提货码", "取货码", "自提码", "快递", "包裹", "驿站", "快递柜", "快递房",
+        "快递点", "快递站", "代收点", "服务点", "通知", "提醒", "温馨提示", "物流通知", "短信提醒"
     )
 
     /**
@@ -310,5 +345,168 @@ object PickupMessageParser {
             }
         }
         return ""
+    }
+
+    /**
+     * 从短信文本中提取候选驿站位置关键词（供待分类取件码「归类并记住关键词」和模拟测试推荐，最多返回 4 个）
+     */
+    fun suggestStationKeywords(rawText: String): List<String> {
+        val text = normalizeFullWidthCodeChars(rawText.trim())
+        if (text.isEmpty()) return emptyList()
+        val extractedCodes = extractPickupCodes(text).map { it.uppercase() }.toSet()
+        val candidates = linkedSetOf<String>()
+
+        fun addCandidate(raw: String) {
+            val cleaned = raw.trim().trim(
+                '，', ',', '。', '.', '；', ';', '：', ':', '、', '！', '!',
+                '【', '】', '（', '）', '(', ')', '「', '」', '"', '“', '”'
+            )
+            if (cleaned.length !in 2..16) return
+            if (cleaned in SUGGEST_GENERIC_STOPWORDS) return
+            if (cleaned.uppercase() in extractedCodes) return
+            if (cleaned.all { it.isDigit() || it == '-' }) return
+            if (PHONE_REGEX.matches(cleaned)) return
+            candidates.add(cleaned)
+        }
+
+        // 1. 优先提取“已到/放至/地址：XXX驿站/号房/快递柜”等具体位置词
+        for (match in SUGGEST_LOCATION_REGEX.findAll(text)) {
+            val phrase = match.groupValues[1].trim()
+            addCandidate(phrase)
+            // 同时补充较短的尾部核心站点词（如“家属区快递服务点2号房” -> “2号房”）
+            for (builtin in BUILTIN_STATION_REGEX_LIST) {
+                builtin.find(phrase)?.value?.let { addCandidate(it) }
+            }
+        }
+
+        // 2. 提取内置号房/柜号短语
+        for (builtin in BUILTIN_STATION_REGEX_LIST) {
+            for (match in builtin.findAll(text)) {
+                addCandidate(match.value)
+            }
+        }
+
+        // 3. 提取短信头部签名【...】作为备选关键词
+        for (match in SUGGEST_BRACKET_SIGNATURE_REGEX.findAll(text)) {
+            addCandidate(match.groupValues[1])
+        }
+
+        return candidates.take(4)
+    }
+
+    /**
+     * 只读识别规则模拟测试：逐层返回过滤原因、提取出的取件码列表、命中的快递房及具体关键词
+     */
+    fun diagnose(
+        rawText: String,
+        stationRules: List<StationRule>
+    ): RuleTestDiagnostic {
+        val text = rawText.trim()
+        if (text.isEmpty()) {
+            return RuleTestDiagnostic(
+                status = ParseDiagnoseStatus.EMPTY_INPUT,
+                reasonText = "粘贴或输入一条短信以查看实时识别结果"
+            )
+        }
+        if (text.length < 6) {
+            return RuleTestDiagnostic(
+                status = ParseDiagnoseStatus.TOO_SHORT,
+                reasonText = "文本过短（至少需要 6 个字符）"
+            )
+        }
+        val verificationHit = EXCLUDE_VERIFICATION_KEYWORDS.firstOrNull { text.contains(it, ignoreCase = true) }
+        if (verificationHit != null) {
+            return RuleTestDiagnostic(
+                status = ParseDiagnoseStatus.FILTERED_VERIFICATION,
+                reasonText = "命中验证码/安全过滤词「$verificationHit」，已自动忽略"
+            )
+        }
+        val doneHit = EXCLUDE_MARKETING_OR_DONE_KEYWORDS.firstOrNull { text.contains(it, ignoreCase = true) }
+        if (doneHit != null) {
+            return RuleTestDiagnostic(
+                status = ParseDiagnoseStatus.FILTERED_MARKETING_OR_DONE,
+                reasonText = "命中已签收/营销过滤词「$doneHit」，已自动忽略"
+            )
+        }
+        if (STRONG_PICKUP_KEYWORDS.none { text.contains(it, ignoreCase = true) }) {
+            return RuleTestDiagnostic(
+                status = ParseDiagnoseStatus.MISSING_PICKUP_KEYWORD,
+                reasonText = "未包含取件码、驿站、快递、号房等强特征词"
+            )
+        }
+        val codes = extractPickupCodes(text)
+        if (codes.isEmpty()) {
+            return RuleTestDiagnostic(
+                status = ParseDiagnoseStatus.NO_CODE_FOUND,
+                reasonText = "已通过特征词校验，但未提取到合法取件码格式"
+            )
+        }
+
+        val normalizedText = normalizeFullWidthCodeChars(text)
+        val activeNumbers = stationRules.map { it.stationNumber }.toSet()
+        val rulesByNum = stationRules.associateBy { it.stationNumber }
+
+        val customHit = stationRules
+            .filter { it.stationNumber in 1..100 }
+            .flatMap { rule ->
+                rule.keywords
+                    .map { normalizeFullWidthCodeChars(it.trim()) }
+                    .filter { it.isNotEmpty() }
+                    .map { kw -> kw to rule.stationNumber }
+            }
+            .sortedByDescending { it.first.length }
+            .firstOrNull { (keyword, _) -> containsKeywordSafely(normalizedText, keyword) }
+
+        var stationNumber = 0
+        var matchedKeyword = ""
+        var matchedByBuiltin = false
+
+        if (customHit != null) {
+            stationNumber = customHit.second
+            matchedKeyword = customHit.first
+        } else {
+            for (regex in BUILTIN_STATION_REGEX_LIST) {
+                val match = regex.find(normalizedText)
+                if (match != null) {
+                    val parsedNum = parseStationDigit(match.groupValues[1])
+                    val targetStation = stationRules.firstOrNull { it.badgeNumber == parsedNum }?.stationNumber
+                        ?: parsedNum.takeIf { it in activeNumbers }
+                    if (targetStation != null) {
+                        stationNumber = targetStation
+                        matchedKeyword = match.value
+                        matchedByBuiltin = true
+                        break
+                    }
+                }
+            }
+        }
+
+        val stationDisplayName = if (stationNumber > 0) {
+            rulesByNum[stationNumber]?.displayName ?: "${stationNumber}号快递房"
+        } else {
+            "待分类快递房"
+        }
+        val productName = extractProductName(text)
+        val suggested = if (stationNumber == 0) suggestStationKeywords(text) else emptyList()
+        val reason = when {
+            stationNumber > 0 && !matchedByBuiltin ->
+                "命中「$stationDisplayName」自定义关键词「$matchedKeyword」"
+            stationNumber > 0 && matchedByBuiltin ->
+                "命中「$stationDisplayName」内置号房规则「$matchedKeyword」"
+            else ->
+                "未命中任何关键词，将归入「待分类快递房」"
+        }
+
+        return RuleTestDiagnostic(
+            status = ParseDiagnoseStatus.MATCHED,
+            codes = codes,
+            stationNumber = stationNumber,
+            stationDisplayName = stationDisplayName,
+            matchedKeyword = matchedKeyword,
+            matchedByBuiltinRegex = matchedByBuiltin,
+            productName = productName,
+            suggestedKeywords = suggested,
+            reasonText = reason
+        )
     }
 }

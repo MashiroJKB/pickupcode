@@ -1696,7 +1696,7 @@ private fun LiquidGlassBatchActionDock(
                         color = Color.White.copy(alpha = 0.36f),
                         shape = CircleShape
                     )
-                    .clickable(onClick = onDeleteSelected)
+                    .appleBounceClick(pressedScale = 0.92f, onClick = onDeleteSelected)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
@@ -1721,7 +1721,7 @@ private fun LiquidGlassBatchActionDock(
                         color = Color.White.copy(alpha = 0.36f),
                         shape = AppleCorners.PillShape
                     )
-                    .clickable(onClick = onConfirmPickedUp)
+                    .appleBounceClick(pressedScale = 0.95f, onClick = onConfirmPickedUp)
                     .padding(horizontal = 22.dp)
             ) {
                 Icon(
@@ -1778,7 +1778,7 @@ private fun CompactActionPill(
                 color = Color.White.copy(alpha = 0.38f),
                 shape = AppleCorners.PillShape
             )
-            .clickable(onClick = onClick)
+            .appleBounceClick(pressedScale = 0.94f, onClick = onClick)
             .padding(horizontal = 18.dp)
     ) {
         Icon(

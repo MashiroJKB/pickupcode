@@ -5,6 +5,7 @@ import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
+import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
 import io.github.mashirojkb.pickupcode.ui.components.DOCK_TRAVEL_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.DockPhysicsController
@@ -22,6 +23,12 @@ import io.github.mashirojkb.pickupcode.ui.components.computeStationElasticTransf
 import io.github.mashirojkb.pickupcode.ui.components.computeWobbleTarget
 import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
 import io.github.mashirojkb.pickupcode.ui.components.rubberBandDragOffset
+import io.github.mashirojkb.pickupcode.ui.home.DIALOG_ENTER_SCALE_SPRING
+import io.github.mashirojkb.pickupcode.ui.home.DIALOG_EXIT_SCALE_SPRING
+import io.github.mashirojkb.pickupcode.ui.home.DIALOG_GLASS_FADE_IN_EASING
+import io.github.mashirojkb.pickupcode.ui.home.DIALOG_GLASS_FADE_OUT_EASING
+import io.github.mashirojkb.pickupcode.ui.home.computePullRefreshOffsetPx
+import io.github.mashirojkb.pickupcode.ui.home.filterPickedUpHistoryItems
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
 import io.github.mashirojkb.pickupcode.widget.WidgetRowPosition
 import io.github.mashirojkb.pickupcode.widget.WidgetSnapshot
@@ -488,5 +495,42 @@ class IdentityCodeConfigTest {
         dock.onExternalTabChanged(1f)
         assertEquals(0f, dock.lift.target, 0.001f)
         assertFalse(dock.dropping)
+    }
+
+    @Test
+    fun `validates history search filter, pull-to-refresh rubber band, and dialog motion specs`() {
+        val rules = listOf(
+            StationRule(stationNumber = 2, displayName = "2号", keywords = listOf("2号房")),
+            StationRule(stationNumber = 6, displayName = "6号极兔", keywords = listOf("6号房"))
+        )
+        val history = listOf(
+            PickupItemEntity(id = 1L, code = "38-6-4013", stationNumber = 2, productName = "草莓果冻", rawMessage = "", isPickedUp = true),
+            PickupItemEntity(id = 2L, code = "102-1-5122", stationNumber = 6, productName = "皇帝柑", rawMessage = "", isPickedUp = true),
+            PickupItemEntity(id = 3L, code = "AB-9024", stationNumber = 0, productName = "手机壳", rawMessage = "", isPickedUp = true)
+        )
+        // 1. 历史包裹搜索支持：空词全返、原码、去横杠紧凑码、商品备注、快递房名称、大小写不敏感
+        assertEquals(3, filterPickedUpHistoryItems(history, "  ", rules).size)
+        assertEquals(listOf(1L), filterPickedUpHistoryItems(history, "38-6", rules).map { it.id })
+        assertEquals(listOf(1L), filterPickedUpHistoryItems(history, "3864013", rules).map { it.id })
+        assertEquals(listOf(2L), filterPickedUpHistoryItems(history, "皇帝柑", rules).map { it.id })
+        assertEquals(listOf(3L), filterPickedUpHistoryItems(history, "ab9024", rules).map { it.id })
+        assertEquals(listOf(2L), filterPickedUpHistoryItems(history, "极兔", rules).map { it.id })
+        assertTrue(filterPickedUpHistoryItems(history, "不存在的词", rules).isEmpty())
+
+        // 2. 下拉刷新双曲正切橡皮筋阻尼单调递增且收敛在 maxPullPx 内
+        assertEquals(0f, computePullRefreshOffsetPx(0f, 300f), 0.0001f)
+        val p1 = computePullRefreshOffsetPx(100f, 300f)
+        val p2 = computePullRefreshOffsetPx(400f, 300f)
+        val pMax = computePullRefreshOffsetPx(5000f, 300f)
+        assertTrue(p1 > 0f && p1 < p2 && p2 < 300f)
+        assertTrue(pMax <= 300f)
+
+        // 3. 弹窗三通道 HyperOS 物理弹簧与对称 easeOutSine 曲线边界校验
+        assertTrue(DIALOG_ENTER_SCALE_SPRING.dampingRatio in 0.70f..0.85f)
+        assertTrue(DIALOG_EXIT_SCALE_SPRING.dampingRatio >= 0.95f)
+        assertEquals(0f, DIALOG_GLASS_FADE_IN_EASING.transform(0f), 0.0001f)
+        assertEquals(1f, DIALOG_GLASS_FADE_IN_EASING.transform(1f), 0.0001f)
+        assertEquals(0f, DIALOG_GLASS_FADE_OUT_EASING.transform(0f), 0.0001f)
+        assertEquals(1f, DIALOG_GLASS_FADE_OUT_EASING.transform(1f), 0.0001f)
     }
 }

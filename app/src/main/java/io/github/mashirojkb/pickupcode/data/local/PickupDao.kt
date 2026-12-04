@@ -88,6 +88,9 @@ interface PickupDao {
     @Query("DELETE FROM pickup_items WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
 
+    @Query("DELETE FROM pickup_items WHERE is_picked_up = 1")
+    suspend fun deleteAllPickedUp(): Int
+
     /**
      * 清理旧版本遗留的演示示例数据
      */

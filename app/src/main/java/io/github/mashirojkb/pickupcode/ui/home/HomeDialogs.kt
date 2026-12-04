@@ -1,11 +1,17 @@
 package io.github.mashirojkb.pickupcode.ui.home
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -51,9 +57,12 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Storefront
@@ -73,10 +82,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,7 +103,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
+import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
+import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
+import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
+import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
@@ -104,6 +122,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import io.github.mashirojkb.pickupcode.util.RomRestrictedGuide
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -111,32 +130,155 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 全局统一的屏幕正中心缩放弹窗容器：
- * 使用全屏 Box + Alignment.Center + graphicsLayer 中心原点缩放，确保弹窗 100% 从屏幕正中央浮现，绝不从右下角偏移。
+ * 弹窗退场控制器：在弹窗内部调用 dismiss() 或 dismiss { action() } 时，
+ * 先完整播放 115ms 中心微缩淡出动画，再执行回调并卸载弹窗，彻底消除点击关闭时的突兀消失。
+ */
+class SpringDialogScope internal constructor(
+    private val dismissWithAction: (afterDismiss: (() -> Unit)?) -> Unit
+) {
+    fun dismiss(afterDismiss: (() -> Unit)? = null) {
+        dismissWithAction(afterDismiss)
+    }
+}
+
+internal fun copyPickupCodeToClipboard(context: Context, code: String): Boolean {
+    val trimmed = code.trim()
+    if (trimmed.isEmpty()) return false
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+    clipboard.setPrimaryClip(ClipData.newPlainText("pickup_code", trimmed))
+    return true
+}
+
+/**
+ * 历史包裹关键词过滤（支持取件码、忽略横杠的紧凑码、商品备注、快递房名称大小写不敏感匹配）
+ */
+internal fun filterPickedUpHistoryItems(
+    items: List<PickupItemEntity>,
+    query: String,
+    stationRules: List<StationRule>
+): List<PickupItemEntity> {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return items
+    val compactQuery = trimmed.replace("-", "").replace(" ", "")
+    val rulesByNum = stationRules.associateBy { it.stationNumber }
+    return items.filter { item ->
+        val compactCode = item.code.replace("-", "").replace(" ", "")
+        val stationName = if (item.stationNumber > 0) {
+            rulesByNum[item.stationNumber]?.displayName ?: "${item.stationNumber}号快递房"
+        } else {
+            "待分类快递房"
+        }
+        item.code.contains(trimmed, ignoreCase = true) ||
+            (compactQuery.isNotEmpty() && compactCode.contains(compactQuery, ignoreCase = true)) ||
+            item.productName.contains(trimmed, ignoreCase = true) ||
+            stationName.contains(trimmed, ignoreCase = true)
+    }
+}
+
+/**
+ * 借鉴 compose-miuix-ui/miuix（DialogMotion.Glass）的 HyperOS 液态玻璃弹窗多通道物理动效参数：
+ * 缩放（Folme 物理弹簧）、面板透明（easeOutSine / 反向 easeInSine）与遮罩渐暗（线性 120ms/110ms）独立解耦驱动。
+ */
+internal val DIALOG_ENTER_SCALE_SPRING = folmeSpringSpec(
+    damping = 0.78f,
+    response = 0.36f,
+    visibilityThreshold = 0.001f
+)
+internal val DIALOG_EXIT_SCALE_SPRING = folmeSpringSpec(
+    damping = 0.97f,
+    response = 0.28f,
+    visibilityThreshold = 0.001f
+)
+internal val DIALOG_GLASS_FADE_IN_EASING: Easing = CubicBezierEasing(0.39f, 0.575f, 0.565f, 1f)
+internal val DIALOG_GLASS_FADE_OUT_EASING: Easing = Easing { fraction ->
+    1f - DIALOG_GLASS_FADE_IN_EASING.transform(1f - fraction)
+}
+
+/**
+ * 全局统一的屏幕正中心液态玻璃弹窗容器：
+ * 1. 借鉴 miuix DialogMotion.Glass 将缩放、面板显隐与冷雾遮罩三通道分离驱动；
+ * 2. 所有动画值均仅在 drawBehind / graphicsLayer 绘制阶段读取，进退场全程 120Hz 零重组；
+ * 3. 遮罩点击、系统返回键与按钮关闭均经统一 SpringDialogScope 退场，防连点且绝不突兀消失。
  */
 @Composable
 fun SpringGlassDialog(
     onDismissRequest: () -> Unit,
-    content: @Composable () -> Unit
+    dismissEnabled: Boolean = true,
+    content: @Composable SpringDialogScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val scale = remember { Animatable(0.92f) }
-    val alpha = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val latestOnDismiss by rememberUpdatedState(onDismissRequest)
+    val latestDismissEnabled by rememberUpdatedState(dismissEnabled)
+    val scale = remember { Animatable(0.86f) }
+    val panelAlpha = remember { Animatable(0f) }
+    val scrimAlpha = remember { Animatable(0f) }
+    var isDismissing by remember { mutableStateOf(false) }
+
+    val triggerDismiss: ((() -> Unit)?) -> Unit = { afterDismiss ->
+        if (latestDismissEnabled && !isDismissing) {
+            isDismissing = true
+            scope.launch {
+                try {
+                    coroutineScope {
+                        launch {
+                            scale.animateTo(
+                                targetValue = 0.90f,
+                                animationSpec = DIALOG_EXIT_SCALE_SPRING
+                            )
+                        }
+                        launch {
+                            panelAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(
+                                    durationMillis = 112,
+                                    easing = DIALOG_GLASS_FADE_OUT_EASING
+                                )
+                            )
+                        }
+                        launch {
+                            scrimAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(
+                                    durationMillis = 110,
+                                    easing = LinearEasing
+                                )
+                            )
+                        }
+                    }
+                } finally {
+                    afterDismiss?.invoke()
+                    latestOnDismiss()
+                }
+            }
+        }
+    }
+
+    val dialogScope = remember { SpringDialogScope(triggerDismiss) }
 
     LaunchedEffect(Unit) {
         launch {
             scale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = 420f
+                animationSpec = DIALOG_ENTER_SCALE_SPRING
+            )
+        }
+        launch {
+            panelAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 167,
+                    easing = DIALOG_GLASS_FADE_IN_EASING
                 )
             )
         }
         launch {
-            alpha.animateTo(
+            scrimAlpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                animationSpec = tween(
+                    durationMillis = 120,
+                    easing = LinearEasing
+                )
             )
         }
     }
@@ -148,7 +290,7 @@ fun SpringGlassDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { triggerDismiss(null) },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -158,12 +300,17 @@ fun SpringGlassDialog(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .background(scrimColor.copy(alpha = scrimColor.alpha * alpha.value))
+                .drawBehind {
+                    val currentScrim = scrimAlpha.value.coerceIn(0f, 1f)
+                    if (currentScrim > 0.001f) {
+                        drawRect(color = scrimColor.copy(alpha = scrimColor.alpha * currentScrim))
+                    }
+                }
                 .imePadding()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismissRequest
+                    onClick = { triggerDismiss(null) }
                 )
         ) {
             Box(
@@ -171,9 +318,10 @@ fun SpringGlassDialog(
                     .fillMaxWidth()
                     .padding(horizontal = 22.dp)
                     .graphicsLayer {
-                        scaleX = scale.value
-                        scaleY = scale.value
-                        this.alpha = alpha.value
+                        val s = scale.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = panelAlpha.value.coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin.Center
                     }
                     .clickable(
@@ -184,7 +332,7 @@ fun SpringGlassDialog(
                     .liquidGlass(cornerRadius = AppleCorners.OuterCard)
                     .padding(20.dp)
             ) {
-                content()
+                dialogScope.content()
             }
         }
     }
@@ -192,6 +340,7 @@ fun SpringGlassDialog(
 
 /**
  * 1. 原始短信全文与归类编辑弹窗（点击取件码条右侧三个竖点按钮触发）
+ * 支持一键复制取件码，以及待分类/重新归类时顺手记住驿站关键词。
  */
 @Composable
 fun RawMessageDetailDialog(
@@ -199,18 +348,36 @@ fun RawMessageDetailDialog(
     stationRules: List<StationRule>,
     onDismiss: () -> Unit,
     onEditProduct: (PickupItemEntity) -> Unit,
-    onChangeStation: (Int) -> Unit,
+    onChangeStation: (stationNumber: Int, keywordToRemember: String?) -> Unit,
+    onCopyCode: (PickupItemEntity) -> Unit,
     onDelete: (PickupItemEntity) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
     val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val stationRowState = rememberLazyListState()
+    var selectedStationNumber by remember(item.id) { mutableIntStateOf(item.stationNumber) }
+    val suggestedKeywords = remember(item.id, item.rawMessage) {
+        PickupMessageParser.suggestStationKeywords(item.rawMessage)
+    }
+    var rememberKeyword by remember(item.id) {
+        mutableStateOf(item.stationNumber == 0 && suggestedKeywords.isNotEmpty())
+    }
+    var keywordInput by remember(item.id) {
+        mutableStateOf(suggestedKeywords.firstOrNull().orEmpty())
+    }
 
-    LaunchedEffect(item.id, item.stationNumber, stationRules) {
-        val targetIndex = if (item.stationNumber == 0) {
+    val showRememberKeywordPanel = selectedStationNumber > 0 &&
+        item.rawMessage.isNotBlank() &&
+        (item.stationNumber == 0 || selectedStationNumber != item.stationNumber)
+    val hasPendingStationChange = selectedStationNumber != item.stationNumber ||
+        (showRememberKeywordPanel && rememberKeyword && keywordInput.trim().isNotEmpty())
+
+    LaunchedEffect(item.id, selectedStationNumber, stationRules) {
+        val targetIndex = if (selectedStationNumber == 0) {
             stationRules.size
         } else {
-            stationRules.indexOfFirst { it.stationNumber == item.stationNumber }
+            stationRules.indexOfFirst { it.stationNumber == selectedStationNumber }
         }
         if (targetIndex >= 0) {
             stationRowState.scrollToItem(targetIndex)
@@ -225,14 +392,57 @@ fun RawMessageDetailDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.code,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = item.code,
                             style = PickupCodeMonospaceStyle.copy(fontSize = 20.sp),
                             color = MaterialTheme.colorScheme.onSurface,
                             softWrap = false,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .background(
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.12f),
+                                    shape = AppleCorners.PillShape
+                                )
+                                .border(
+                                    width = 0.75.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.30f else 0.22f),
+                                    shape = AppleCorners.PillShape
+                                )
+                                .clip(AppleCorners.PillShape)
+                                .appleBounceClick(pressedScale = 0.92f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onCopyCode(item)
+                                }
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "复制取件码",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "复制",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
+                    }
                     Text(
                         text = dateFormat.format(Date(item.createdAt)),
                         style = MaterialTheme.typography.labelMedium,
@@ -242,7 +452,7 @@ fun RawMessageDetailDialog(
                     )
                 }
 
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = { dismiss() }) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "关闭",
@@ -264,7 +474,7 @@ fun RawMessageDetailDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 220.dp)
+                    .heightIn(max = 175.dp)
                     .background(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f),
                         shape = AppleCorners.InnerCardShape
@@ -304,7 +514,7 @@ fun RawMessageDetailDialog(
                     key = { "detail_station_${it.stationNumber}" }
                 ) { rule ->
                     val num = rule.stationNumber
-                    val selected = item.stationNumber == num
+                    val selected = selectedStationNumber == num
                     val numAccent = stationAccentColor(num, isDark)
                     val chipBg by animateColorAsState(
                         targetValue = if (selected) numAccent else numAccent.copy(alpha = 0.12f),
@@ -321,7 +531,10 @@ fun RawMessageDetailDialog(
                         modifier = Modifier
                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                             .clip(AppleCorners.SmallElementShape)
-                            .clickable { onChangeStation(num) }
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedStationNumber = num
+                            }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -336,7 +549,7 @@ fun RawMessageDetailDialog(
                     }
                 }
                 item(key = "detail_station_0") {
-                    val selected = item.stationNumber == 0
+                    val selected = selectedStationNumber == 0
                     val unclassifiedAccent = stationAccentColor(0, isDark)
                     val chipBg by animateColorAsState(
                         targetValue = if (selected) unclassifiedAccent else unclassifiedAccent.copy(alpha = 0.12f),
@@ -353,7 +566,10 @@ fun RawMessageDetailDialog(
                         modifier = Modifier
                             .background(color = chipBg, shape = AppleCorners.SmallElementShape)
                             .clip(AppleCorners.SmallElementShape)
-                            .clickable { onChangeStation(0) }
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedStationNumber = 0
+                            }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -369,7 +585,122 @@ fun RawMessageDetailDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            // 待分类归类 / 改派快递房时支持顺手记住驿站关键词，后续同类短信自动归位
+            AnimatedVisibility(
+                visible = showRememberKeywordPanel,
+                enter = expandVertically(
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                ) + fadeIn(animationSpec = tween(durationMillis = 160)),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                ) + fadeOut(animationSpec = tween(durationMillis = 120))
+            ) {
+                val targetAccent = stationAccentColor(selectedStationNumber, isDark)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .liquidGlassInnerCard(
+                            cornerRadius = AppleCorners.InnerCard,
+                            accentTint = if (rememberKeyword) targetAccent else Color.Transparent
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "同时记住关键词",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "下次同驿站短信自动归入此快递房",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        LiquidSwitch(
+                            checked = rememberKeyword,
+                            onCheckedChange = { checked ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                rememberKeyword = checked
+                            },
+                            checkedTrackColor = targetAccent
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = rememberKeyword,
+                        enter = expandVertically(
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                        ) + fadeIn(animationSpec = tween(durationMillis = 140)),
+                        exit = shrinkVertically(
+                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                        ) + fadeOut(animationSpec = tween(durationMillis = 100))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                        ) {
+                            if (suggestedKeywords.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(suggestedKeywords, key = { "suggest_kw_$it" }) { candidate ->
+                                        val isChosen = keywordInput.trim().equals(candidate, ignoreCase = true)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .background(
+                                                    color = if (isChosen) targetAccent else targetAccent.copy(alpha = 0.12f),
+                                                    shape = AppleCorners.PillShape
+                                                )
+                                                .clip(AppleCorners.PillShape)
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    keywordInput = candidate
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = candidate,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = if (isChosen) Color.White else targetAccent,
+                                                softWrap = false,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                            OutlinedTextField(
+                                value = keywordInput,
+                                onValueChange = { keywordInput = it.take(20) },
+                                placeholder = { Text("输入要记住的驿站关键词", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -377,10 +708,7 @@ fun RawMessageDetailDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(
-                    onClick = {
-                        onDelete(item)
-                        onDismiss()
-                    },
+                    onClick = { dismiss { onDelete(item) } },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Icon(
@@ -401,10 +729,7 @@ fun RawMessageDetailDialog(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
-                        onClick = {
-                            onDismiss()
-                            onEditProduct(item)
-                        },
+                        onClick = { dismiss { onEditProduct(item) } },
                         shape = AppleCorners.InnerCardShape
                     ) {
                         Text(
@@ -416,11 +741,22 @@ fun RawMessageDetailDialog(
                     }
 
                     Button(
-                        onClick = onDismiss,
+                        onClick = {
+                            if (hasPendingStationChange) {
+                                val kw = if (showRememberKeywordPanel && rememberKeyword) {
+                                    keywordInput.trim().takeIf { it.isNotEmpty() }
+                                } else {
+                                    null
+                                }
+                                dismiss { onChangeStation(selectedStationNumber, kw) }
+                            } else {
+                                dismiss()
+                            }
+                        },
                         shape = AppleCorners.InnerCardShape
                     ) {
                         Text(
-                            text = "完成",
+                            text = if (hasPendingStationChange) "保存归类" else "完成",
                             fontWeight = FontWeight.Bold,
                             softWrap = false,
                             maxLines = 1
@@ -480,10 +816,7 @@ fun EditProductRemarkDialog(
             ) {
                 if (item.productName.isNotBlank()) {
                     TextButton(
-                        onClick = {
-                            onConfirm("")
-                            onDismiss()
-                        },
+                        onClick = { dismiss { onConfirm("") } },
                         shape = AppleCorners.InnerCardShape
                     ) {
                         Text(
@@ -495,17 +828,14 @@ fun EditProductRemarkDialog(
                     }
                 }
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = { dismiss() },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("取消", softWrap = false, maxLines = 1)
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Button(
-                    onClick = {
-                        onConfirm(text.trim())
-                        onDismiss()
-                    },
+                    onClick = { dismiss { onConfirm(text.trim()) } },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("保存", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
@@ -740,7 +1070,7 @@ fun AddOrPastePickupDialog(
                                 .padding(top = 14.dp)
                         ) {
                             TextButton(
-                                onClick = onDismiss,
+                                onClick = { dismiss() },
                                 shape = AppleCorners.InnerCardShape
                             ) {
                                 Text("取消", softWrap = false, maxLines = 1)
@@ -748,10 +1078,7 @@ fun AddOrPastePickupDialog(
                             Spacer(modifier = Modifier.width(6.dp))
                             Button(
                                 enabled = manualCode.isNotBlank(),
-                                onClick = {
-                                    onManualAdd(manualCode, manualStation, manualProduct)
-                                    onDismiss()
-                                },
+                                onClick = { dismiss { onManualAdd(manualCode, manualStation, manualProduct) } },
                                 shape = AppleCorners.InnerCardShape
                             ) {
                                 Text("保存取件码", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
@@ -791,7 +1118,7 @@ fun AddOrPastePickupDialog(
                                 .padding(top = 14.dp)
                         ) {
                             TextButton(
-                                onClick = onDismiss,
+                                onClick = { dismiss() },
                                 shape = AppleCorners.InnerCardShape
                             ) {
                                 Text("取消", softWrap = false, maxLines = 1)
@@ -799,10 +1126,7 @@ fun AddOrPastePickupDialog(
                             Spacer(modifier = Modifier.width(6.dp))
                             Button(
                                 enabled = rawSmsInput.isNotBlank(),
-                                onClick = {
-                                    onPasteParse(rawSmsInput, initialStationNumber)
-                                    onDismiss()
-                                },
+                                onClick = { dismiss { onPasteParse(rawSmsInput, initialStationNumber) } },
                                 shape = AppleCorners.InnerCardShape
                             ) {
                                 Text("智能解析入库", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
@@ -816,17 +1140,19 @@ fun AddOrPastePickupDialog(
 }
 
 /**
- * 4. 长按取件码快捷操作弹窗（弹出「已取」或「删除」按钮）
+ * 4. 长按取件码快捷操作弹窗（弹出「已取」「复制」「删除」三项快捷按钮）
  */
 @Composable
 fun LongPressQuickActionDialog(
     item: PickupItemEntity,
     onDismiss: () -> Unit,
     onConfirmPickedUp: (PickupItemEntity) -> Unit,
+    onCopyCode: (PickupItemEntity) -> Unit,
     onDelete: (PickupItemEntity) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val checkGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val copyBlue = if (isDark) AppleBlueDark else AppleBlueLight
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
@@ -856,27 +1182,25 @@ fun LongPressQuickActionDialog(
             Spacer(modifier = Modifier.height(18.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Button(
-                    onClick = {
-                        onConfirmPickedUp(item)
-                        onDismiss()
-                    },
+                    onClick = { dismiss { onConfirmPickedUp(item) } },
                     colors = ButtonDefaults.buttonColors(containerColor = checkGreen),
                     shape = AppleCorners.InnerCardShape,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(46.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "已取",
                         fontWeight = FontWeight.Bold,
@@ -887,23 +1211,46 @@ fun LongPressQuickActionDialog(
                 }
 
                 Button(
-                    onClick = {
-                        onDelete(item)
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = deleteRed),
+                    onClick = { dismiss { onCopyCode(item) } },
+                    colors = ButtonDefaults.buttonColors(containerColor = copyBlue),
                     shape = AppleCorners.InnerCardShape,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(46.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "复制",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+
+                Button(
+                    onClick = { dismiss { onDelete(item) } },
+                    colors = ButtonDefaults.buttonColors(containerColor = deleteRed),
+                    shape = AppleCorners.InnerCardShape,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "删除",
                         fontWeight = FontWeight.Bold,
@@ -1039,7 +1386,7 @@ fun SmsOnboardingPermissionDialog(
                                 }
 
                                 IconButton(
-                                    onClick = onDismiss,
+                                    onClick = { dismiss() },
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
@@ -1253,7 +1600,7 @@ fun SmsOnboardingPermissionDialog(
                                 }
 
                                 IconButton(
-                                    onClick = onDismiss,
+                                    onClick = { dismiss() },
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
@@ -1322,7 +1669,7 @@ fun SmsOnboardingPermissionDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 TextButton(
-                                    onClick = onDismiss,
+                                    onClick = { dismiss() },
                                     shape = AppleCorners.InnerCardShape
                                 ) {
                                     Text(
@@ -1599,7 +1946,10 @@ fun SharePickupMethodDialog(
     // 勾选表示「不分享包裹名称」（默认勾选以保护隐私；取消勾选则附带包裹名称）
     var excludeProductName by remember { mutableStateOf(true) }
 
-    SpringGlassDialog(onDismissRequest = { if (!isGeneratingImage) onDismiss() }) {
+    SpringGlassDialog(
+        onDismissRequest = onDismiss,
+        dismissEnabled = !isGeneratingImage
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1642,7 +1992,7 @@ fun SharePickupMethodDialog(
 
                 IconButton(
                     enabled = !isGeneratingImage,
-                    onClick = onDismiss
+                    onClick = { dismiss() }
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -1741,7 +2091,7 @@ fun SharePickupMethodDialog(
             ) {
                 TextButton(
                     enabled = !isGeneratingImage,
-                    onClick = onDismiss,
+                    onClick = { dismiss() },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("取消", softWrap = false, maxLines = 1)
@@ -1767,7 +2117,7 @@ private fun ShareOptionCard(
                 cornerRadius = AppleCorners.InnerCard,
                 accentTint = accent
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .appleBounceClick(enabled = enabled, pressedScale = 0.975f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 13.dp)
     ) {
         Box(
@@ -1911,7 +2261,7 @@ fun StationCountSetupDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = { dismiss() },
                     shape = AppleCorners.InnerCardShape
                 ) {
                     Text("暂不设置", softWrap = false, maxLines = 1)
@@ -1920,7 +2270,7 @@ fun StationCountSetupDialog(
                 Button(
                     enabled = isValidCount,
                     onClick = {
-                        parsedCount?.let { onConfirmCount(it) }
+                        parsedCount?.let { count -> dismiss { onConfirmCount(count) } }
                     },
                     shape = AppleCorners.InnerCardShape
                 ) {
@@ -1932,7 +2282,7 @@ fun StationCountSetupDialog(
 }
 
 /**
- * 历史包裹记录弹窗（首页最底部「历史包裹」入口点击展开，支持恢复待取与单条删除）
+ * 历史包裹记录弹窗（首页最底部「历史包裹」入口点击展开，支持搜索取件码/备注、一键清空、恢复待取与单条删除）
  */
 @Composable
 fun PickedUpHistoryDialog(
@@ -1940,7 +2290,8 @@ fun PickedUpHistoryDialog(
     stationRules: List<StationRule>,
     onDismiss: () -> Unit,
     onRestoreItem: (PickupItemEntity) -> Unit,
-    onDeleteItem: (PickupItemEntity) -> Unit
+    onDeleteItem: (PickupItemEntity) -> Unit,
+    onClearAllHistory: () -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
@@ -1949,6 +2300,16 @@ fun PickedUpHistoryDialog(
     val fullDateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
     val rulesByNum = remember(stationRules) { stationRules.associateBy { it.stationNumber } }
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
+    var searchQuery by remember { mutableStateOf("") }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    val filteredItems = remember(pickedUpItems, searchQuery, stationRules) {
+        filterPickedUpHistoryItems(
+            items = pickedUpItems,
+            query = searchQuery,
+            stationRules = stationRules
+        )
+    }
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1966,7 +2327,11 @@ fun PickedUpHistoryDialog(
                         maxLines = 1
                     )
                     Text(
-                        text = "共 ${pickedUpItems.size} 件 · 永久保存",
+                        text = if (searchQuery.isNotBlank()) {
+                            "匹配 ${filteredItems.size} / 共 ${pickedUpItems.size} 件"
+                        } else {
+                            "共 ${pickedUpItems.size} 件 · 永久保存"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1974,13 +2339,98 @@ fun PickedUpHistoryDialog(
                     )
                 }
 
-                IconButton(onClick = onDismiss) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "关闭",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (pickedUpItems.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .background(
+                                    color = deleteRed.copy(alpha = if (isDark) 0.18f else 0.11f),
+                                    shape = AppleCorners.PillShape
+                                )
+                                .border(
+                                    width = 0.75.dp,
+                                    color = deleteRed.copy(alpha = if (isDark) 0.30f else 0.22f),
+                                    shape = AppleCorners.PillShape
+                                )
+                                .clip(AppleCorners.PillShape)
+                                .appleBounceClick(pressedScale = 0.93f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showClearConfirm = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = "一键清空历史包裹",
+                                tint = deleteRed,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "清空",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = deleteRed,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = { dismiss() }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "关闭",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+            }
+
+            if (pickedUpItems.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it.take(36) },
+                    placeholder = {
+                        Text(
+                            text = "搜索取件码或商品备注",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "清除搜索词",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -2000,16 +2450,31 @@ fun PickedUpHistoryDialog(
                         maxLines = 1
                     )
                 }
+            } else if (filteredItems.isEmpty()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp)
+                ) {
+                    Text(
+                        text = "未找到匹配的历史包裹",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp)
+                        .heightIn(max = 390.dp)
                         .clip(AppleCorners.InnerCardShape),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(
-                        items = pickedUpItems,
+                        items = filteredItems,
                         key = { it.id }
                     ) { item ->
                         val rule = rulesByNum[item.stationNumber]
@@ -2105,7 +2570,7 @@ fun PickedUpHistoryDialog(
                                         modifier = Modifier
                                             .clip(AppleCorners.PillShape)
                                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                            .clickable {
+                                            .appleBounceClick(pressedScale = 0.92f) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 onRestoreItem(item)
                                             }
@@ -2135,7 +2600,7 @@ fun PickedUpHistoryDialog(
                                             .size(28.dp)
                                             .clip(CircleShape)
                                             .background(deleteRed.copy(alpha = 0.12f))
-                                            .clickable {
+                                            .appleBounceClick(pressedScale = 0.90f) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onDeleteItem(item)
                                             }
@@ -2163,6 +2628,51 @@ fun PickedUpHistoryDialog(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showClearConfirm) {
+        SpringGlassDialog(onDismissRequest = { showClearConfirm = false }) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "清空全部历史包裹？",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "将永久删除全部 ${pickedUpItems.size} 条已取记录，删除后无法恢复。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    TextButton(
+                        onClick = { dismiss() },
+                        shape = AppleCorners.InnerCardShape
+                    ) {
+                        Text("取消", softWrap = false, maxLines = 1)
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Button(
+                        onClick = {
+                            dismiss {
+                                searchQuery = ""
+                                onClearAllHistory()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = deleteRed),
+                        shape = AppleCorners.InnerCardShape
+                    ) {
+                        Text("确认清空", fontWeight = FontWeight.Bold, color = Color.White, softWrap = false, maxLines = 1)
                     }
                 }
             }

@@ -102,6 +102,7 @@ import io.github.mashirojkb.pickupcode.ui.home.SharePickupMethodDialog
 import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingPermissionDialog
 import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingStep
 import io.github.mashirojkb.pickupcode.ui.home.StationCountSetupDialog
+import io.github.mashirojkb.pickupcode.ui.home.copyPickupCodeToClipboard
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.FloatingLiquidGlassSurface
@@ -220,6 +221,7 @@ fun PickupMainApp(
     val selectedItemIds by viewModel.selectedItemIds.collectAsState()
     val undoableItemIds by viewModel.undoableItemIds.collectAsState()
     val capsuleToast by viewModel.capsuleToastMessage.collectAsState()
+    val isRefreshingSms by viewModel.isRefreshingSms.collectAsState()
     val latestItemsLoaded by rememberUpdatedState(isItemsLoaded)
     val latestSettings by rememberUpdatedState(settings)
 
@@ -756,7 +758,16 @@ fun PickupMainApp(
                                                 onLongPressItem = { activeLongPressItem = it },
                                                 onClickMoreActions = { activeDetailItem = it },
                                                 onClickProductRemark = { activeEditProductItem = it },
+                                                onMarkStationAllPickedUp = viewModel::markStationItemsPickedUp,
                                                 onReorderStationItems = viewModel::reorderStationPickupCodes,
+                                                isRefreshingSms = isRefreshingSms,
+                                                onRefreshSms = {
+                                                    if (hasSmsPermission) {
+                                                        viewModel.refreshSmsManually(context)
+                                                    } else {
+                                                        requestSmsPermissions()
+                                                    }
+                                                },
                                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
                                                 onFeedbackMessage = viewModel::showCapsuleToast,
                                                 listState = homeListState
@@ -848,8 +859,11 @@ fun PickupMainApp(
                             dampingRatio = Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessMedium
                         )
-                    ) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { -it * 2 }) + fadeOut(),
+                    ) + fadeIn(animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)),
+                    exit = slideOutVertically(
+                        targetOffsetY = { -it * 2 },
+                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
@@ -880,7 +894,7 @@ fun PickupMainApp(
         }
     }
 
-    // 1. 原始短信全文与归类弹窗
+    // 1. 原始短信全文与归类弹窗（支持复制取件码、待分类归类并记住关键词）
     activeDetailItem?.let { currentItem ->
         val latestItem = items.firstOrNull { it.id == currentItem.id } ?: currentItem
         RawMessageDetailDialog(
@@ -888,8 +902,17 @@ fun PickupMainApp(
             stationRules = settings.stationRules,
             onDismiss = { activeDetailItem = null },
             onEditProduct = { activeEditProductItem = it },
-            onChangeStation = { newStation ->
-                viewModel.updateStationNumber(latestItem.id, newStation)
+            onChangeStation = { newStation, keywordToRemember ->
+                viewModel.updateStationNumberAndRememberKeyword(
+                    itemId = latestItem.id,
+                    stationNumber = newStation,
+                    keywordToRemember = keywordToRemember
+                )
+            },
+            onCopyCode = { item ->
+                if (copyPickupCodeToClipboard(context, item.code)) {
+                    viewModel.showCapsuleToast("已复制取件码 ${item.code}")
+                }
             },
             onDelete = { viewModel.deleteItem(it) }
         )
@@ -907,13 +930,18 @@ fun PickupMainApp(
         )
     }
 
-    // 3. 长按取件码弹出「已取」或「删除」快捷弹窗
+    // 3. 长按取件码弹出「已取」「复制」「删除」快捷弹窗
     activeLongPressItem?.let { currentItem ->
         val latestItem = items.firstOrNull { it.id == currentItem.id } ?: currentItem
         LongPressQuickActionDialog(
             item = latestItem,
             onDismiss = { activeLongPressItem = null },
             onConfirmPickedUp = viewModel::markSingleItemPickedUp,
+            onCopyCode = { item ->
+                if (copyPickupCodeToClipboard(context, item.code)) {
+                    viewModel.showCapsuleToast("已复制取件码 ${item.code}")
+                }
+            },
             onDelete = viewModel::deleteItem
         )
     }
@@ -1030,7 +1058,8 @@ fun PickupMainApp(
             stationRules = settings.stationRules,
             onDismiss = { showPickedUpHistoryDialog = false },
             onRestoreItem = viewModel::restorePickedUpItem,
-            onDeleteItem = viewModel::deleteItem
+            onDeleteItem = viewModel::deleteItem,
+            onClearAllHistory = viewModel::clearAllPickedUpHistory
         )
     }
 }
