@@ -63,15 +63,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
+import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
@@ -304,12 +310,17 @@ fun StationGroupCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(AppleCorners.SmallElementShape)
-                .clickable {
+                .semantics {
+                    stateDescription = if (isExpanded) "已展开" else "已收起"
+                }
+                .clickable(
+                    onClickLabel = if (isExpanded) "收起$stationDisplayName" else "展开$stationDisplayName"
+                ) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggleExpand()
                 }
                 .padding(horizontal = 4.dp, vertical = 4.dp)
-                .heightIn(min = 28.dp)
+                .heightIn(min = 32.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -353,7 +364,7 @@ fun StationGroupCard(
                             fontWeight = FontWeight.Bold,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = Color.White,
+                        color = accessibleOnAccentColor(accentColor),
                         softWrap = false,
                         maxLines = 1
                     )
@@ -383,11 +394,11 @@ fun StationGroupCard(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(30.dp)
                                     .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
                                     .border(0.75.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
                                     .clip(CircleShape)
-                                    .appleBounceClick(pressedScale = 0.90f) {
+                                    .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onMarkStationAllPickedUp()
                                     }
@@ -404,11 +415,11 @@ fun StationGroupCard(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(30.dp)
                                 .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
                                 .border(0.75.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
                                 .clip(CircleShape)
-                                .appleBounceClick(pressedScale = 0.90f) {
+                                .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onQuickAddToStation()
                                 }
@@ -429,11 +440,15 @@ fun StationGroupCard(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(30.dp)
                         .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
                         .border(0.75.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
                         .clip(CircleShape)
-                        .appleBounceClick(pressedScale = 0.90f) {
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = if (isExpanded) "收起$stationDisplayName" else "展开$stationDisplayName"
+                        }
+                        .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggleExpand()
                         }
@@ -537,7 +552,7 @@ fun PickupItemCard(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
 
-    val checkGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val checkGreen = if (isDark) AppleGreenButtonDark else AppleGreenLight
     val activeCheckColor = if (isShareSelectionMode) MaterialTheme.colorScheme.primary else checkGreen
 
     val checkScale by animateFloatAsState(
@@ -583,9 +598,9 @@ fun PickupItemCard(
             )
             .padding(
                 start = 16.dp,
-                end = 8.dp,
-                top = 12.dp,
-                bottom = 12.dp
+                end = 4.dp,
+                top = 10.dp,
+                bottom = 10.dp
             )
     ) {
 
@@ -612,6 +627,11 @@ fun PickupItemCard(
                     shape = CircleShape
                 )
                 .clip(CircleShape)
+                .semantics {
+                    role = Role.Checkbox
+                    stateDescription = if (isSelected) "已勾选" else "未勾选"
+                    contentDescription = "${if (isSelected) "取消勾选" else "勾选"}取件码 ${item.code}"
+                }
                 .clickable {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onToggleSelect()
@@ -633,8 +653,8 @@ fun PickupItemCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Check,
-                    contentDescription = "已勾选",
-                    tint = Color.White,
+                    contentDescription = null,
+                    tint = accessibleOnAccentColor(activeCheckColor),
                     modifier = Modifier.size(17.dp)
                 )
             }
@@ -694,13 +714,13 @@ fun PickupItemCard(
             }
         }
 
-        // 右侧三个竖点按钮（⋮）
+        // 右侧三个竖点按钮（⋮），采用 Apple HIG 44×44dp 标准触控热区
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(36.dp)
+                .size(44.dp)
                 .clip(CircleShape)
-                .clickable {
+                .clickable(role = Role.Button) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClickMoreActions()
                 }

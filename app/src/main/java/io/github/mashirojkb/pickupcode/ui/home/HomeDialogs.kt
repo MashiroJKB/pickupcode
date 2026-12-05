@@ -116,6 +116,7 @@ import androidx.compose.ui.zIndex
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
+import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
@@ -123,6 +124,7 @@ import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
@@ -130,6 +132,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
+import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
@@ -653,7 +656,7 @@ fun RawMessageDetailDialog(
                         label = "detail_station_chip_bg"
                     )
                     val chipTextColor by animateColorAsState(
-                        targetValue = if (selected) Color.White else numAccent,
+                        targetValue = if (selected) accessibleOnAccentColor(numAccent) else numAccent,
                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         label = "detail_station_chip_fg"
                     )
@@ -688,7 +691,7 @@ fun RawMessageDetailDialog(
                         label = "detail_station_0_bg"
                     )
                     val chipTextColor by animateColorAsState(
-                        targetValue = if (selected) Color.White else unclassifiedAccent,
+                        targetValue = if (selected) accessibleOnAccentColor(unclassifiedAccent) else unclassifiedAccent,
                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                         label = "detail_station_0_fg"
                     )
@@ -809,7 +812,7 @@ fun RawMessageDetailDialog(
                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                     fontWeight = FontWeight.Bold
                                                 ),
-                                                color = if (isChosen) Color.White else targetAccent,
+                                                color = if (isChosen) accessibleOnAccentColor(targetAccent) else targetAccent,
                                                 softWrap = false,
                                                 maxLines = 1
                                             )
@@ -1127,7 +1130,7 @@ fun AddOrPastePickupDialog(
                                         label = "manual_station_chip_bg"
                                     )
                                     val chipFg by animateColorAsState(
-                                        targetValue = if (selected) Color.White else accent,
+                                        targetValue = if (selected) accessibleOnAccentColor(accent) else accent,
                                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         label = "manual_station_chip_fg"
                                     )
@@ -1159,7 +1162,7 @@ fun AddOrPastePickupDialog(
                                         label = "manual_station_0_bg"
                                     )
                                     val chipFg by animateColorAsState(
-                                        targetValue = if (selected) Color.White else accent,
+                                        targetValue = if (selected) accessibleOnAccentColor(accent) else accent,
                                         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         label = "manual_station_0_fg"
                                     )
@@ -1282,7 +1285,7 @@ fun LongPressQuickActionDialog(
     onDelete: (PickupItemEntity) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val checkGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val checkGreen = if (isDark) AppleGreenButtonDark else AppleGreenLight
     val copyBlue = if (isDark) AppleBlueDark else AppleBlueLight
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
 
@@ -1312,6 +1315,8 @@ fun LongPressQuickActionDialog(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            // 遵循 Apple HIG Buttons › Style & Role：3 按钮保持等宽等高，仅主操作「已取」用实心突出，
+            // 次操作「复制」与破坏性操作「删除」采用轻柔液态描边底色，降低误触风险与视觉压迫感。
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1341,51 +1346,51 @@ fun LongPressQuickActionDialog(
                     )
                 }
 
-                Button(
+                LiquidGlassCapsuleButton(
                     onClick = { dismiss { onCopyCode(item) } },
-                    colors = ButtonDefaults.buttonColors(containerColor = copyBlue),
+                    containerColor = copyBlue.copy(alpha = if (isDark) 0.18f else 0.12f),
+                    borderColor = copyBlue.copy(alpha = if (isDark) 0.32f else 0.24f),
                     shape = AppleCorners.InnerCardShape,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp)
+                    horizontalPadding = 8.dp,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ContentCopy,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = copyBlue,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "复制",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = copyBlue,
                         softWrap = false,
                         maxLines = 1
                     )
                 }
 
-                Button(
+                LiquidGlassCapsuleButton(
                     onClick = { dismiss { onDelete(item) } },
-                    colors = ButtonDefaults.buttonColors(containerColor = deleteRed),
+                    containerColor = deleteRed.copy(alpha = if (isDark) 0.18f else 0.11f),
+                    borderColor = deleteRed.copy(alpha = if (isDark) 0.34f else 0.24f),
                     shape = AppleCorners.InnerCardShape,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp)
+                    horizontalPadding = 8.dp,
+                    height = 46.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = deleteRed,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "删除",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = deleteRed,
                         softWrap = false,
                         maxLines = 1
                     )

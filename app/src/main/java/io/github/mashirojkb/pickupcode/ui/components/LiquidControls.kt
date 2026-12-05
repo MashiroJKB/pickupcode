@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -59,6 +62,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 
 /**
  * 全局统一的液态玻璃胶囊动效体系（源自 fornewid/material-motion-compose MaterialFadeThrough）：
@@ -115,8 +119,9 @@ fun Modifier.appleBounceClick(
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotionEnabled()
     val scaleState = animateFloatAsState(
-        targetValue = if (isPressed && enabled) pressedScale else 1f,
+        targetValue = if (isPressed && enabled && !reducedMotion) pressedScale else 1f,
         animationSpec = spring(
             dampingRatio = 0.72f,
             stiffness = 520f
@@ -125,7 +130,7 @@ fun Modifier.appleBounceClick(
     )
     val glowState = animateFloatAsState(
         targetValue = if (isPressed && enabled) 1f else 0f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (reducedMotion) 1 else 120, easing = FastOutSlowInEasing),
         label = "apple_bounce_glow"
     )
 
@@ -308,6 +313,7 @@ fun LiquidSegmentedControl(
                         .weight(1f)
                         .height(height - innerPad * 2)
                         .clip(AppleCorners.SmallElementShape)
+                        .semantics { selected = isSelected }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -401,15 +407,17 @@ fun LiquidSwitch(
         modifier = modifier
             .size(width = 50.dp, height = 30.dp)
             .clip(AppleCorners.PillShape)
-            .clickable(
+            .toggleable(
+                value = checked,
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled,
-                role = Role.Switch
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onCheckedChange(!checked)
-            }
+                role = Role.Switch,
+                onValueChange = { next ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheckedChange(next)
+                }
+            )
     ) {
         val progress = progressState.value.coerceIn(0f, 1f)
         val radius = size.height * 0.5f
