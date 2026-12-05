@@ -105,6 +105,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -201,9 +203,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.4.4" }
+            info.versionName.orEmpty().ifBlank { "3.4.5" }
         } catch (_: Exception) {
-            "3.4.4"
+            "3.4.5"
         }
     }
 
@@ -306,7 +308,8 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                         softWrap = false,
-                        maxLines = 1
+                        maxLines = 1,
+                        modifier = Modifier.semantics { heading() }
                     )
                 }
                 Text(

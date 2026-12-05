@@ -5,6 +5,7 @@ import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader as AndroidShader
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -686,6 +688,24 @@ class LiquidGlassBackdropState(
 }
 
 val LocalLiquidGlassBackdropState = staticCompositionLocalOf<LiquidGlassBackdropState?> { null }
+
+/**
+ * 响应 Android 系统「移除动画」（Settings.Global.ANIMATOR_DURATION_SCALE == 0f）无障碍偏好：
+ * 对自研 withFrameNanos 物理弹簧及弹性缩放动效提供减动效开关（Apple HIG Accessibility › Cognitive / Motion）。
+ */
+@Composable
+fun rememberReducedMotionEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
+}
 
 /**
  * 完整复刻 FlClash（prism_ui/shaders/liquid_glass.frag）7 层光学物理模型的 Android 13+ AGSL 着色器：

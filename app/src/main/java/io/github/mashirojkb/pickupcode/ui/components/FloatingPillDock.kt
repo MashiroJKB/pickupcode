@@ -75,6 +75,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -83,7 +90,7 @@ import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
@@ -91,6 +98,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.FloatingLiquidGlassSurface
 import io.github.mashirojkb.pickupcode.ui.theme.LocalLiquidGlassBackdropState
 import io.github.mashirojkb.pickupcode.ui.theme.createLiquidGlassRenderEffect
 import io.github.mashirojkb.pickupcode.ui.theme.rememberLiquidGlassRuntimeShader
+import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import kotlinx.coroutines.channels.Channel
 import kotlin.math.PI
 import kotlin.math.abs
@@ -358,6 +366,7 @@ internal class DockPhysicsController(initialPosition: Float) {
     var pointerActive: Boolean = false
     var dropping: Boolean = false
     var isTrackingPager: Boolean = false
+    var reducedMotion: Boolean = false
     var glowCenter by mutableStateOf(Offset.Unspecified)
     var frameTick by mutableLongStateOf(0L)
         private set
@@ -384,6 +393,14 @@ internal class DockPhysicsController(initialPosition: Float) {
 
     fun onExternalTabChanged(targetPos: Float) {
         if (!pointerActive && !isTrackingPager && abs(lens.target - targetPos) > 0.001f) {
+            if (reducedMotion) {
+                dropping = false
+                lift.jumpTo(0f)
+                jelly.jumpTo(0f)
+                lens.jumpTo(targetPos)
+                frameTick++
+                return
+            }
             dropping = true
             lift.springTo(1f, DOCK_LIFT_UP_SPRING)
             lens.springTo(targetPos, DOCK_TRAVEL_SPRING)
@@ -396,6 +413,11 @@ internal class DockPhysicsController(initialPosition: Float) {
         isTrackingPager = true
         dropping = false
         val clamped = progress.coerceIn(0f, 1f)
+        if (reducedMotion) {
+            lens.jumpTo(clamped)
+            frameTick++
+            return
+        }
         if (abs(lens.target - clamped) > 0.0008f) {
             lens.springTo(clamped, DOCK_FOLLOW_SPRING)
             wake()
@@ -407,6 +429,11 @@ internal class DockPhysicsController(initialPosition: Float) {
         isTrackingPager = false
         if (!pointerActive) {
             val clamped = settledTargetPos.coerceIn(0f, 1f)
+            if (reducedMotion) {
+                lens.jumpTo(clamped)
+                frameTick++
+                return
+            }
             if (abs(lens.value - clamped) > 0.001f || abs(lens.target - clamped) > 0.001f) {
                 lens.springTo(clamped, DOCK_TRAVEL_SPRING)
                 wake()
@@ -419,6 +446,15 @@ internal class DockPhysicsController(initialPosition: Float) {
         isTrackingPager = false
         dropping = false
         glowCenter = localPos
+        if (reducedMotion) {
+            lens.jumpTo(targetPos)
+            lift.jumpTo(0f)
+            jelly.jumpTo(0f)
+            swell.jumpTo(0f)
+            stretch.jumpTo(0f)
+            frameTick++
+            return
+        }
         glowSpread.jumpTo(0f)
         glow.springTo(1f, DOCK_GLOW_IN_SPRING)
         swell.springTo(1f, DOCK_PRESS_SPRING)
@@ -433,6 +469,11 @@ internal class DockPhysicsController(initialPosition: Float) {
         rubberStretchPx: Float
     ) {
         glowCenter = localPos
+        if (reducedMotion) {
+            lens.jumpTo(dragPosition.coerceIn(0f, 1f))
+            frameTick++
+            return
+        }
         stretch.springTo(rubberStretchPx, DOCK_TRACK_SPRING)
         lens.springTo(dragPosition, DOCK_FOLLOW_SPRING)
         wake()
@@ -440,6 +481,18 @@ internal class DockPhysicsController(initialPosition: Float) {
 
     fun onPointerRelease(finalTargetPos: Float) {
         pointerActive = false
+        if (reducedMotion) {
+            dropping = false
+            lens.jumpTo(finalTargetPos)
+            lift.jumpTo(0f)
+            jelly.jumpTo(0f)
+            swell.jumpTo(0f)
+            stretch.jumpTo(0f)
+            glow.jumpTo(0f)
+            glowSpread.jumpTo(0f)
+            frameTick++
+            return
+        }
         dropping = true
         lens.springTo(finalTargetPos, DOCK_TRAVEL_SPRING)
         swell.springTo(0f, DOCK_RELEASE_SPRING)
@@ -498,7 +551,7 @@ fun HomeBottomFloatingBar(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val confirmGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val confirmGreen = if (isDark) AppleGreenButtonDark else AppleGreenLight
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
 
     val dockMode = when {
@@ -595,6 +648,7 @@ private fun LiquidGlassNavigationDock(
     val isDark = isSystemInDarkTheme()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val reducedMotion = rememberReducedMotionEnabled()
     val backdropState = LocalLiquidGlassBackdropState.current
 
     val latestCurrentTab by rememberUpdatedState(currentTab)
@@ -631,6 +685,7 @@ private fun LiquidGlassNavigationDock(
     val physics = remember {
         DockPhysicsController(initialPosition = if (currentTab == AppTab.HOME) 0f else 1f)
     }
+    physics.reducedMotion = reducedMotion
 
     LaunchedEffect(currentTab) {
         physics.onExternalTabChanged(if (currentTab == AppTab.HOME) 0f else 1f)
@@ -1121,11 +1176,22 @@ private fun LiquidGlassNavigationDock(
                 }
             }
 
-            // 层 3A：透镜外侧剪裁（ClipOp.Difference）— 原色 1.0× 图标与文字（纯绘制阶段更新剪裁路径）
+            // 层 3A：透镜外侧剪裁（ClipOp.Difference）— 原色 1.0× 图标与文字（纯绘制阶段更新剪裁路径；承载无障碍语义）
             DockTabItemsRow(
                 iconAndLabelColor = inactiveColor,
                 magnificationProvider = { 1f },
                 gearRotationProvider = { gearRotationState.value },
+                enableAccessibility = true,
+                currentTab = currentTab,
+                onTabActivate = { targetTab ->
+                    if (targetTab != latestCurrentTab) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestOnSelectTab(targetTab)
+                    } else {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestOnReselectTab(targetTab)
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
@@ -1160,6 +1226,7 @@ private fun LiquidGlassNavigationDock(
                 gearRotationProvider = { gearRotationState.value },
                 modifier = Modifier
                     .fillMaxSize()
+                    .clearAndSetSemantics {}
                     .drawWithContent {
                         @Suppress("UNUSED_VARIABLE")
                         val ignored = physics.frameTick
@@ -1275,6 +1342,7 @@ private fun LiquidGlassNavigationDock(
             ) {
                 CenterAddCircleButton(
                     isDark = isDark,
+                    reducedMotion = reducedMotion,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onQuickAddClick()
@@ -1311,7 +1379,10 @@ private fun DockTabItemsRow(
     iconAndLabelColor: Color,
     magnificationProvider: () -> Float,
     gearRotationProvider: () -> Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enableAccessibility: Boolean = false,
+    currentTab: AppTab = AppTab.HOME,
+    onTabActivate: ((AppTab) -> Unit)? = null
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1324,6 +1395,21 @@ private fun DockTabItemsRow(
             modifier = Modifier
                 .width(TAB_SLOT_WIDTH)
                 .fillMaxHeight()
+                .then(
+                    if (enableAccessibility) {
+                        Modifier.semantics(mergeDescendants = true) {
+                            role = Role.Tab
+                            selected = currentTab == AppTab.HOME
+                            contentDescription = "首页"
+                            onClick(label = "切换到首页") {
+                                onTabActivate?.invoke(AppTab.HOME)
+                                true
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
                 .graphicsLayer {
                     val mag = magnificationProvider()
                     scaleX = mag
@@ -1338,9 +1424,9 @@ private fun DockTabItemsRow(
             Text(
                 text = "首页",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 13.sp
+                    lineHeight = 14.sp
                 ),
                 color = iconAndLabelColor,
                 softWrap = false,
@@ -1357,6 +1443,21 @@ private fun DockTabItemsRow(
             modifier = Modifier
                 .width(TAB_SLOT_WIDTH)
                 .fillMaxHeight()
+                .then(
+                    if (enableAccessibility) {
+                        Modifier.semantics(mergeDescendants = true) {
+                            role = Role.Tab
+                            selected = currentTab == AppTab.SETTINGS
+                            contentDescription = "设置"
+                            onClick(label = "切换到设置") {
+                                onTabActivate?.invoke(AppTab.SETTINGS)
+                                true
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
                 .graphicsLayer {
                     val mag = magnificationProvider()
                     scaleX = mag
@@ -1375,9 +1476,9 @@ private fun DockTabItemsRow(
             Text(
                 text = "设置",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 13.sp
+                    lineHeight = 14.sp
                 ),
                 color = iconAndLabelColor,
                 softWrap = false,
@@ -1393,6 +1494,7 @@ private fun DockTabItemsRow(
 @Composable
 private fun CenterAddCircleButton(
     isDark: Boolean,
+    reducedMotion: Boolean,
     onClick: () -> Unit
 ) {
     val density = LocalDensity.current
@@ -1455,16 +1557,24 @@ private fun CenterAddCircleButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(CENTER_ADD_SIZE)
+            .semantics {
+                role = Role.Button
+                contentDescription = "添加取件码"
+                onClick(label = "添加取件码") {
+                    latestOnClick()
+                    true
+                }
+            }
             .graphicsLayer {
                 // 纯绘制阶段读取物理帧刻（复刻 FlClash _RenderPressTransform，120Hz 零重组零布局）
                 @Suppress("UNUSED_VARIABLE")
                 val ignored = buttonTick
-                val swell = 1f + liftSpring.value * maxSwellRatio
-                scaleX = swell * (1f + abs(pullXSpring.value) / buttonSizePx * PULL_STRETCH)
-                scaleY = swell * (1f + abs(pullYSpring.value) / buttonSizePx * PULL_STRETCH)
-                translationX = pullXSpring.value
-                translationY = pullYSpring.value
-                shadowElevation = (8f + 4f * liftSpring.value.coerceIn(0f, 1f)).dp.toPx()
+                val swell = if (reducedMotion) 1f else 1f + liftSpring.value * maxSwellRatio
+                scaleX = if (reducedMotion) 1f else swell * (1f + abs(pullXSpring.value) / buttonSizePx * PULL_STRETCH)
+                scaleY = if (reducedMotion) 1f else swell * (1f + abs(pullYSpring.value) / buttonSizePx * PULL_STRETCH)
+                translationX = if (reducedMotion) 0f else pullXSpring.value
+                translationY = if (reducedMotion) 0f else pullYSpring.value
+                shadowElevation = (8f + if (reducedMotion) 0f else 4f * liftSpring.value.coerceIn(0f, 1f)).dp.toPx()
                 shape = CircleShape
                 clip = false
                 ambientShadowColor = buttonShadowColor
@@ -1477,15 +1587,17 @@ private fun CenterAddCircleButton(
                 brush = rimBrush,
                 shape = CircleShape
             )
-            .pointerInput(buttonSizePx) {
+            .pointerInput(buttonSizePx, reducedMotion) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     val origin = down.position
                     var lastPos = origin
                     releasing = false
-                    liftSpring.springTo(1f, DOCK_PRESS_SPRING)
-                    wakeChannel.trySend(Unit)
+                    if (!reducedMotion) {
+                        liftSpring.springTo(1f, DOCK_PRESS_SPRING)
+                        wakeChannel.trySend(Unit)
+                    }
 
                     while (true) {
                         val event = awaitPointerEvent()
@@ -1495,20 +1607,24 @@ private fun CenterAddCircleButton(
                             break
                         }
                         change.consume()
-                        val pull = change.position - origin
-                        pullXSpring.springTo(rubberBandDragOffset(pull.x, pullLimitPx), DOCK_TRACK_SPRING)
-                        pullYSpring.springTo(rubberBandDragOffset(pull.y, pullLimitPx), DOCK_TRACK_SPRING)
-                        wakeChannel.trySend(Unit)
+                        if (!reducedMotion) {
+                            val pull = change.position - origin
+                            pullXSpring.springTo(rubberBandDragOffset(pull.x, pullLimitPx), DOCK_TRACK_SPRING)
+                            pullYSpring.springTo(rubberBandDragOffset(pull.y, pullLimitPx), DOCK_TRACK_SPRING)
+                            wakeChannel.trySend(Unit)
+                        }
                     }
 
-                    pullXSpring.springTo(0f, DOCK_RELEASE_SPRING)
-                    pullYSpring.springTo(0f, DOCK_RELEASE_SPRING)
-                    releasing = true
-                    if (liftSpring.value >= LIFT_SNAP) {
-                        releasing = false
-                        liftSpring.springTo(0f, DOCK_RELEASE_SPRING)
+                    if (!reducedMotion) {
+                        pullXSpring.springTo(0f, DOCK_RELEASE_SPRING)
+                        pullYSpring.springTo(0f, DOCK_RELEASE_SPRING)
+                        releasing = true
+                        if (liftSpring.value >= LIFT_SNAP) {
+                            releasing = false
+                            liftSpring.springTo(0f, DOCK_RELEASE_SPRING)
+                        }
+                        wakeChannel.trySend(Unit)
                     }
-                    wakeChannel.trySend(Unit)
 
                     val slop = buttonSizePx * 0.45f
                     if (lastPos.x in -slop..(buttonSizePx + slop) &&

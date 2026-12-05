@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -100,6 +101,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdrop
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdropState
 import io.github.mashirojkb.pickupcode.ui.theme.LocalLiquidGlassBackdropState
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeTheme
+import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import io.github.mashirojkb.pickupcode.util.PickupShareHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsState
@@ -615,9 +617,12 @@ fun PickupMainApp(
         ) {
             LiquidGlassBackdrop {
                 val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val reducedMotion = rememberReducedMotionEnabled()
                 val defaultOverscroll = LocalOverscrollConfiguration.current
                 val pagerSwipeEnabled = !isShareSelectionMode && activeSelectedCount == 0
-                // 主界面与设置页全屏贯通滚动，顶部状态栏区域叠加纯透明 DstIn 柔化渐隐，彻底消除状态栏下沿直角硬切
+                // 主界面与设置页全屏贯通滚动，顶部状态栏与底部导航手势条区域叠加纯透明 DstIn 柔化渐隐（Apple HIG Scroll Edge Effect），
+                // 彻底消除系统栏边缘直角硬切，且不影响底栏 64dp 液态玻璃的真实背景折射
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -643,6 +648,22 @@ fun PickupMainApp(
                             } else {
                                 null
                             }
+                            val bottomPadPx = navBarBottom.toPx()
+                            val bottomFadeHeightPx = bottomPadPx + 12.dp.toPx()
+                            val bottomFadeBrush = if (bottomFadeHeightPx > 1f && size.height > bottomFadeHeightPx) {
+                                val bottomStartY = size.height - bottomFadeHeightPx
+                                val solidEnd = ((12.dp.toPx() * 0.35f) / bottomFadeHeightPx).coerceIn(0.05f, 0.45f)
+                                Brush.verticalGradient(
+                                    0f to Color.Black,
+                                    solidEnd to Color.Black.copy(alpha = 0.76f),
+                                    0.74f to Color.Black.copy(alpha = 0.24f),
+                                    1f to Color.Transparent,
+                                    startY = bottomStartY,
+                                    endY = size.height
+                                )
+                            } else {
+                                null
+                            }
                             onDrawWithContent {
                                 drawContent()
                                 if (topFadeBrush != null) {
@@ -650,6 +671,14 @@ fun PickupMainApp(
                                         brush = topFadeBrush,
                                         topLeft = Offset.Zero,
                                         size = Size(size.width, fadeEndPx),
+                                        blendMode = BlendMode.DstIn
+                                    )
+                                }
+                                if (bottomFadeBrush != null) {
+                                    drawRect(
+                                        brush = bottomFadeBrush,
+                                        topLeft = Offset(0f, size.height - bottomFadeHeightPx),
+                                        size = Size(size.width, bottomFadeHeightPx),
                                         blendMode = BlendMode.DstIn
                                     )
                                 }
@@ -679,8 +708,10 @@ fun PickupMainApp(
                                                 pagerState.currentPageOffsetFraction
                                             val visuals = computePageTransitionVisuals(pageOffset)
                                             alpha = visuals.alpha
-                                            scaleX = visuals.scale
-                                            scaleY = visuals.scale
+                                            if (!reducedMotion) {
+                                                scaleX = visuals.scale
+                                                scaleY = visuals.scale
+                                            }
                                             transformOrigin = TransformOrigin(visuals.pivotFractionX, 0.5f)
                                         }
                                 ) {
