@@ -125,6 +125,7 @@ data class AppSettings(
     val showDouyinIdentityBanner: Boolean = true,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+    val enableStationCollapse: Boolean = true,
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
 ) {
@@ -155,6 +156,7 @@ class SettingsDataStore(private val context: Context) {
         val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: true
         val identityCodeOrder = parseIdentityCodeOrder(prefs[KEY_IDENTITY_CODE_ORDER])
         val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
+        val enableStationCollapse = prefs[KEY_ENABLE_STATION_COLLAPSE] ?: true
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
@@ -172,6 +174,7 @@ class SettingsDataStore(private val context: Context) {
             showDouyinIdentityBanner = showDouyin,
             identityCodeOrder = identityCodeOrder,
             pickupSortMode = pickupSortMode,
+            enableStationCollapse = enableStationCollapse,
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules
         )
@@ -246,6 +249,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setPickupSortMode(mode: PickupSortMode) {
         context.dataStore.edit { prefs ->
             prefs[KEY_PICKUP_SORT_MODE] = mode.key
+        }
+    }
+
+    suspend fun setEnableStationCollapse(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ENABLE_STATION_COLLAPSE] = enabled
         }
     }
 
@@ -427,6 +436,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_IDENTITY_CODE_ORDER = stringPreferencesKey("identity_code_order_v1")
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
         private val KEY_PICKUP_SORT_MODE = stringPreferencesKey("pickup_sort_mode_v1")
+        private val KEY_ENABLE_STATION_COLLAPSE = booleanPreferencesKey("enable_station_collapse")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
 
         internal fun normalizeIdentityCodeOrder(order: List<IdentityCodeType>): List<IdentityCodeType> {

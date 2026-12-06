@@ -263,6 +263,7 @@ fun StationGroupCard(
     selectedItemIds: Set<Long>,
     isShareSelectionMode: Boolean = false,
     isExpanded: Boolean = true,
+    collapseEnabled: Boolean = true,
     onToggleExpand: () -> Unit = {},
     onToggleSelectItem: (PickupItemEntity) -> Unit,
     onLongPressItem: (PickupItemEntity) -> Unit,
@@ -315,15 +316,22 @@ fun StationGroupCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics {
-                    stateDescription = if (isExpanded) "已展开" else "已收起"
-                }
-                .clickable(
-                    onClickLabel = if (isExpanded) "收起$stationDisplayName" else "展开$stationDisplayName"
-                ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleExpand()
-                }
+                .then(
+                    if (collapseEnabled) {
+                        Modifier
+                            .semantics {
+                                stateDescription = if (isExpanded) "已展开" else "已收起"
+                            }
+                            .clickable(
+                                onClickLabel = if (isExpanded) "收起$stationDisplayName" else "展开$stationDisplayName"
+                            ) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleExpand()
+                            }
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(start = 16.dp, end = 14.dp, top = 13.dp, bottom = 13.dp)
                 .heightIn(min = 32.dp)
         ) {
@@ -444,47 +452,49 @@ fun StationGroupCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                if (collapseEnabled) {
+                    Spacer(modifier = Modifier.width(6.dp))
 
-                // 右上角展开/收起小三角：展开时倒三角（▼），收起时顺时针转至左三角（◀）
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .background(headerIconBg, CircleShape)
-                        .clip(CircleShape)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = if (isExpanded) "收起$stationDisplayName" else "展开$stationDisplayName"
-                        }
-                        .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleExpand()
-                        }
-                ) {
-                    Canvas(
+                    // 右上角展开/收起小三角：展开时倒三角（▼），收起时顺时针转至左三角（◀）
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(10.dp)
-                            .graphicsLayer {
-                                rotationZ = triangleRotationState.value
+                            .size(30.dp)
+                            .background(headerIconBg, CircleShape)
+                            .clip(CircleShape)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = if (isExpanded) "收起$stationDisplayName" else "展开$stationDisplayName"
+                            }
+                            .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleExpand()
                             }
                     ) {
-                        val cx = size.width * 0.5f
-                        val cy = size.height * 0.5f
-                        val radius = size.minDimension * 0.42f
-                        val halfBase = radius * 0.8660254f
-                        val path = Path().apply {
-                            moveTo(cx, cy - radius)
-                            lineTo(cx + halfBase, cy + radius * 0.5f)
-                            lineTo(cx - halfBase, cy + radius * 0.5f)
-                            close()
+                        Canvas(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .graphicsLayer {
+                                    rotationZ = triangleRotationState.value
+                                }
+                        ) {
+                            val cx = size.width * 0.5f
+                            val cy = size.height * 0.5f
+                            val radius = size.minDimension * 0.42f
+                            val halfBase = radius * 0.8660254f
+                            val path = Path().apply {
+                                moveTo(cx, cy - radius)
+                                lineTo(cx + halfBase, cy + radius * 0.5f)
+                                lineTo(cx - halfBase, cy + radius * 0.5f)
+                                close()
+                            }
+                            drawPath(path = path, color = headerIconTint, style = Fill)
+                            drawPath(
+                                path = path,
+                                color = headerIconTint,
+                                style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round)
+                            )
                         }
-                        drawPath(path = path, color = headerIconTint, style = Fill)
-                        drawPath(
-                            path = path,
-                            color = headerIconTint,
-                            style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round)
-                        )
                     }
                 }
             }

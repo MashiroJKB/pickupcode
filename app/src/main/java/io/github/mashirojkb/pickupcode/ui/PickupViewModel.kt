@@ -379,6 +379,13 @@ class PickupViewModel(
         }
     }
 
+    fun setEnableStationCollapse(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setEnableStationCollapse(enabled)
+            showToast(if (enabled) "已开启：快递房收起功能" else "已关闭：快递房收起功能")
+        }
+    }
+
     fun reorderIdentityCodes(orderedTypes: List<io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType>) {
         viewModelScope.launch {
             settingsDataStore.setIdentityCodeOrder(orderedTypes)

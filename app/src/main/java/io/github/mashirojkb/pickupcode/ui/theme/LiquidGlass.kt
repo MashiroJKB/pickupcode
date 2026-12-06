@@ -330,31 +330,24 @@ fun Modifier.liquidGlassDialog(
     val isDark = isSystemInDarkTheme()
     val shape = remember(cornerRadius) { AppleCorners.shapeFor(cornerRadius) }
 
-    val surfaceBrush = remember(isDark) {
-        val topSurface = if (isDark) {
-            Color(0xFF1F1F22).copy(alpha = 0.985f)
-        } else {
-            Color(0xFFFFFFFF).copy(alpha = 0.985f)
-        }
-        val bottomSurface = if (isDark) {
-            Color(0xFF1A1A1D).copy(alpha = 0.98f)
-        } else {
-            Color(0xFFFBFBFD).copy(alpha = 0.98f)
-        }
-        Brush.verticalGradient(colors = listOf(topSurface, bottomSurface))
+    // Apple iOS 26 Elevated Sheet / Alert 材质：浅色纯净纯白 / 深色 Apple Elevated #1C1C1E + 单道 0.6dp 精描边
+    val fillColor = if (isDark) {
+        Color(0xFF1C1C1E).copy(alpha = 0.985f)
+    } else {
+        Color(0xFFFFFFFF).copy(alpha = 0.985f)
     }
-
-    val outerHairlineColor = remember(isDark) {
-        if (isDark) Color.Black.copy(alpha = 0.42f) else Color(0xFF0F172A).copy(alpha = 0.08f)
+    val borderColor = if (isDark) {
+        Color.White.copy(alpha = 0.12f)
+    } else {
+        Color(0xFF1C1C1E).copy(alpha = 0.07f)
     }
-
     val shadowColor = remember(isDark) {
-        if (isDark) Color.Black.copy(alpha = 0.56f) else Color(0xFF0F172A).copy(alpha = 0.18f)
+        if (isDark) Color.Black.copy(alpha = 0.60f) else Color(0xFF1C1C1E).copy(alpha = 0.16f)
     }
 
     return this
         .shadow(
-            elevation = 18.dp,
+            elevation = 20.dp,
             shape = shape,
             clip = false,
             ambientColor = shadowColor,
@@ -364,9 +357,8 @@ fun Modifier.liquidGlassDialog(
             val w = size.width
             val h = size.height
             val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
-            val strokePx = 0.95.dp.toPx()
+            val strokePx = 0.65.dp.toPx()
             val halfStroke = strokePx * 0.5f
-            val hairlinePx = 0.5.dp.toPx()
             val fillPath = Path().apply {
                 addAppleContinuousRectPath(w = w, h = h, cornerRadiusPx = rPx)
             }
@@ -377,37 +369,12 @@ fun Modifier.liquidGlassDialog(
                     cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
                 )
             }
-            val diagonalSpecularBorder = Brush.linearGradient(
-                colorStops = arrayOf(
-                    0.00f to if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.96f),
-                    0.36f to if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE2E8F0).copy(alpha = 0.72f),
-                    0.72f to if (isDark) Color.White.copy(alpha = 0.05f) else Color(0xFFCBD5E1).copy(alpha = 0.55f),
-                    1.00f to if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.78f)
-                ),
-                start = Offset.Zero,
-                end = Offset(w, h)
-            )
-            val topSheenHeight = minOf(h * 0.30f, 24.dp.toPx()).coerceAtLeast(1f)
-            val topSheenBrush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (isDark) 0.065f else 0.22f),
-                    Color.Transparent
-                ),
-                startY = 0f,
-                endY = topSheenHeight
-            )
             onDrawBehind {
-                drawPath(path = fillPath, brush = surfaceBrush)
-                drawPath(path = fillPath, brush = topSheenBrush)
-                drawPath(
-                    path = fillPath,
-                    color = outerHairlineColor,
-                    style = Stroke(width = hairlinePx)
-                )
+                drawPath(path = fillPath, color = fillColor)
                 translate(left = halfStroke, top = halfStroke) {
                     drawPath(
                         path = borderPath,
-                        brush = diagonalSpecularBorder,
+                        color = borderColor,
                         style = Stroke(width = strokePx)
                     )
                 }
