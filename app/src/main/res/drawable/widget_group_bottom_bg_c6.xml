@@ -3,23 +3,13 @@
     <item android:top="-2dp">
         <shape android:shape="rectangle">
             <corners
-                android:bottomLeftRadius="12dp"
-                android:bottomRightRadius="12dp"
+                android:bottomLeftRadius="16dp"
+                android:bottomRightRadius="16dp"
                 android:topLeftRadius="0dp"
                 android:topRightRadius="0dp" />
-            <solid android:color="@color/widget_row_bg" />
-        </shape>
-    </item>
-    <item android:top="-2dp">
-        <shape android:shape="rectangle">
-            <corners
-                android:bottomLeftRadius="12dp"
-                android:bottomRightRadius="12dp"
-                android:topLeftRadius="0dp"
-                android:topRightRadius="0dp" />
-            <solid android:color="@color/widget_station_c6_tint_bottom" />
+            <solid android:color="@color/widget_row_bg_end" />
             <stroke
-                android:width="0.9dp"
+                android:width="0.8dp"
                 android:color="@color/widget_station_c6_border" />
             <padding
                 android:bottom="0dp"

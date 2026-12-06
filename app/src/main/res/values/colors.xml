@@ -3,59 +3,61 @@
     <color name="launcher_icon_bg">#FFFFFFFF</color>
     <color name="launcher_icon_fg">#FF1C1F23</color>
     <color name="app_window_bg">#FFEEF2F9</color>
-    <!-- 纯净中性半透明毛玻璃桌面小组件色板（浅色模式） -->
-    <color name="widget_glass_bg_start">#BAFFFFFF</color>
-    <color name="widget_glass_bg_end">#A6F2F4F8</color>
-    <color name="widget_glass_sheen">#48FFFFFF</color>
-    <color name="widget_glass_border">#CCFFFFFF</color>
-    <color name="widget_row_bg">#CCFFFFFF</color>
-    <color name="widget_inner_card_bg_start">#F0FFFFFF</color>
-    <color name="widget_inner_card_bg_end">#E0F8FAFE</color>
-    <color name="widget_inner_card_border">#2E64748B</color>
+    <!-- 清透中性半透明毛玻璃外框色板（浅色模式） -->
+    <color name="widget_glass_bg_start">#A6FFFFFF</color>
+    <color name="widget_glass_bg_end">#92F2F5FA</color>
+    <color name="widget_glass_sheen">#36FFFFFF</color>
+    <color name="widget_glass_border">#8CFFFFFF</color>
+    <!-- 与主界面 LiquidGlass 像素同源的外卡中底色与内卡纯白磨砂色 -->
+    <color name="widget_row_bg_mid">#EBFFFFFF</color>
+    <color name="widget_row_bg_end">#E3F6F9FF</color>
+    <color name="widget_inner_bg_mid">#F5FFFFFF</color>
+    <color name="widget_inner_bg_end">#EFF9FBFF</color>
     <color name="widget_text_primary">#FF0F172A</color>
     <color name="widget_text_secondary">#FF526071</color>
     <color name="widget_accent_blue">#FF007AFF</color>
-    <color name="widget_accent_green">#FF248A3D</color>
-    <color name="widget_accent_green_end">#FF1D7332</color>
+    <color name="widget_accent_green">#FF34C759</color>
+    <color name="widget_accent_green_end">#FF28B446</color>
     <color name="widget_pill_on_bright">#FFFFFFFF</color>
-    <!-- 与主界面 Color.kt stationAccentColor 对齐的 8 组快递房微染毛玻璃与件数徽章色板 -->
-    <color name="widget_station_c0_accent">#FFB85D00</color>
-    <color name="widget_station_c0_tint_top">#38B85D00</color>
-    <color name="widget_station_c0_tint_bottom">#14B85D00</color>
-    <color name="widget_station_c0_border">#5CB85D00</color>
-
+    <!-- 与主界面 Color.kt stationAccentColor 1:1 像素同源的 8 组微染毛玻璃色板 -->
+    <color name="widget_station_c0_accent">#FFD97706</color>
+    <color name="widget_station_c0_top">#F0FAECDC</color>
+    <color name="widget_station_c0_border">#30D97706</color>
+    <color name="widget_station_c0_inner_left">#F5FCF3EA</color>
+    <color name="widget_station_c0_inner_border">#22D97706</color>
     <color name="widget_station_c1_accent">#FF007AFF</color>
-    <color name="widget_station_c1_tint_top">#38007AFF</color>
-    <color name="widget_station_c1_tint_bottom">#14007AFF</color>
-    <color name="widget_station_c1_border">#5C007AFF</color>
-
-    <color name="widget_station_c2_accent">#FF248A3D</color>
-    <color name="widget_station_c2_tint_top">#38248A3D</color>
-    <color name="widget_station_c2_tint_bottom">#14248A3D</color>
-    <color name="widget_station_c2_border">#5C248A3D</color>
-
-    <color name="widget_station_c3_accent">#FFC95B00</color>
-    <color name="widget_station_c3_tint_top">#38C95B00</color>
-    <color name="widget_station_c3_tint_bottom">#14C95B00</color>
-    <color name="widget_station_c3_border">#5CC95B00</color>
-
+    <color name="widget_station_c1_top">#F0DBECFF</color>
+    <color name="widget_station_c1_border">#30007AFF</color>
+    <color name="widget_station_c1_inner_left">#F5E9F4FF</color>
+    <color name="widget_station_c1_inner_border">#22007AFF</color>
+    <color name="widget_station_c2_accent">#FF28B446</color>
+    <color name="widget_station_c2_top">#F0E1F4E5</color>
+    <color name="widget_station_c2_border">#3028B446</color>
+    <color name="widget_station_c2_inner_left">#F5EDF9EF</color>
+    <color name="widget_station_c2_inner_border">#2228B446</color>
+    <color name="widget_station_c3_accent">#FFFF8800</color>
+    <color name="widget_station_c3_top">#F0FFEEDB</color>
+    <color name="widget_station_c3_border">#30FF8800</color>
+    <color name="widget_station_c3_inner_left">#F5FFF5E9</color>
+    <color name="widget_station_c3_inner_border">#22FF8800</color>
     <color name="widget_station_c4_accent">#FF5856D6</color>
-    <color name="widget_station_c4_tint_top">#385856D6</color>
-    <color name="widget_station_c4_tint_bottom">#145856D6</color>
-    <color name="widget_station_c4_border">#5C5856D6</color>
-
-    <color name="widget_station_c5_accent">#FF00829E</color>
-    <color name="widget_station_c5_tint_top">#3800829E</color>
-    <color name="widget_station_c5_tint_bottom">#1400829E</color>
-    <color name="widget_station_c5_border">#5C00829E</color>
-
+    <color name="widget_station_c4_top">#F0E8E7F9</color>
+    <color name="widget_station_c4_border">#305856D6</color>
+    <color name="widget_station_c4_inner_left">#F5F1F1FC</color>
+    <color name="widget_station_c4_inner_border">#225856D6</color>
+    <color name="widget_station_c5_accent">#FF0099B8</color>
+    <color name="widget_station_c5_top">#F0DBF1F5</color>
+    <color name="widget_station_c5_border">#300099B8</color>
+    <color name="widget_station_c5_inner_left">#F5E9F6F9</color>
+    <color name="widget_station_c5_inner_border">#220099B8</color>
     <color name="widget_station_c6_accent">#FF9B38D0</color>
-    <color name="widget_station_c6_tint_top">#389B38D0</color>
-    <color name="widget_station_c6_tint_bottom">#149B38D0</color>
-    <color name="widget_station_c6_border">#5C9B38D0</color>
-
-    <color name="widget_station_c7_accent">#FFD91F47</color>
-    <color name="widget_station_c7_tint_top">#38D91F47</color>
-    <color name="widget_station_c7_tint_bottom">#14D91F47</color>
-    <color name="widget_station_c7_border">#5CD91F47</color>
+    <color name="widget_station_c6_top">#F0F1E3F8</color>
+    <color name="widget_station_c6_border">#309B38D0</color>
+    <color name="widget_station_c6_inner_left">#F5F6EEFB</color>
+    <color name="widget_station_c6_inner_border">#229B38D0</color>
+    <color name="widget_station_c7_accent">#FFE8254D</color>
+    <color name="widget_station_c7_top">#F0FCE0E6</color>
+    <color name="widget_station_c7_border">#30E8254D</color>
+    <color name="widget_station_c7_inner_left">#F5FDECF0</color>
+    <color name="widget_station_c7_inner_border">#22E8254D</color>
 </resources>

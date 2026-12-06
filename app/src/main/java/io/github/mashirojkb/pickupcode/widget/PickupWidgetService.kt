@@ -206,7 +206,7 @@ internal fun buildWidgetItemRemoteViews(
     val views = RemoteViews(context.packageName, layoutRes)
     val bucket = row.colorBucket.coerceIn(0, 7)
 
-    // 1:1 复刻 APP 主界面 StationGroupCard 的「同色系微染毛玻璃」外卡背景，一眼区分不同快递房
+    // 1:1 复刻 APP 主界面 StationGroupCard 的双层嵌套液态玻璃（三段微染外卡 + 左微染右纯白磨砂内卡）
     when (row.position) {
         WidgetRowPosition.SINGLE -> {
             views.setInt(R.id.widget_item_card_container, "setBackgroundResource", widgetSingleBgRes(bucket))
@@ -221,6 +221,7 @@ internal fun buildWidgetItemRemoteViews(
             views.setInt(R.id.widget_item_card_container, "setBackgroundResource", widgetGroupBottomBgRes(bucket))
         }
     }
+    views.setInt(R.id.widget_item_inner_card, "setBackgroundResource", widgetInnerItemBgRes(bucket))
 
     if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
         val countPillBgRes = widgetCountPillBgRes(bucket)
@@ -241,9 +242,9 @@ internal fun buildWidgetItemRemoteViews(
     }
 
     val codeFontSizeDp = when {
-        row.code.length >= 14 -> 15f
-        row.code.length >= 11 -> 16.5f
-        else -> 18f
+        row.code.length >= 14 -> 14.5f
+        row.code.length >= 11 -> 16f
+        else -> 17.5f
     }
     views.setTextViewText(R.id.widget_item_code, boldWidgetText(row.code))
     views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
@@ -252,7 +253,7 @@ internal fun buildWidgetItemRemoteViews(
 
     if (row.productName.isNotBlank()) {
         views.setTextViewText(R.id.widget_item_product, row.productName.trim())
-        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11f)
         views.setViewVisibility(R.id.widget_item_product, View.VISIBLE)
     } else {
         views.setViewVisibility(R.id.widget_item_product, View.GONE)
@@ -317,6 +318,17 @@ private fun widgetGroupBottomBgRes(bucket: Int): Int = when (bucket) {
     5 -> R.drawable.widget_group_bottom_bg_c5
     6 -> R.drawable.widget_group_bottom_bg_c6
     else -> R.drawable.widget_group_bottom_bg_c7
+}
+
+private fun widgetInnerItemBgRes(bucket: Int): Int = when (bucket) {
+    0 -> R.drawable.widget_inner_item_bg_c0
+    1 -> R.drawable.widget_inner_item_bg_c1
+    2 -> R.drawable.widget_inner_item_bg_c2
+    3 -> R.drawable.widget_inner_item_bg_c3
+    4 -> R.drawable.widget_inner_item_bg_c4
+    5 -> R.drawable.widget_inner_item_bg_c5
+    6 -> R.drawable.widget_inner_item_bg_c6
+    else -> R.drawable.widget_inner_item_bg_c7
 }
 
 private fun widgetCountPillTextColorRes(bucket: Int): Int = when (bucket) {
