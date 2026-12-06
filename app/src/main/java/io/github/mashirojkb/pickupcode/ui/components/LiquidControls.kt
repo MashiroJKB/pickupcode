@@ -57,8 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
+import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
@@ -227,7 +226,8 @@ fun LiquidSegmentedControl(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val activeAccent = accentColor ?: if (isDark) AppleBlueDark else AppleBlueLight
+    @Suppress("UNUSED_VARIABLE")
+    val ignoredAccent = accentColor
     val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
 
     val animatedIndexState = animateFloatAsState(
@@ -236,24 +236,28 @@ fun LiquidSegmentedControl(
         label = "liquid_segmented_indicator_index"
     )
 
-    val innerPad = 4.dp
-    val gapDp = 4.dp
+    val innerPad = 3.dp
+    val gapDp = 2.dp
     val gapPx = with(density) { gapDp.toPx() }
-    val innerRadiusPx = with(density) { AppleCorners.SmallElement.toPx() }
+    val innerRadiusPx = with(density) { 10.dp.toPx() }
 
-    val trackBg = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF0F172A).copy(alpha = 0.055f)
-    val trackBorder = if (isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.72f)
+    // Apple iOS 原生 UISegmentedControl 配色：中性低饱和轨道 + 抬升纯白/高级灰滑块
+    val trackBg = if (isDark) Color(0xFF767680).copy(alpha = 0.24f) else Color(0xFF767680).copy(alpha = 0.12f)
+    val trackBorder = if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF1C1C1E).copy(alpha = 0.04f)
+    val thumbFill = if (isDark) Color(0xFF636366) else Color(0xFFFFFFFF)
+    val thumbBorder = if (isDark) Color.White.copy(alpha = 0.12f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
+    val thumbShadow = if (isDark) Color.Black.copy(alpha = 0.30f) else Color(0xFF1C1C1E).copy(alpha = 0.10f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .background(color = trackBg, shape = AppleCorners.InnerCardShape)
-            .border(width = 0.75.dp, color = trackBorder, shape = AppleCorners.InnerCardShape)
-            .clip(AppleCorners.InnerCardShape)
+            .background(color = trackBg, shape = AppleCorners.SmallElementShape)
+            .border(width = 0.5.dp, color = trackBorder, shape = AppleCorners.SmallElementShape)
+            .clip(AppleCorners.SmallElementShape)
             .padding(innerPad)
     ) {
-        // 滑动液态高亮胶囊指示器（纯 Canvas draw 阶段绘制，120Hz 零重组零白框）
+        // 滑动高对比抬升滑块（纯 Canvas draw 阶段绘制，保留原有物理弹簧动效不动，零重组零白框）
         Canvas(modifier = Modifier.matchParentSize()) {
             val (segW, offsetX) = computeSegmentedIndicatorGeometry(
                 trackWidthPx = size.width,
@@ -266,31 +270,23 @@ fun LiquidSegmentedControl(
                 val indicatorSize = Size(segW, size.height)
                 val cr = CornerRadius(innerRadiusPx, innerRadiusPx)
                 drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            activeAccent,
-                            lerp(activeAccent, Color.Black, if (isDark) 0.10f else 0.06f)
-                        ),
-                        startY = 0f,
-                        endY = size.height
-                    ),
+                    color = thumbShadow,
+                    topLeft = Offset(offsetX, 1.dp.toPx()),
+                    size = indicatorSize,
+                    cornerRadius = cr
+                )
+                drawRoundRect(
+                    color = thumbFill,
                     topLeft = indicatorTopLeft,
                     size = indicatorSize,
                     cornerRadius = cr
                 )
                 drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (isDark) 0.34f else 0.42f),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = size.height * 0.65f
-                    ),
-                    topLeft = Offset(offsetX + 0.6f, 0.6f),
-                    size = Size((segW - 1.2f).coerceAtLeast(0f), (size.height - 1.2f).coerceAtLeast(0f)),
+                    color = thumbBorder,
+                    topLeft = Offset(offsetX + 0.5f, 0.5f),
+                    size = Size((segW - 1f).coerceAtLeast(0f), (size.height - 1f).coerceAtLeast(0f)),
                     cornerRadius = cr,
-                    style = Stroke(width = 0.9.dp.toPx())
+                    style = Stroke(width = 0.6.dp.toPx())
                 )
             }
         }
@@ -303,7 +299,11 @@ fun LiquidSegmentedControl(
             options.forEachIndexed { index, label ->
                 val isSelected = index == safeIndex
                 val textColor by animateColorAsState(
-                    targetValue = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetValue = if (isSelected) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                     label = "segmented_label_color_$index"
                 )
@@ -312,7 +312,7 @@ fun LiquidSegmentedControl(
                     modifier = Modifier
                         .weight(1f)
                         .height(height - innerPad * 2)
-                        .clip(AppleCorners.SmallElementShape)
+                        .clip(AppleCorners.MicroElementShape)
                         .semantics { selected = isSelected }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -329,7 +329,8 @@ fun LiquidSegmentedControl(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                         ),
                         color = textColor,
                         softWrap = false,

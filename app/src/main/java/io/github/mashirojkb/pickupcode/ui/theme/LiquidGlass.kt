@@ -11,12 +11,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -266,46 +268,23 @@ object AppleCorners {
 }
 
 /**
- * 120Hz 高帧率优化版液态玻璃（Liquid Glass）修饰符
- *
- * 采用预缓存 Apple 连续圆角 Shape 与 Brush，移除滚动列表中的重度离屏阴影与实时模糊开销，确保 120 帧丝滑滚动。
+ * Apple iOS 26 Inset Grouped 卡片表面修饰符（严格遵循 Apple HIG Liquid Glass 分层原则）：
+ * - 内容层使用纯净的 Apple Secondary System Grouped Background（浅色纯白 / 深色 #1C1C1E），
+ *   彻底摒弃内容层玻璃叠玻璃与彩色大面底染，让悬浮液态玻璃底栏成为真正的视觉焦点；
+ * - 采用 Apple 连续超椭圆圆角 + 0.5dp 发丝精描边，零白边、零脏色、满帧 120Hz。
  */
 @Composable
 fun Modifier.liquidGlass(
     cornerRadius: Dp = AppleCorners.OuterCard,
-    tintColor: Color = Color.Unspecified
+    @Suppress("UNUSED_PARAMETER") tintColor: Color = Color.Unspecified
 ): Modifier {
     val isDark = isSystemInDarkTheme()
     val shape = remember(cornerRadius) { AppleCorners.shapeFor(cornerRadius) }
-
-    val surfaceBrush = remember(isDark, tintColor) {
-        val midSurface = if (isDark) {
-            Color(0xFF222736).copy(alpha = 0.86f)
-        } else {
-            Color(0xFFFFFFFF).copy(alpha = 0.92f)
-        }
-
-        val bottomSurface = if (isDark) {
-            Color(0xFF171A24).copy(alpha = 0.82f)
-        } else {
-            Color(0xFFF6F9FF).copy(alpha = 0.88f)
-        }
-
-        if (tintColor != Color.Unspecified) {
-            // 顶部将主题色预混进高不透明底色（与小组件 1:1 同源公式），避免低 alpha 透出底层冷蓝背景把暖橙混脏发褐
-            val tintedTop = if (isDark) {
-                lerp(Color(0xFF242938), tintColor, 0.22f).copy(alpha = 0.88f)
-            } else {
-                lerp(Color(0xFFFFFFFF), tintColor, 0.14f).copy(alpha = 0.94f)
-            }
-            Brush.verticalGradient(
-                0.00f to tintedTop,
-                0.48f to midSurface,
-                1.00f to bottomSurface
-            )
-        } else {
-            Brush.verticalGradient(colors = listOf(midSurface, bottomSurface))
-        }
+    val fillColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    val borderColor = if (isDark) {
+        Color.White.copy(alpha = 0.085f)
+    } else {
+        Color(0xFF1C1C1E).copy(alpha = 0.055f)
     }
 
     return this
@@ -313,7 +292,7 @@ fun Modifier.liquidGlass(
             val w = size.width
             val h = size.height
             val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
-            val strokePx = 0.85.dp.toPx()
+            val strokePx = 0.6.dp.toPx()
             val halfStroke = strokePx * 0.5f
             val fillPath = Path().apply {
                 addAppleContinuousRectPath(w = w, h = h, cornerRadiusPx = rPx)
@@ -325,58 +304,12 @@ fun Modifier.liquidGlass(
                     cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
                 )
             }
-            // 单道极轻柔融合描边（彻底移除 outerHairlineColor 双线夹缝与泛白外边）
-            val unifiedBorder = Brush.verticalGradient(
-                colors = if (tintColor != Color.Unspecified) {
-                    if (isDark) {
-                        listOf(
-                            tintColor.copy(alpha = 0.28f),
-                            Color.White.copy(alpha = 0.08f)
-                        )
-                    } else {
-                        listOf(
-                            tintColor.copy(alpha = 0.19f),
-                            Color(0xFFCBD5E1).copy(alpha = 0.30f)
-                        )
-                    }
-                } else {
-                    if (isDark) {
-                        listOf(
-                            Color.White.copy(alpha = 0.20f),
-                            Color.White.copy(alpha = 0.08f)
-                        )
-                    } else {
-                        listOf(
-                            Color.White.copy(alpha = 0.86f),
-                            Color(0xFFCBD5E1).copy(alpha = 0.38f)
-                        )
-                    }
-                },
-                startY = 0f,
-                endY = h.coerceAtLeast(1f)
-            )
-            val topSheenHeight = minOf(h * 0.42f, 28.dp.toPx()).coerceAtLeast(1f)
-            val topSheenBrush = if (tintColor == Color.Unspecified) {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.07f else 0.28f),
-                        Color.Transparent
-                    ),
-                    startY = 0f,
-                    endY = topSheenHeight
-                )
-            } else {
-                null
-            }
             onDrawBehind {
-                drawPath(path = fillPath, brush = surfaceBrush)
-                if (topSheenBrush != null) {
-                    drawPath(path = fillPath, brush = topSheenBrush)
-                }
+                drawPath(path = fillPath, color = fillColor)
                 translate(left = halfStroke, top = halfStroke) {
                     drawPath(
                         path = borderPath,
-                        brush = unifiedBorder,
+                        color = borderColor,
                         style = Stroke(width = strokePx)
                     )
                 }
@@ -399,14 +332,14 @@ fun Modifier.liquidGlassDialog(
 
     val surfaceBrush = remember(isDark) {
         val topSurface = if (isDark) {
-            Color(0xFF232736).copy(alpha = 0.985f)
+            Color(0xFF1F1F22).copy(alpha = 0.985f)
         } else {
-            Color(0xFFFEFFFF).copy(alpha = 0.985f)
+            Color(0xFFFFFFFF).copy(alpha = 0.985f)
         }
         val bottomSurface = if (isDark) {
-            Color(0xFF191D28).copy(alpha = 0.975f)
+            Color(0xFF1A1A1D).copy(alpha = 0.98f)
         } else {
-            Color(0xFFF4F7FD).copy(alpha = 0.975f)
+            Color(0xFFFBFBFD).copy(alpha = 0.98f)
         }
         Brush.verticalGradient(colors = listOf(topSurface, bottomSurface))
     }
@@ -484,7 +417,7 @@ fun Modifier.liquidGlassDialog(
 }
 
 /**
- * 内部子卡片专用高帧率液态玻璃修饰符（16.dp 同心嵌套圆角）
+ * Apple iOS 内部子容器修饰符（16.dp 同心嵌套圆角，供弹窗分组项与搜索框使用）
  */
 @Composable
 fun Modifier.liquidGlassInnerCard(
@@ -493,33 +426,21 @@ fun Modifier.liquidGlassInnerCard(
 ): Modifier {
     val isDark = isSystemInDarkTheme()
     val shape = remember(cornerRadius) { AppleCorners.shapeFor(cornerRadius) }
-
-    val surfaceBrush = remember(isDark, accentTint) {
-        val midFill = if (isDark) {
-            Color(0xFF2C3142).copy(alpha = 0.83f)
-        } else {
-            Color.White.copy(alpha = 0.96f)
-        }
-        val endFill = if (isDark) {
-            Color(0xFF232735).copy(alpha = 0.78f)
-        } else {
-            Color(0xFFF9FBFF).copy(alpha = 0.93f)
-        }
-
+    val fillColor = remember(isDark, accentTint) {
+        val base = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
         if (accentTint != Color.Unspecified) {
-            // 左侧同色微晕预混进高不透明磨砂底（与小组件 widget_inner_item_bg_c* 1:1 同源），彻底告别左端透灰发脏
-            val leftTint = if (isDark) {
-                lerp(Color(0xFF2C3142), accentTint, 0.14f).copy(alpha = 0.84f)
-            } else {
-                lerp(Color.White, accentTint, 0.085f).copy(alpha = 0.96f)
-            }
-            Brush.horizontalGradient(
-                0.00f to leftTint,
-                0.42f to midFill,
-                1.00f to endFill
-            )
+            lerp(base, accentTint, if (isDark) 0.10f else 0.055f)
         } else {
-            Brush.horizontalGradient(colors = listOf(midFill, endFill))
+            base
+        }
+    }
+    val borderColor = remember(isDark, accentTint) {
+        if (accentTint != Color.Unspecified) {
+            accentTint.copy(alpha = if (isDark) 0.22f else 0.14f)
+        } else if (isDark) {
+            Color.White.copy(alpha = 0.08f)
+        } else {
+            Color(0xFF1C1C1E).copy(alpha = 0.05f)
         }
     }
 
@@ -528,7 +449,7 @@ fun Modifier.liquidGlassInnerCard(
             val w = size.width
             val h = size.height
             val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
-            val strokePx = 0.75.dp.toPx()
+            val strokePx = 0.6.dp.toPx()
             val halfStroke = strokePx * 0.5f
             val fillPath = Path().apply {
                 addAppleContinuousRectPath(w = w, h = h, cornerRadiusPx = rPx)
@@ -540,33 +461,42 @@ fun Modifier.liquidGlassInnerCard(
                     cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
                 )
             }
-            val innerSpecularBorder = Brush.verticalGradient(
-                colors = if (isDark) {
-                    listOf(
-                        if (accentTint != Color.Unspecified) accentTint.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.12f),
-                        Color.White.copy(alpha = 0.06f)
-                    )
-                } else {
-                    listOf(
-                        if (accentTint != Color.Unspecified) accentTint.copy(alpha = 0.13f) else Color(0xFFE2E8F0).copy(alpha = 0.65f),
-                        Color(0xFFD8E1EE).copy(alpha = 0.52f)
-                    )
-                },
-                startY = 0f,
-                endY = h.coerceAtLeast(1f)
-            )
             onDrawBehind {
-                drawPath(path = fillPath, brush = surfaceBrush)
+                drawPath(path = fillPath, color = fillColor)
                 translate(left = halfStroke, top = halfStroke) {
                     drawPath(
                         path = borderPath,
-                        brush = innerSpecularBorder,
+                        color = borderColor,
                         style = Stroke(width = strokePx)
                     )
                 }
             }
         }
         .clip(shape)
+}
+
+/**
+ * Apple iOS 原生发丝分割线（0.5dp，支持与左侧图标/正文对齐的起始缩进）
+ */
+@Composable
+fun AppleInsetDivider(
+    modifier: Modifier = Modifier,
+    startIndent: Dp = 0.dp,
+    endIndent: Dp = 0.dp
+) {
+    val isDark = isSystemInDarkTheme()
+    val separatorColor = if (isDark) {
+        Color(0xFF545458).copy(alpha = 0.55f)
+    } else {
+        Color(0xFF3C3C43).copy(alpha = 0.12f)
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = startIndent, end = endIndent)
+            .height(0.5.dp)
+            .background(separatorColor)
+    )
 }
 
 /**
@@ -610,7 +540,8 @@ fun Modifier.clipAppleIconSquircle(): Modifier = this
     }
 
 /**
- * 全局液态光影背景容器（使用 drawWithCache 缓存径向渐变 Brush，零帧率损耗，满帧 120Hz）
+ * Apple iOS 原生分组底色画布（浅色 #F2F2F7 systemGroupedBackground / 深色 #000000 OLED 纯黑）：
+ * 消除杂乱彩色背景光斑，让内容层级与底部悬浮液态玻璃导航栏形成鲜明的前后景分离。
  */
 @Composable
 fun LiquidGlassBackdrop(
@@ -618,71 +549,14 @@ fun LiquidGlassBackdrop(
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val baseBg = if (isDark) Color(0xFF0B0D13) else Color(0xFFEEF2F9)
+    val baseBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
 
-    key(isDark) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(baseBg)
-                .drawWithCache {
-                    val w = size.width
-                    val h = size.height
-
-                    val c1 = Offset(w * 0.18f, h * 0.10f)
-                    val r1 = w * 0.85f
-                    val b1 = Brush.radialGradient(
-                        colors = listOf(
-                            if (isDark) Color(0x300A84FF) else Color(0x28007AFF),
-                            Color.Transparent
-                        ),
-                        center = c1,
-                        radius = r1
-                    )
-
-                    val c2 = Offset(w * 0.88f, h * 0.08f)
-                    val r2 = w * 0.70f
-                    val b2 = Brush.radialGradient(
-                        colors = listOf(
-                            if (isDark) Color(0x26FF6A00) else Color(0x20FF7A22),
-                            Color.Transparent
-                        ),
-                        center = c2,
-                        radius = r2
-                    )
-
-                    val c3 = Offset(w * 0.75f, h * 0.55f)
-                    val r3 = w * 0.90f
-                    val b3 = Brush.radialGradient(
-                        colors = listOf(
-                            if (isDark) Color(0x225E5CE6) else Color(0x1E30B0C7),
-                            Color.Transparent
-                        ),
-                        center = c3,
-                        radius = r3
-                    )
-
-                    val c4 = Offset(w * 0.25f, h * 0.88f)
-                    val r4 = w * 0.80f
-                    val b4 = Brush.radialGradient(
-                        colors = listOf(
-                            if (isDark) Color(0x2030D158) else Color(0x1C34C759),
-                            Color.Transparent
-                        ),
-                        center = c4,
-                        radius = r4
-                    )
-
-                    onDrawBehind {
-                        drawCircle(brush = b1, center = c1, radius = r1)
-                        drawCircle(brush = b2, center = c2, radius = r2)
-                        drawCircle(brush = b3, center = c3, radius = r3)
-                        drawCircle(brush = b4, center = c4, radius = r4)
-                    }
-                }
-        ) {
-            content()
-        }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(baseBg)
+    ) {
+        content()
     }
 }
 

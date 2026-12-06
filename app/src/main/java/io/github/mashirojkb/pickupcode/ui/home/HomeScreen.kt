@@ -49,6 +49,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.UnfoldLess
@@ -105,7 +106,6 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
-import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 
 data class StationGroupSection(
     val stationNumber: Int,
@@ -260,10 +260,10 @@ fun HomeScreen(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = statusBarTop + 12.dp,
-            bottom = 112.dp + navBarBottom
+            top = statusBarTop + 14.dp,
+            bottom = 116.dp + navBarBottom
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "home_header", contentType = "header") {
             val pendingCount = pendingItems.size
@@ -488,7 +488,7 @@ private fun HomeTopHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp)
+                .height(42.dp)
         ) {
             AnimatedContent(
                 targetState = showSelectAllOnLeft,
@@ -610,8 +610,14 @@ private fun HomeTopHeader(
                 label = "home_header_right_transition"
             ) { isNormalMode ->
                 if (isNormalMode) {
-                    val headerPillBg = primaryColor.copy(alpha = if (isDark) 0.18f else 0.13f)
-                    val headerPillBorder = primaryColor.copy(alpha = if (isDark) 0.30f else 0.22f)
+                    // Apple iOS 26 中性单色悬浮工具栏胶囊（克制去蓝化，仅激活态使用强调色）
+                    val headerPillBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+                    val headerPillBorder = if (isDark) {
+                        Color.White.copy(alpha = 0.10f)
+                    } else {
+                        Color(0xFF1C1C1E).copy(alpha = 0.06f)
+                    }
+                    val headerPillFg = MaterialTheme.colorScheme.onSurface
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -623,23 +629,23 @@ private fun HomeTopHeader(
                                 label = "home_search_btn_bg"
                             )
                             val searchFg by animateColorAsState(
-                                targetValue = if (isSearchExpanded) Color.White else primaryColor,
+                                targetValue = if (isSearchExpanded) Color.White else headerPillFg,
                                 animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                                 label = "home_search_btn_fg"
                             )
                             val searchBorder by animateColorAsState(
-                                targetValue = if (isSearchExpanded) Color.White.copy(alpha = 0.34f) else headerPillBorder,
+                                targetValue = if (isSearchExpanded) Color.Transparent else headerPillBorder,
                                 animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                                 label = "home_search_btn_border"
                             )
 
-                            // 「收起」左侧同色系搜索图标按钮（搜索未取快递）
+                            // 「收起」左侧单色搜索圆形工具按钮（激活态切换系统强调蓝）
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(36.dp)
                                     .background(searchBg, CircleShape)
-                                    .border(0.8.dp, searchBorder, CircleShape)
+                                    .border(0.6.dp, searchBorder, CircleShape)
                                     .clip(CircleShape)
                                     .appleBounceClick(pressedScale = 0.92f) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -671,7 +677,7 @@ private fun HomeTopHeader(
                                     },
                                     containerColor = headerPillBg,
                                     borderColor = headerPillBorder,
-                                    horizontalPadding = 11.dp
+                                    horizontalPadding = 12.dp
                                 ) {
                                     AnimatedContent(
                                         targetState = areAllStationsCollapsed,
@@ -689,17 +695,17 @@ private fun HomeTopHeader(
                                                     Icons.Rounded.UnfoldLess
                                                 },
                                                 contentDescription = if (collapsed) "一键展开" else "一键收起",
-                                                tint = primaryColor,
+                                                tint = headerPillFg,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(3.dp))
                                             Text(
                                                 text = if (collapsed) "展开" else "收起",
                                                 style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.Bold,
+                                                    fontWeight = FontWeight.SemiBold,
                                                     fontSize = 13.sp
                                                 ),
-                                                color = primaryColor,
+                                                color = headerPillFg,
                                                 softWrap = false,
                                                 maxLines = 1
                                             )
@@ -712,7 +718,7 @@ private fun HomeTopHeader(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .background(headerPillBg, CircleShape)
-                                        .border(0.8.dp, headerPillBorder, CircleShape)
+                                        .border(0.6.dp, headerPillBorder, CircleShape)
                                         .clip(CircleShape)
                                         .appleBounceClick(pressedScale = 0.93f) {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -726,7 +732,7 @@ private fun HomeTopHeader(
                                             Icons.Rounded.UnfoldLess
                                         },
                                         contentDescription = if (areAllStationsCollapsed) "一键展开" else "一键收起",
-                                        tint = primaryColor,
+                                        tint = headerPillFg,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -743,17 +749,17 @@ private fun HomeTopHeader(
                             horizontalPadding = 12.dp
                         ) {
                             ForwardArrowIcon(
-                                tint = primaryColor,
+                                tint = headerPillFg,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = "分享取件码",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp
                                 ),
-                                color = primaryColor,
+                                color = headerPillFg,
                                 softWrap = false,
                                 maxLines = 1
                             )
@@ -865,11 +871,13 @@ private fun HomeTopHeader(
                 else ->
                     "每次打开自动扫描最近 7 天取件短信"
             },
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontFeatureSettings = "tnum"
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier.padding(top = 4.dp)
         )
 
         // 首页液态玻璃待取快递搜索胶囊（参考 compose-miuix-ui/miuix InputField：严格裁切平滑展开、自动聚焦、关闭收键盘）
@@ -900,21 +908,22 @@ private fun HomeTopHeader(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
-                        .liquidGlassInnerCard(
-                            cornerRadius = AppleCorners.Pill,
-                            accentTint = primaryColor
-                        )
-                        .border(
-                            width = 0.9.dp,
-                            color = primaryColor.copy(alpha = if (isDark) 0.36f else 0.26f),
+                        .background(
+                            color = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF),
                             shape = AppleCorners.PillShape
                         )
-                        .padding(start = 14.dp, end = 8.dp)
+                        .border(
+                            width = 0.6.dp,
+                            color = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF1C1C1E).copy(alpha = 0.07f),
+                            shape = AppleCorners.PillShape
+                        )
+                        .clip(AppleCorners.PillShape)
+                        .padding(start = 14.dp, end = 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = primaryColor,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1132,7 +1141,7 @@ private fun EmptyPickupStateCard(
 
         Button(
             onClick = if (hasSmsPermission) onQuickAddClick else onRequestSmsPermission,
-            shape = AppleCorners.InnerCardShape
+            shape = AppleCorners.PillShape
         ) {
             Icon(
                 imageVector = if (hasSmsPermission) Icons.Rounded.Add else Icons.Rounded.Security,
@@ -1165,75 +1174,71 @@ private fun HistoryPackagesBannerCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlass(
-                cornerRadius = AppleCorners.OuterCard,
-                tintColor = statusGreen
-            )
-            .appleBounceClick(pressedScale = 0.982f, highlightAlpha = 0.08f) {
+            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+            .appleBounceClick(pressedScale = 0.982f, highlightAlpha = 0.06f) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .padding(horizontal = 18.dp, vertical = 16.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "历史包裹",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                softWrap = false,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = "取件记录永久保存 · 点击查看",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .background(statusGreen, AppleCorners.SmallElementShape)
+                    .clip(AppleCorners.SmallElementShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "历史包裹",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "取件记录永久保存 · 点击查看",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(10.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = "$pickedUpCount",
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 24.sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = statusGreen,
-                    softWrap = false,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(
-                    text = "件",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    softWrap = false,
-                    maxLines = 1,
-                    modifier = Modifier.padding(bottom = 3.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(28.dp)
-                    .background(statusGreen.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
-                    .border(0.75.dp, statusGreen.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
-                    .clip(CircleShape)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                    contentDescription = "查看历史包裹",
-                    tint = statusGreen,
-                    modifier = Modifier.size(12.dp)
-                )
-            }
+            Text(
+                text = "$pickedUpCount 件",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                softWrap = false,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                contentDescription = "查看历史包裹",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(13.dp)
+            )
         }
     }
 }
