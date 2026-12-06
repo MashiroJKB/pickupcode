@@ -302,9 +302,10 @@ class PickupWidgetProvider : AppWidgetProvider() {
                     (if (snapshot.showJd) 1 else 0) +
                     (if (snapshot.showDouyin) 1 else 0)
 
+            views.setTextViewText(R.id.widget_title, boldWidgetText("取件码"))
             views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_DIP, 17f)
             val pendingLabel = if (enabledShortcutCount >= 4) "$pendingCount 件" else "待取 $pendingCount 件"
-            views.setTextViewText(R.id.widget_pending_count, pendingLabel)
+            views.setTextViewText(R.id.widget_pending_count, boldWidgetText(pendingLabel))
             views.setTextViewTextSize(R.id.widget_pending_count, TypedValue.COMPLEX_UNIT_DIP, 12f)
             views.setViewVisibility(
                 R.id.widget_pending_count,

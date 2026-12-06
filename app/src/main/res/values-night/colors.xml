@@ -14,8 +14,9 @@
     <color name="widget_text_primary">#FFF8FAFC</color>
     <color name="widget_text_secondary">#FF94A3B8</color>
     <color name="widget_accent_blue">#FF0A84FF</color>
-    <color name="widget_accent_green">#FF30D158</color>
-    <!-- 与主界面 Color.kt stationAccentColor(isDark=true) 对齐的 8 组快递房标题与件数徽章强调色 -->
+    <color name="widget_accent_green">#FF239641</color>
+    <color name="widget_pill_on_bright">#FF0F172A</color>
+    <!-- 与主界面 Color.kt stationAccentColor(isDark=true) 对齐的 8 组快递房件数徽章强调色 -->
     <color name="widget_station_c0_accent">#FFFFD60A</color>
     <color name="widget_station_c1_accent">#FF0A84FF</color>
     <color name="widget_station_c2_accent">#FF30D158</color>
