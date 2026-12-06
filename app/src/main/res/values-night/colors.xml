@@ -8,21 +8,51 @@
     <color name="widget_glass_bg_end">#A612151C</color>
     <color name="widget_glass_sheen">#1AFFFFFF</color>
     <color name="widget_glass_border">#38FFFFFF</color>
-    <color name="widget_row_bg">#8C262B38</color>
-    <color name="widget_row_border">#24FFFFFF</color>
+    <color name="widget_row_bg">#96242938</color>
     <color name="widget_group_divider">#1FFFFFFF</color>
     <color name="widget_text_primary">#FFF8FAFC</color>
     <color name="widget_text_secondary">#FF94A3B8</color>
     <color name="widget_accent_blue">#FF0A84FF</color>
     <color name="widget_accent_green">#FF239641</color>
     <color name="widget_pill_on_bright">#FF0F172A</color>
-    <!-- 与主界面 Color.kt stationAccentColor(isDark=true) 对齐的 8 组快递房件数徽章强调色 -->
+    <!-- 与主界面 Color.kt stationAccentColor(isDark=true) 对齐的 8 组快递房微染毛玻璃与件数徽章色板 -->
     <color name="widget_station_c0_accent">#FFFFD60A</color>
+    <color name="widget_station_c0_tint_top">#42FFD60A</color>
+    <color name="widget_station_c0_tint_bottom">#1AFFD60A</color>
+    <color name="widget_station_c0_border">#6BFFD60A</color>
+
     <color name="widget_station_c1_accent">#FF0A84FF</color>
+    <color name="widget_station_c1_tint_top">#420A84FF</color>
+    <color name="widget_station_c1_tint_bottom">#1A0A84FF</color>
+    <color name="widget_station_c1_border">#6B0A84FF</color>
+
     <color name="widget_station_c2_accent">#FF30D158</color>
+    <color name="widget_station_c2_tint_top">#4230D158</color>
+    <color name="widget_station_c2_tint_bottom">#1A30D158</color>
+    <color name="widget_station_c2_border">#6B30D158</color>
+
     <color name="widget_station_c3_accent">#FFFF9F0A</color>
+    <color name="widget_station_c3_tint_top">#42FF9F0A</color>
+    <color name="widget_station_c3_tint_bottom">#1AFF9F0A</color>
+    <color name="widget_station_c3_border">#6BFF9F0A</color>
+
     <color name="widget_station_c4_accent">#FF5E5CE6</color>
+    <color name="widget_station_c4_tint_top">#425E5CE6</color>
+    <color name="widget_station_c4_tint_bottom">#1A5E5CE6</color>
+    <color name="widget_station_c4_border">#6B5E5CE6</color>
+
     <color name="widget_station_c5_accent">#FF40C8E0</color>
+    <color name="widget_station_c5_tint_top">#4240C8E0</color>
+    <color name="widget_station_c5_tint_bottom">#1A40C8E0</color>
+    <color name="widget_station_c5_border">#6B40C8E0</color>
+
     <color name="widget_station_c6_accent">#FFBF5AF2</color>
+    <color name="widget_station_c6_tint_top">#42BF5AF2</color>
+    <color name="widget_station_c6_tint_bottom">#1ABF5AF2</color>
+    <color name="widget_station_c6_border">#6BBF5AF2</color>
+
     <color name="widget_station_c7_accent">#FFFF375F</color>
+    <color name="widget_station_c7_tint_top">#42FF375F</color>
+    <color name="widget_station_c7_tint_bottom">#1AFF375F</color>
+    <color name="widget_station_c7_border">#6BFF375F</color>
 </resources>

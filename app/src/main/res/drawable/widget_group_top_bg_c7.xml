@@ -8,9 +8,22 @@
                 android:topLeftRadius="14dp"
                 android:topRightRadius="14dp" />
             <solid android:color="@color/widget_row_bg" />
+        </shape>
+    </item>
+    <item android:bottom="-2dp">
+        <shape android:shape="rectangle">
+            <corners
+                android:bottomLeftRadius="0dp"
+                android:bottomRightRadius="0dp"
+                android:topLeftRadius="14dp"
+                android:topRightRadius="14dp" />
+            <gradient
+                android:angle="270"
+                android:endColor="@color/widget_station_c7_tint_bottom"
+                android:startColor="@color/widget_station_c7_tint_top" />
             <stroke
-                android:width="0.8dp"
-                android:color="@color/widget_row_border" />
+                android:width="0.9dp"
+                android:color="@color/widget_station_c7_border" />
             <padding
                 android:bottom="0dp"
                 android:left="0dp"
