@@ -5,17 +5,12 @@
             <corners
                 android:bottomLeftRadius="0dp"
                 android:bottomRightRadius="0dp"
-                android:topLeftRadius="16dp"
-                android:topRightRadius="16dp" />
-            <gradient
-                android:angle="270"
-                android:centerColor="@color/widget_row_bg_mid"
-                android:centerY="0.58"
-                android:endColor="@color/widget_row_bg_end"
-                android:startColor="@color/widget_station_c1_top" />
+                android:topLeftRadius="14dp"
+                android:topRightRadius="14dp" />
+            <solid android:color="@color/widget_row_bg" />
             <stroke
-                android:width="0.8dp"
-                android:color="@color/widget_station_c1_border" />
+                android:width="0.7dp"
+                android:color="@color/widget_row_border" />
             <padding
                 android:bottom="0dp"
                 android:left="0dp"
