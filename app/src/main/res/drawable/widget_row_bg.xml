@@ -4,6 +4,6 @@
     <corners android:radius="14dp" />
     <solid android:color="@color/widget_row_bg" />
     <stroke
-        android:width="0.7dp"
+        android:width="0.6dp"
         android:color="@color/widget_row_border" />
 </shape>

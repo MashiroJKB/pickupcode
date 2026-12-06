@@ -245,10 +245,10 @@ fun buildAndroidAppleContinuousRectPath(
  * Apple Concentric & Continuous Corners 圆角规范（全局统一单例缓存，零重组开销）
  */
 object AppleCorners {
-    val OuterCard = 24.dp
-    val InnerCard = 16.dp
-    val SmallElement = 12.dp
-    val MicroElement = 8.dp
+    val OuterCard = 22.dp
+    val InnerCard = 14.dp
+    val SmallElement = 10.dp
+    val MicroElement = 7.dp
     val Pill = 999.dp
 
     val OuterCardShape: Shape = AppleContinuousCornerShape(OuterCard)

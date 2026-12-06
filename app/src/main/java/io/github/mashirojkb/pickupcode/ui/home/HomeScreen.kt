@@ -105,6 +105,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 
 data class StationGroupSection(
@@ -1188,15 +1189,15 @@ private fun HistoryPackagesBannerCard(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(34.dp)
-                    .background(statusGreen, AppleCorners.SmallElementShape)
-                    .clip(AppleCorners.SmallElementShape)
+                    .size(32.dp)
+                    .clipAppleIconSquircle()
+                    .background(statusGreen)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.History,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))

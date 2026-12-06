@@ -273,7 +273,7 @@ object PickupShareHelper {
             val itemsHeight = group.items.sumOf { rowHeightFor(it).toDouble() }.toFloat() +
                 (group.items.size - 1).coerceAtLeast(0) * itemRowSpacing
             val cardH = cardInnerPad * 2f + groupHeaderH + groupHeaderBottomGap + itemsHeight
-            val outerCornerPx = 24f * dp
+            val outerCornerPx = 22f * dp
 
             val cardPath = buildAndroidAppleContinuousRectPath(
                 left = outerPad,
@@ -343,7 +343,7 @@ object PickupShareHelper {
             canvas.drawText(ellipsizedStation, titleStartX, stBaseY, stationTitlePaint)
 
             var rowY = cursorY + cardInnerPad + groupHeaderH + groupHeaderBottomGap
-            val innerCornerPx = 16f * dp
+            val innerCornerPx = 14f * dp
             group.items.forEach { item ->
                 val rh = rowHeightFor(item)
                 val rowRect = RectF(

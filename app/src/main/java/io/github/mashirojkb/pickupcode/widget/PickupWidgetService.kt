@@ -191,6 +191,17 @@ internal fun boldWidgetText(text: String): CharSequence {
     }
 }
 
+private fun widgetStationSpineDrawable(colorBucket: Int): Int = when (colorBucket) {
+    0 -> R.drawable.widget_station_spine_c0
+    1 -> R.drawable.widget_station_spine_c1
+    2 -> R.drawable.widget_station_spine_c2
+    3 -> R.drawable.widget_station_spine_c3
+    4 -> R.drawable.widget_station_spine_c4
+    5 -> R.drawable.widget_station_spine_c5
+    6 -> R.drawable.widget_station_spine_c6
+    else -> R.drawable.widget_station_spine_c7
+}
+
 internal fun buildWidgetItemRemoteViews(
     context: Context,
     row: WidgetDisplayRow
@@ -203,10 +214,11 @@ internal fun buildWidgetItemRemoteViews(
     }
     val views = RemoteViews(context.packageName, layoutRes)
 
-    // 极简无彩毛玻璃规范：零彩块/彩框，通过中性磨砂分组、发丝分割线与灰度字重清晰传达层级
+    // Apple iOS 26 Inset Grouped 风格（与主界面 1:1 同源）：纯白/深灰高对比卡片 + 左侧纵向快递房色标胶囊 + 发丝分割线
     if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
+        views.setImageViewResource(R.id.widget_item_station_bar, widgetStationSpineDrawable(row.colorBucket))
         views.setTextViewText(R.id.widget_item_station, boldWidgetText(row.stationHeaderText))
-        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 12f)
+        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 12.5f)
         views.setTextViewText(R.id.widget_item_group_count, boldWidgetText("${row.groupCount} 件"))
         views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 10.5f)
     }

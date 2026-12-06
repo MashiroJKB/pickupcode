@@ -5,16 +5,16 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_glass_bg"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="10dp">
 
-    <!-- 极简顶栏：纯中性字阶 + 右侧用户自定义 App 快捷入口 -->
+    <!-- Apple iOS 26 极简顶栏：纯中性字阶 + 右侧用户自定义 App 快捷入口（24dp 外圆角 - 10dp 内距 = 14dp 严格同心） -->
     <LinearLayout
         android:id="@+id/widget_header_bar"
         android:layout_width="match_parent"
-        android:layout_height="38dp"
+        android:layout_height="36dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="2dp">
+        android:paddingHorizontal="4dp">
 
         <LinearLayout
             android:id="@+id/widget_header_title_area"
@@ -108,12 +108,13 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- 顶栏下方极淡发丝分割线（参考 Apple Notes / GitHub 极简无彩小组件规范） -->
+    <!-- 顶栏下方 Apple 发丝分割线 -->
     <ImageView
         android:layout_width="match_parent"
-        android:layout_height="0.6dp"
-        android:layout_marginTop="6dp"
-        android:layout_marginBottom="8dp"
+        android:layout_height="0.5dp"
+        android:layout_marginHorizontal="2dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginBottom="7dp"
         android:background="@color/widget_divider"
         android:contentDescription="@null"
         android:importantForAccessibility="no" />

@@ -4,6 +4,6 @@
     <corners android:radius="999dp" />
     <solid android:color="@color/widget_btn_bg" />
     <stroke
-        android:width="0.75dp"
+        android:width="0.6dp"
         android:color="@color/widget_btn_border" />
 </shape>

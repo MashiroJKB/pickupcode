@@ -239,25 +239,24 @@ fun LiquidSegmentedControl(
     val innerPad = 3.dp
     val gapDp = 2.dp
     val gapPx = with(density) { gapDp.toPx() }
-    val innerRadiusPx = with(density) { 10.dp.toPx() }
 
-    // Apple iOS 原生 UISegmentedControl 配色：中性低饱和轨道 + 抬升纯白/高级灰滑块
-    val trackBg = if (isDark) Color(0xFF767680).copy(alpha = 0.24f) else Color(0xFF767680).copy(alpha = 0.12f)
-    val trackBorder = if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF1C1C1E).copy(alpha = 0.04f)
-    val thumbFill = if (isDark) Color(0xFF636366) else Color(0xFFFFFFFF)
+    // Apple iOS 26 原生全胶囊 UISegmentedControl：中性胶囊轨道 + 抬升纯白/高级灰同心胶囊滑块
+    val trackBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFE3E3E8)
+    val trackBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF1C1C1E).copy(alpha = 0.05f)
+    val thumbFill = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF)
     val thumbBorder = if (isDark) Color.White.copy(alpha = 0.12f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
-    val thumbShadow = if (isDark) Color.Black.copy(alpha = 0.30f) else Color(0xFF1C1C1E).copy(alpha = 0.10f)
+    val thumbShadow = if (isDark) Color.Black.copy(alpha = 0.32f) else Color(0xFF1C1C1E).copy(alpha = 0.09f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .background(color = trackBg, shape = AppleCorners.SmallElementShape)
-            .border(width = 0.5.dp, color = trackBorder, shape = AppleCorners.SmallElementShape)
-            .clip(AppleCorners.SmallElementShape)
+            .background(color = trackBg, shape = AppleCorners.PillShape)
+            .border(width = 0.6.dp, color = trackBorder, shape = AppleCorners.PillShape)
+            .clip(AppleCorners.PillShape)
             .padding(innerPad)
     ) {
-        // 滑动高对比抬升滑块（纯 Canvas draw 阶段绘制，保留原有物理弹簧动效不动，零重组零白框）
+        // 滑动高对比同心胶囊滑块（纯 Canvas draw 阶段绘制，保留原有物理弹簧动效不动，零重组零白框）
         Canvas(modifier = Modifier.matchParentSize()) {
             val (segW, offsetX) = computeSegmentedIndicatorGeometry(
                 trackWidthPx = size.width,
@@ -268,7 +267,8 @@ fun LiquidSegmentedControl(
             if (segW > 0f) {
                 val indicatorTopLeft = Offset(offsetX, 0f)
                 val indicatorSize = Size(segW, size.height)
-                val cr = CornerRadius(innerRadiusPx, innerRadiusPx)
+                val thumbRadius = size.height * 0.5f
+                val cr = CornerRadius(thumbRadius, thumbRadius)
                 drawRoundRect(
                     color = thumbShadow,
                     topLeft = Offset(offsetX, 1.dp.toPx()),
@@ -312,7 +312,7 @@ fun LiquidSegmentedControl(
                     modifier = Modifier
                         .weight(1f)
                         .height(height - innerPad * 2)
-                        .clip(AppleCorners.MicroElementShape)
+                        .clip(AppleCorners.PillShape)
                         .semantics { selected = isSelected }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
