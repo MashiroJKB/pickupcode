@@ -14,9 +14,9 @@ import androidx.compose.ui.unit.sp
 val PickupCodeMonospaceStyle = TextStyle(
     fontFamily = FontFamily.Default,
     fontWeight = FontWeight.ExtraBold,
-    fontSize = 21.sp,
-    lineHeight = 26.sp,
-    letterSpacing = 0.6.sp,
+    fontSize = 22.sp,
+    lineHeight = 27.sp,
+    letterSpacing = 0.4.sp,
     fontFeatureSettings = "tnum"
 )
 
@@ -41,9 +41,9 @@ val AppTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.4).sp
+        fontSize = 31.sp,
+        lineHeight = 37.sp,
+        letterSpacing = (-0.6).sp
     ),
     headlineMedium = DefaultM3Typography.headlineMedium.copy(fontFamily = FontFamily.Default),
     headlineSmall = DefaultM3Typography.headlineSmall.copy(fontFamily = FontFamily.Default),

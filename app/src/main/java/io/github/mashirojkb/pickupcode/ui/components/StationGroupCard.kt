@@ -76,10 +76,10 @@ import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
-import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import kotlin.math.PI
 import kotlin.math.abs
@@ -289,6 +289,11 @@ fun StationGroupCard(
         derivedStateOf { isExpanded || expandProgressState.value > 0.002f }
     }
 
+    val headerIconBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF1C1C1E).copy(alpha = 0.055f)
+    val headerIconTint = MaterialTheme.colorScheme.onSurfaceVariant
+    val countPillBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val countPillFg = if (isDark) Color(0xFFD1D1D6) else Color(0xFF48484A)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -298,18 +303,13 @@ fun StationGroupCard(
                 scaleX = transform.cardSquishScaleX
                 scaleY = transform.cardSquishScaleY
             }
-            .liquidGlass(
-                cornerRadius = AppleCorners.OuterCard,
-                tintColor = accentColor
-            )
-            .padding(14.dp)
+            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(AppleCorners.SmallElementShape)
                 .semantics {
                     stateDescription = if (isExpanded) "已展开" else "已收起"
                 }
@@ -319,13 +319,21 @@ fun StationGroupCard(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onToggleExpand()
                 }
-                .padding(horizontal = 4.dp, vertical = 4.dp)
+                .padding(start = 16.dp, end = 14.dp, top = 13.dp, bottom = 13.dp)
                 .heightIn(min = 32.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
+                // 快递房识别色标：克制聚焦于单处纵向胶囊，不污染整卡底色
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(19.dp)
+                        .background(accentColor, AppleCorners.PillShape)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
                         text = stationDisplayName,
@@ -353,18 +361,17 @@ fun StationGroupCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .background(accentColor, AppleCorners.PillShape)
-                        .border(0.75.dp, Color.White.copy(alpha = 0.32f), AppleCorners.PillShape)
+                        .background(countPillBg, AppleCorners.PillShape)
                         .clip(AppleCorners.PillShape)
-                        .padding(horizontal = 11.dp, vertical = 4.dp)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "${items.size} 件",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = accessibleOnAccentColor(accentColor),
+                        color = countPillFg,
                         softWrap = false,
                         maxLines = 1
                     )
@@ -395,8 +402,7 @@ fun StationGroupCard(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(30.dp)
-                                    .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
-                                    .border(0.75.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
+                                    .background(headerIconBg, CircleShape)
                                     .clip(CircleShape)
                                     .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -406,7 +412,7 @@ fun StationGroupCard(
                                 Icon(
                                     imageVector = Icons.Rounded.DoneAll,
                                     contentDescription = "一键已取$stationDisplayName",
-                                    tint = accentColor,
+                                    tint = headerIconTint,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -416,8 +422,7 @@ fun StationGroupCard(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(30.dp)
-                                .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
-                                .border(0.75.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
+                                .background(headerIconBg, CircleShape)
                                 .clip(CircleShape)
                                 .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -427,7 +432,7 @@ fun StationGroupCard(
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = "添加取件码到$stationDisplayName",
-                                tint = accentColor,
+                                tint = headerIconTint,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -441,8 +446,7 @@ fun StationGroupCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(30.dp)
-                        .background(accentColor.copy(alpha = if (isDark) 0.18f else 0.13f), CircleShape)
-                        .border(0.75.dp, accentColor.copy(alpha = if (isDark) 0.30f else 0.22f), CircleShape)
+                        .background(headerIconBg, CircleShape)
                         .clip(CircleShape)
                         .semantics {
                             role = Role.Button
@@ -470,10 +474,10 @@ fun StationGroupCard(
                             lineTo(cx - halfBase, cy + radius * 0.5f)
                             close()
                         }
-                        drawPath(path = path, color = accentColor, style = Fill)
+                        drawPath(path = path, color = headerIconTint, style = Fill)
                         drawPath(
                             path = path,
-                            color = accentColor,
+                            color = headerIconTint,
                             style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round)
                         )
                     }
@@ -508,12 +512,10 @@ fun StationGroupCard(
                     }
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    for (item in items) {
+                    AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                    items.forEachIndexed { index, item ->
                         key(item.id) {
                             PickupItemCard(
                                 item = item,
@@ -525,6 +527,9 @@ fun StationGroupCard(
                                 onClickMoreActions = { onClickMoreActions(item) },
                                 onClickProductRemark = { onClickProductRemark(item) }
                             )
+                            if (index < items.lastIndex) {
+                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                            }
                         }
                     }
                 }
@@ -564,20 +569,27 @@ fun PickupItemCard(
         label = "check_circle_scale"
     )
 
+    val rowSelectionBg by animateColorAsState(
+        targetValue = if (isSelected) {
+            activeCheckColor.copy(alpha = if (isDark) 0.14f else 0.07f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "pickup_row_selection_bg"
+    )
+
     val codeFontSize = when {
-        item.code.length >= 14 -> 18.sp
-        item.code.length >= 11 -> 20.sp
-        else -> 22.sp
+        item.code.length >= 14 -> 19.sp
+        item.code.length >= 11 -> 21.sp
+        else -> 23.sp
     }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassInnerCard(
-                cornerRadius = AppleCorners.InnerCard,
-                accentTint = if (isSelected) activeCheckColor else accentColor
-            )
+            .background(rowSelectionBg)
             .combinedClickable(
                 onClick = {
                     haptic.performHapticFeedback(
@@ -598,20 +610,20 @@ fun PickupItemCard(
             )
             .padding(
                 start = 16.dp,
-                end = 4.dp,
-                top = 10.dp,
-                bottom = 10.dp
+                end = 6.dp,
+                top = 12.dp,
+                bottom = 12.dp
             )
     ) {
 
-        // 左侧多选圆形勾选框
+        // 左侧 Apple Reminders 风格圆形勾选框
         val checkFillColor by animateColorAsState(
             targetValue = if (isSelected) activeCheckColor else Color.Transparent,
             animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
             label = "check_circle_fill"
         )
         val checkBorderColor by animateColorAsState(
-            targetValue = if (isSelected) activeCheckColor else accentColor.copy(alpha = 0.65f),
+            targetValue = if (isSelected) activeCheckColor else accentColor.copy(alpha = if (isDark) 0.85f else 0.78f),
             animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
             label = "check_circle_border"
         )
@@ -619,7 +631,7 @@ fun PickupItemCard(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .scale(checkScale)
-                .size(28.dp)
+                .size(26.dp)
                 .background(color = checkFillColor, shape = CircleShape)
                 .border(
                     width = 2.dp,
@@ -655,14 +667,14 @@ fun PickupItemCard(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
                     tint = accessibleOnAccentColor(activeCheckColor),
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(14.dp))
 
-        // 中部：取件码与商品备注
+        // 中部：高对比特粗取件码与克制商品备注
         Column(
             modifier = Modifier.weight(1f)
         ) {
@@ -676,7 +688,7 @@ fun PickupItemCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -690,15 +702,15 @@ fun PickupItemCard(
             ) {
                 val hasRemark = item.productName.isNotBlank()
                 Text(
-                    text = if (hasRemark) item.productName else "点击备注商品",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (hasRemark) FontWeight.SemiBold else FontWeight.Medium,
-                        fontSize = 12.sp
+                    text = if (hasRemark) item.productName else "添加商品备注",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (hasRemark) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 13.sp
                     ),
                     color = if (hasRemark) {
-                        MaterialTheme.colorScheme.onSurface
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
-                        accentColor
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -708,7 +720,7 @@ fun PickupItemCard(
                 Icon(
                     imageVector = Icons.Rounded.EditNote,
                     contentDescription = "备注商品",
-                    tint = accentColor,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
                     modifier = Modifier.size(15.dp)
                 )
             }
@@ -728,7 +740,7 @@ fun PickupItemCard(
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
                 contentDescription = "更多操作",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 modifier = Modifier.size(20.dp)
             )
         }

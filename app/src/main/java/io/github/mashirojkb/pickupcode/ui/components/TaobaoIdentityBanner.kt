@@ -15,7 +15,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -316,12 +315,14 @@ fun CompactIdentityCodeBar(
         modifier = modifier
             .fillMaxWidth()
             .liquidGlass(cornerRadius = AppleCorners.OuterCard)
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Text(
             text = "身份码/取件码",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             softWrap = false,
             maxLines = 1
         )
@@ -412,10 +413,7 @@ fun IdentityCodeBanner(
         modifier = modifier
             .fillMaxWidth()
             .scale(scale)
-            .liquidGlass(
-                cornerRadius = AppleCorners.OuterCard,
-                tintColor = type.primaryColor
-            )
+            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
             .pointerInput(type) {
                 detectTapGestures(
                     onPress = {
@@ -494,13 +492,8 @@ fun IdentityCodeBanner(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .background(brush = brandGradient, shape = AppleCorners.SmallElementShape)
-                    .border(
-                        width = 0.8.dp,
-                        color = Color.White.copy(alpha = 0.34f),
-                        shape = AppleCorners.SmallElementShape
-                    )
-                    .clip(AppleCorners.SmallElementShape)
+                    .background(brush = brandGradient, shape = AppleCorners.PillShape)
+                    .clip(AppleCorners.PillShape)
                     .appleBounceClick(pressedScale = 0.94f, highlightAlpha = 0.16f) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         TaobaoDeepLinkLauncher.launchIdentityCode(
@@ -509,7 +502,7 @@ fun IdentityCodeBanner(
                             onFeedbackMessage = latestFeedback
                         )
                     }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = "打开",
