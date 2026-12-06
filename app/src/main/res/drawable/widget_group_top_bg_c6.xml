@@ -5,8 +5,8 @@
             <corners
                 android:bottomLeftRadius="0dp"
                 android:bottomRightRadius="0dp"
-                android:topLeftRadius="14dp"
-                android:topRightRadius="14dp" />
+                android:topLeftRadius="12dp"
+                android:topRightRadius="12dp" />
             <solid android:color="@color/widget_row_bg" />
         </shape>
     </item>
@@ -15,8 +15,8 @@
             <corners
                 android:bottomLeftRadius="0dp"
                 android:bottomRightRadius="0dp"
-                android:topLeftRadius="14dp"
-                android:topRightRadius="14dp" />
+                android:topLeftRadius="12dp"
+                android:topRightRadius="12dp" />
             <gradient
                 android:angle="270"
                 android:endColor="@color/widget_station_c6_tint_bottom"

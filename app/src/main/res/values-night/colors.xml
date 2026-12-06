@@ -9,11 +9,14 @@
     <color name="widget_glass_sheen">#1AFFFFFF</color>
     <color name="widget_glass_border">#38FFFFFF</color>
     <color name="widget_row_bg">#96242938</color>
-    <color name="widget_group_divider">#1FFFFFFF</color>
+    <color name="widget_inner_card_bg_start">#CC2D3242</color>
+    <color name="widget_inner_card_bg_end">#BD232735</color>
+    <color name="widget_inner_card_border">#24FFFFFF</color>
     <color name="widget_text_primary">#FFF8FAFC</color>
     <color name="widget_text_secondary">#FF94A3B8</color>
     <color name="widget_accent_blue">#FF0A84FF</color>
     <color name="widget_accent_green">#FF239641</color>
+    <color name="widget_accent_green_end">#FF1C7E36</color>
     <color name="widget_pill_on_bright">#FF0F172A</color>
     <!-- 与主界面 Color.kt stationAccentColor(isDark=true) 对齐的 8 组快递房微染毛玻璃与件数徽章色板 -->
     <color name="widget_station_c0_accent">#FFFFD60A</color>

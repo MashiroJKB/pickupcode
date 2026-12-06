@@ -12,16 +12,17 @@
         android:layout_height="wrap_content"
         android:background="@drawable/widget_row_bg_c1"
         android:orientation="vertical"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="8dp"
         android:paddingTop="8dp"
-        android:paddingBottom="9dp">
+        android:paddingBottom="8dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="5dp"
+            android:layout_marginBottom="6dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="3dp">
 
             <TextView
                 android:id="@+id/widget_item_station"
@@ -46,20 +47,24 @@
                 android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:paddingHorizontal="7dp"
-                android:paddingVertical="2dp"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2.5dp"
                 android:text="1 件"
                 android:textColor="#FFFFFFFF"
                 android:textFontWeight="700"
-                android:textSize="10dp"
+                android:textSize="11dp"
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- 内层独立偏白/深灰磨砂子卡片（与 APP 主界面 StationGroupCard 双层嵌套结构 1:1 一致） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/widget_inner_item_bg"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="7dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -91,8 +96,9 @@
                     android:ellipsize="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:textColor="@color/widget_text_secondary"
-                    android:textSize="11dp"
+                    android:textColor="@color/widget_text_primary"
+                    android:textFontWeight="600"
+                    android:textSize="11.5dp"
                     android:visibility="gone" />
             </LinearLayout>
 
