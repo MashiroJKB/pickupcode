@@ -4,25 +4,24 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingBottom="5dp">
+    android:paddingBottom="6dp">
 
     <LinearLayout
         android:id="@+id/widget_item_card_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/widget_row_bg_c1"
+        android:background="@drawable/widget_row_bg"
         android:orientation="vertical"
-        android:paddingHorizontal="6dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="6dp">
+        android:paddingHorizontal="12dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="9dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="5dp"
+            android:layout_marginBottom="4dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="4dp">
+            android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/widget_item_station"
@@ -33,9 +32,9 @@
                 android:includeFontPadding="true"
                 android:maxLines="1"
                 android:text="1号快递房"
-                android:textColor="@color/widget_text_primary"
+                android:textColor="@color/widget_text_station"
                 android:textFontWeight="700"
-                android:textSize="13dp"
+                android:textSize="12dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -43,29 +42,24 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/widget_count_pill_bg_c1"
+                android:background="@drawable/widget_count_pill_bg"
                 android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:paddingHorizontal="8dp"
+                android:paddingHorizontal="7dp"
                 android:paddingVertical="2dp"
                 android:text="1 件"
-                android:textColor="#FFFFFFFF"
+                android:textColor="@color/widget_pill_text"
                 android:textFontWeight="700"
-                android:textSize="11dp"
+                android:textSize="10.5dp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- 内层独立左微染磨砂子卡片（10dp 圆角与 16dp 外卡严格同心，与主界面 liquidGlassInnerCard 1:1 一致） -->
         <LinearLayout
-            android:id="@+id/widget_item_inner_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/widget_inner_item_bg_c1"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="6dp">
+            android:orientation="horizontal">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -86,20 +80,20 @@
                     android:text="1-2-3045"
                     android:textColor="@color/widget_text_primary"
                     android:textFontWeight="800"
-                    android:textSize="17.5dp"
+                    android:textSize="18dp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/widget_item_product"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="1.5dp"
+                    android:layout_marginTop="2dp"
                     android:ellipsize="end"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:textColor="@color/widget_text_primary"
-                    android:textFontWeight="600"
-                    android:textSize="11dp"
+                    android:textColor="@color/widget_text_secondary"
+                    android:textFontWeight="500"
+                    android:textSize="11.5dp"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -111,10 +105,10 @@
                 android:background="@drawable/widget_btn_done"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="11dp"
                 android:paddingVertical="5.5dp"
                 android:text="已取"
-                android:textColor="#FFFFFFFF"
+                android:textColor="@color/widget_btn_text"
                 android:textFontWeight="700"
                 android:textSize="11dp"
                 android:textStyle="bold" />

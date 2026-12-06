@@ -5,14 +5,13 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_glass_bg"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:padding="12dp">
 
-    <!-- 顶部栏：38dp 紧凑光学居中高度，给下方双层嵌套取件码列表腾出完整展示 3 张卡片的纵向空间 -->
+    <!-- 极简顶栏：纯中性字阶 + 右侧用户自定义 App 快捷入口 -->
     <LinearLayout
         android:id="@+id/widget_header_bar"
         android:layout_width="match_parent"
         android:layout_height="38dp"
-        android:layout_marginBottom="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="2dp">
@@ -49,8 +48,8 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="待取 0 件"
-                android:textColor="@color/widget_accent_blue"
-                android:textFontWeight="700"
+                android:textColor="@color/widget_text_secondary"
+                android:textFontWeight="600"
                 android:textSize="12dp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -109,7 +108,17 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- 列表容器：14dp 同心圆角轮廓裁切 + 纵向柔化渐隐，确保上下滚动或未显全的取件码条过渡边缘圆润无直角硬切 -->
+    <!-- 顶栏下方极淡发丝分割线（参考 Apple Notes / GitHub 极简无彩小组件规范） -->
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="0.6dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginBottom="8dp"
+        android:background="@color/widget_divider"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no" />
+
+    <!-- 列表容器：14dp 同心圆角轮廓裁切 + 纵向柔化渐隐 -->
     <FrameLayout
         android:id="@+id/widget_list_container"
         android:layout_width="match_parent"

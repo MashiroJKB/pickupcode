@@ -3,7 +3,6 @@ package io.github.mashirojkb.pickupcode.widget
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
-import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StyleSpan
@@ -11,7 +10,6 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
-import androidx.core.content.ContextCompat
 import io.github.mashirojkb.pickupcode.PickupApplication
 import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
@@ -204,47 +202,19 @@ internal fun buildWidgetItemRemoteViews(
         WidgetRowPosition.GROUP_BOTTOM -> R.layout.widget_pickup_item_group_bottom
     }
     val views = RemoteViews(context.packageName, layoutRes)
-    val bucket = row.colorBucket.coerceIn(0, 7)
 
-    // 1:1 复刻 APP 主界面 StationGroupCard 的双层嵌套液态玻璃（三段微染外卡 + 左微染右纯白磨砂内卡）
-    when (row.position) {
-        WidgetRowPosition.SINGLE -> {
-            views.setInt(R.id.widget_item_card_container, "setBackgroundResource", widgetSingleBgRes(bucket))
-        }
-        WidgetRowPosition.GROUP_TOP -> {
-            views.setInt(R.id.widget_item_root, "setBackgroundResource", widgetGroupTopBgRes(bucket))
-        }
-        WidgetRowPosition.GROUP_MIDDLE -> {
-            views.setInt(R.id.widget_item_root, "setBackgroundResource", widgetGroupMiddleBgRes(bucket))
-        }
-        WidgetRowPosition.GROUP_BOTTOM -> {
-            views.setInt(R.id.widget_item_card_container, "setBackgroundResource", widgetGroupBottomBgRes(bucket))
-        }
-    }
-    views.setInt(R.id.widget_item_inner_card, "setBackgroundResource", widgetInnerItemBgRes(bucket))
-
+    // 极简无彩毛玻璃规范：零彩块/彩框，通过中性磨砂分组、发丝分割线与灰度字重清晰传达层级
     if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
-        val countPillBgRes = widgetCountPillBgRes(bucket)
-        val countPillTextColorRes = widgetCountPillTextColorRes(bucket)
-
-        views.setInt(R.id.widget_item_group_count, "setBackgroundResource", countPillBgRes)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            views.setColor(R.id.widget_item_group_count, "setTextColor", countPillTextColorRes)
-        } else {
-            views.setTextColor(R.id.widget_item_group_count, ContextCompat.getColor(context, countPillTextColorRes))
-        }
-
-        // 与 APP 主界面 StationGroupCard 统一：高对比主文字色 + 加粗快递房名称，由右侧彩色胶囊承载色标
         views.setTextViewText(R.id.widget_item_station, boldWidgetText(row.stationHeaderText))
-        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 13f)
+        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 12f)
         views.setTextViewText(R.id.widget_item_group_count, boldWidgetText("${row.groupCount} 件"))
-        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 11f)
+        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 10.5f)
     }
 
     val codeFontSizeDp = when {
-        row.code.length >= 14 -> 14.5f
-        row.code.length >= 11 -> 16f
-        else -> 17.5f
+        row.code.length >= 14 -> 15f
+        row.code.length >= 11 -> 16.5f
+        else -> 18f
     }
     views.setTextViewText(R.id.widget_item_code, boldWidgetText(row.code))
     views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
@@ -253,7 +223,7 @@ internal fun buildWidgetItemRemoteViews(
 
     if (row.productName.isNotBlank()) {
         views.setTextViewText(R.id.widget_item_product, row.productName.trim())
-        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11f)
+        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
         views.setViewVisibility(R.id.widget_item_product, View.VISIBLE)
     } else {
         views.setViewVisibility(R.id.widget_item_product, View.GONE)
@@ -274,77 +244,6 @@ internal fun buildWidgetItemRemoteViews(
     views.setOnClickFillInIntent(R.id.widget_item_btn_done, doneFillIn)
 
     return views
-}
-
-private fun widgetSingleBgRes(bucket: Int): Int = when (bucket) {
-    0 -> R.drawable.widget_row_bg_c0
-    1 -> R.drawable.widget_row_bg_c1
-    2 -> R.drawable.widget_row_bg_c2
-    3 -> R.drawable.widget_row_bg_c3
-    4 -> R.drawable.widget_row_bg_c4
-    5 -> R.drawable.widget_row_bg_c5
-    6 -> R.drawable.widget_row_bg_c6
-    else -> R.drawable.widget_row_bg_c7
-}
-
-private fun widgetGroupTopBgRes(bucket: Int): Int = when (bucket) {
-    0 -> R.drawable.widget_group_top_bg_c0
-    1 -> R.drawable.widget_group_top_bg_c1
-    2 -> R.drawable.widget_group_top_bg_c2
-    3 -> R.drawable.widget_group_top_bg_c3
-    4 -> R.drawable.widget_group_top_bg_c4
-    5 -> R.drawable.widget_group_top_bg_c5
-    6 -> R.drawable.widget_group_top_bg_c6
-    else -> R.drawable.widget_group_top_bg_c7
-}
-
-private fun widgetGroupMiddleBgRes(bucket: Int): Int = when (bucket) {
-    0 -> R.drawable.widget_group_middle_bg_c0
-    1 -> R.drawable.widget_group_middle_bg_c1
-    2 -> R.drawable.widget_group_middle_bg_c2
-    3 -> R.drawable.widget_group_middle_bg_c3
-    4 -> R.drawable.widget_group_middle_bg_c4
-    5 -> R.drawable.widget_group_middle_bg_c5
-    6 -> R.drawable.widget_group_middle_bg_c6
-    else -> R.drawable.widget_group_middle_bg_c7
-}
-
-private fun widgetGroupBottomBgRes(bucket: Int): Int = when (bucket) {
-    0 -> R.drawable.widget_group_bottom_bg_c0
-    1 -> R.drawable.widget_group_bottom_bg_c1
-    2 -> R.drawable.widget_group_bottom_bg_c2
-    3 -> R.drawable.widget_group_bottom_bg_c3
-    4 -> R.drawable.widget_group_bottom_bg_c4
-    5 -> R.drawable.widget_group_bottom_bg_c5
-    6 -> R.drawable.widget_group_bottom_bg_c6
-    else -> R.drawable.widget_group_bottom_bg_c7
-}
-
-private fun widgetInnerItemBgRes(bucket: Int): Int = when (bucket) {
-    0 -> R.drawable.widget_inner_item_bg_c0
-    1 -> R.drawable.widget_inner_item_bg_c1
-    2 -> R.drawable.widget_inner_item_bg_c2
-    3 -> R.drawable.widget_inner_item_bg_c3
-    4 -> R.drawable.widget_inner_item_bg_c4
-    5 -> R.drawable.widget_inner_item_bg_c5
-    6 -> R.drawable.widget_inner_item_bg_c6
-    else -> R.drawable.widget_inner_item_bg_c7
-}
-
-private fun widgetCountPillTextColorRes(bucket: Int): Int = when (bucket) {
-    0, 2, 3, 5 -> R.color.widget_pill_on_bright
-    else -> android.R.color.white
-}
-
-private fun widgetCountPillBgRes(bucket: Int): Int = when (bucket) {
-    0 -> R.drawable.widget_count_pill_bg_c0
-    1 -> R.drawable.widget_count_pill_bg_c1
-    2 -> R.drawable.widget_count_pill_bg_c2
-    3 -> R.drawable.widget_count_pill_bg_c3
-    4 -> R.drawable.widget_count_pill_bg_c4
-    5 -> R.drawable.widget_count_pill_bg_c5
-    6 -> R.drawable.widget_count_pill_bg_c6
-    else -> R.drawable.widget_count_pill_bg_c7
 }
 
 class PickupWidgetService : RemoteViewsService() {
