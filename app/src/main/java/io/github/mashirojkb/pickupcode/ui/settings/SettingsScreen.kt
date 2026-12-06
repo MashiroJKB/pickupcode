@@ -152,6 +152,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
+import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
@@ -213,9 +214,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.4.11" }
+            info.versionName.orEmpty().ifBlank { "3.4.12" }
         } catch (_: Exception) {
-            "3.4.11"
+            "3.4.12"
         }
     }
 
@@ -333,7 +334,7 @@ fun SettingsScreen(
             }
         }
 
-        // 0. 取件码排序方式（iOS Inset Grouped 分组头 + 原生分段控制器）
+        // 0. 取件码排序方式（iOS 26 原生全胶囊分段控制器，消除多余外框与突兀直角嵌套）
         item(key = "pickup_sort_mode_card") {
             val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
             val sortOptions = remember { PickupSortMode.entries.map { it.displayName } }
@@ -343,21 +344,15 @@ fun SettingsScreen(
                     .fillMaxWidth()
             ) {
                 SettingsSectionHeader(title = "取件码排序方式")
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlass(cornerRadius = AppleCorners.OuterCard)
-                        .padding(12.dp)
-                ) {
-                    LiquidSegmentedControl(
-                        options = sortOptions,
-                        selectedIndex = PickupSortMode.entries.indexOf(settings.pickupSortMode).coerceAtLeast(0),
-                        onSelectIndex = { idx ->
-                            PickupSortMode.entries.getOrNull(idx)?.let(onSelectPickupSortMode)
-                        },
-                        accentColor = blueAccent
-                    )
-                }
+                LiquidSegmentedControl(
+                    options = sortOptions,
+                    selectedIndex = PickupSortMode.entries.indexOf(settings.pickupSortMode).coerceAtLeast(0),
+                    onSelectIndex = { idx ->
+                        PickupSortMode.entries.getOrNull(idx)?.let(onSelectPickupSortMode)
+                    },
+                    accentColor = blueAccent,
+                    height = 42.dp
+                )
             }
         }
 
@@ -1536,14 +1531,14 @@ private fun AppleSettingsIconBadge(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(28.dp)
-            .background(containerColor, AppleCorners.MicroElementShape)
-            .clip(AppleCorners.MicroElementShape)
+            .clipAppleIconSquircle()
+            .background(containerColor)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(16.dp)
         )
     }
 }

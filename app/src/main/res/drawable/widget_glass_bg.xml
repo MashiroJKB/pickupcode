@@ -24,7 +24,7 @@
         <shape android:shape="rectangle">
             <corners android:radius="24dp" />
             <stroke
-                android:width="0.75dp"
+                android:width="0.6dp"
                 android:color="@color/widget_glass_border" />
         </shape>
     </item>
