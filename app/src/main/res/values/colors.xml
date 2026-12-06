@@ -12,16 +12,17 @@
     <color name="widget_row_border">#78FFFFFF</color>
     <color name="widget_group_divider">#1F0F172A</color>
     <color name="widget_text_primary">#FF0F172A</color>
-    <color name="widget_text_secondary">#FF64748B</color>
+    <color name="widget_text_secondary">#FF526071</color>
     <color name="widget_accent_blue">#FF007AFF</color>
-    <color name="widget_accent_green">#FF34C759</color>
-    <!-- 与主界面 Color.kt stationAccentColor 对齐的 8 组快递房标题与件数徽章强调色 -->
-    <color name="widget_station_c0_accent">#FFD97706</color>
+    <color name="widget_accent_green">#FF248A3D</color>
+    <color name="widget_pill_on_bright">#FFFFFFFF</color>
+    <!-- 与主界面 Color.kt stationAccentColor 对齐的 8 组快递房件数徽章强调色 -->
+    <color name="widget_station_c0_accent">#FFB85D00</color>
     <color name="widget_station_c1_accent">#FF007AFF</color>
-    <color name="widget_station_c2_accent">#FF28B446</color>
-    <color name="widget_station_c3_accent">#FFFF8800</color>
+    <color name="widget_station_c2_accent">#FF248A3D</color>
+    <color name="widget_station_c3_accent">#FFC95B00</color>
     <color name="widget_station_c4_accent">#FF5856D6</color>
-    <color name="widget_station_c5_accent">#FF0099B8</color>
+    <color name="widget_station_c5_accent">#FF00829E</color>
     <color name="widget_station_c6_accent">#FF9B38D0</color>
-    <color name="widget_station_c7_accent">#FFE8254D</color>
+    <color name="widget_station_c7_accent">#FFD91F47</color>
 </resources>

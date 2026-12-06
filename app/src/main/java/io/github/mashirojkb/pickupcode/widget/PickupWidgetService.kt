@@ -2,7 +2,11 @@ package io.github.mashirojkb.pickupcode.widget
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
 import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -178,6 +182,17 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
         }
     }
 
+/**
+ * 为桌面小组件 RemoteViews 文本施加跨进程可序列化的 StyleSpan(Typeface.BOLD)：
+ * 搭配 XML `textFontWeight` 双重保障，确保在各厂商桌面与第三方系统自定义字体下仍与 APP 主界面加粗视觉一致。
+ */
+internal fun boldWidgetText(text: String): CharSequence {
+    if (text.isEmpty()) return text
+    return SpannableString(text).apply {
+        setSpan(StyleSpan(Typeface.BOLD), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+}
+
 internal fun buildWidgetItemRemoteViews(
     context: Context,
     row: WidgetDisplayRow
@@ -192,24 +207,31 @@ internal fun buildWidgetItemRemoteViews(
 
     if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
         val bucket = row.colorBucket.coerceIn(0, 7)
-        val accentColorRes = widgetStationAccentColorRes(bucket)
         val countPillBgRes = widgetCountPillBgRes(bucket)
+        val countPillTextColorRes = widgetCountPillTextColorRes(bucket)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            views.setColor(R.id.widget_item_station, "setTextColor", accentColorRes)
-        } else {
-            views.setTextColor(R.id.widget_item_station, ContextCompat.getColor(context, accentColorRes))
-        }
         views.setInt(R.id.widget_item_group_count, "setBackgroundResource", countPillBgRes)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColor(R.id.widget_item_group_count, "setTextColor", countPillTextColorRes)
+        } else {
+            views.setTextColor(R.id.widget_item_group_count, ContextCompat.getColor(context, countPillTextColorRes))
+        }
 
-        views.setTextViewText(R.id.widget_item_station, row.stationHeaderText)
-        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 11f)
-        views.setTextViewText(R.id.widget_item_group_count, "${row.groupCount} 件")
+        // 与 APP 主界面 StationGroupCard 统一：高对比主文字色 + 加粗快递房名称，由右侧彩色胶囊承载色标
+        views.setTextViewText(R.id.widget_item_station, boldWidgetText(row.stationHeaderText))
+        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 13f)
+        views.setTextViewText(R.id.widget_item_group_count, boldWidgetText("${row.groupCount} 件"))
         views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 10f)
     }
 
-    views.setTextViewText(R.id.widget_item_code, row.code)
-    views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, 17f)
+    val codeFontSizeDp = when {
+        row.code.length >= 14 -> 15f
+        row.code.length >= 11 -> 16.5f
+        else -> 18f
+    }
+    views.setTextViewText(R.id.widget_item_code, boldWidgetText(row.code))
+    views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
+    views.setTextViewText(R.id.widget_item_btn_done, boldWidgetText("已取"))
     views.setTextViewTextSize(R.id.widget_item_btn_done, TypedValue.COMPLEX_UNIT_DIP, 11f)
 
     if (row.productName.isNotBlank()) {
@@ -237,15 +259,9 @@ internal fun buildWidgetItemRemoteViews(
     return views
 }
 
-private fun widgetStationAccentColorRes(bucket: Int): Int = when (bucket) {
-    0 -> R.color.widget_station_c0_accent
-    1 -> R.color.widget_station_c1_accent
-    2 -> R.color.widget_station_c2_accent
-    3 -> R.color.widget_station_c3_accent
-    4 -> R.color.widget_station_c4_accent
-    5 -> R.color.widget_station_c5_accent
-    6 -> R.color.widget_station_c6_accent
-    else -> R.color.widget_station_c7_accent
+private fun widgetCountPillTextColorRes(bucket: Int): Int = when (bucket) {
+    0, 2, 3, 5 -> R.color.widget_pill_on_bright
+    else -> android.R.color.white
 }
 
 private fun widgetCountPillBgRes(bucket: Int): Int = when (bucket) {

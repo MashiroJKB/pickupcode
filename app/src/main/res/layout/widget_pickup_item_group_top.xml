@@ -30,8 +30,9 @@
                 android:includeFontPadding="true"
                 android:maxLines="1"
                 android:text="1号快递房"
-                android:textColor="@color/widget_accent_blue"
-                android:textSize="11dp"
+                android:textColor="@color/widget_text_primary"
+                android:textFontWeight="700"
+                android:textSize="13dp"
                 android:textStyle="bold" />
 
             <TextView
@@ -40,12 +41,14 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:background="@drawable/widget_count_pill_bg_c1"
+                android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:paddingHorizontal="7dp"
                 android:paddingVertical="2dp"
                 android:text="2 件"
                 android:textColor="#FFFFFFFF"
+                android:textFontWeight="700"
                 android:textSize="10dp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -68,11 +71,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
                     android:includeFontPadding="false"
+                    android:letterSpacing="0.03"
                     android:maxLines="1"
                     android:text="1-2-3045"
                     android:textColor="@color/widget_text_primary"
-                    android:textSize="17dp"
+                    android:textFontWeight="800"
+                    android:textSize="18dp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -100,6 +106,7 @@
                 android:paddingVertical="6dp"
                 android:text="已取"
                 android:textColor="#FFFFFFFF"
+                android:textFontWeight="700"
                 android:textSize="11dp"
                 android:textStyle="bold" />
         </LinearLayout>
