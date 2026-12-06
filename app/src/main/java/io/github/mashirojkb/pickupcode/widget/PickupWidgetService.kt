@@ -237,7 +237,7 @@ internal fun buildWidgetItemRemoteViews(
         views.setTextViewText(R.id.widget_item_station, boldWidgetText(row.stationHeaderText))
         views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 13f)
         views.setTextViewText(R.id.widget_item_group_count, boldWidgetText("${row.groupCount} 件"))
-        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 10f)
+        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 11f)
     }
 
     val codeFontSizeDp = when {
@@ -252,7 +252,7 @@ internal fun buildWidgetItemRemoteViews(
 
     if (row.productName.isNotBlank()) {
         views.setTextViewText(R.id.widget_item_product, row.productName.trim())
-        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11f)
+        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
         views.setViewVisibility(R.id.widget_item_product, View.VISIBLE)
     } else {
         views.setViewVisibility(R.id.widget_item_product, View.GONE)

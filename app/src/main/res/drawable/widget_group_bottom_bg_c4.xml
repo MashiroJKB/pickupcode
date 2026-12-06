@@ -3,8 +3,8 @@
     <item android:top="-2dp">
         <shape android:shape="rectangle">
             <corners
-                android:bottomLeftRadius="14dp"
-                android:bottomRightRadius="14dp"
+                android:bottomLeftRadius="12dp"
+                android:bottomRightRadius="12dp"
                 android:topLeftRadius="0dp"
                 android:topRightRadius="0dp" />
             <solid android:color="@color/widget_row_bg" />
@@ -13,8 +13,8 @@
     <item android:top="-2dp">
         <shape android:shape="rectangle">
             <corners
-                android:bottomLeftRadius="14dp"
-                android:bottomRightRadius="14dp"
+                android:bottomLeftRadius="12dp"
+                android:bottomRightRadius="12dp"
                 android:topLeftRadius="0dp"
                 android:topRightRadius="0dp" />
             <solid android:color="@color/widget_station_c4_tint_bottom" />

@@ -324,45 +324,54 @@ fun Modifier.liquidGlass(
                     cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
                 )
             }
-            // 源自 Kyant0/AndroidLiquidGlass 的 45° 斜角镜面双色折射描边（左上晶亮高光 → 中腰通透 → 右下柔和回光）
+            // 有色卡片采用纯同色系柔和融合描边（杜绝 86% 纯白线导致外沿发白）；无色中性卡片保留 45° 玻璃折射高光
             val diagonalSpecularBorder = Brush.linearGradient(
                 colorStops = if (tintColor != Color.Unspecified) {
-                    arrayOf(
-                        0.00f to if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.86f),
-                        0.28f to tintColor.copy(alpha = if (isDark) 0.30f else 0.22f),
-                        0.68f to if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFFCBD5E1).copy(alpha = 0.42f),
-                        1.00f to if (isDark) tintColor.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.62f)
-                    )
+                    if (isDark) {
+                        arrayOf(
+                            0.00f to tintColor.copy(alpha = 0.34f),
+                            0.45f to tintColor.copy(alpha = 0.16f),
+                            0.78f to Color.White.copy(alpha = 0.06f),
+                            1.00f to tintColor.copy(alpha = 0.22f)
+                        )
+                    } else {
+                        arrayOf(
+                            0.00f to tintColor.copy(alpha = 0.22f),
+                            0.42f to tintColor.copy(alpha = 0.14f),
+                            0.76f to Color(0xFFCBD5E1).copy(alpha = 0.38f),
+                            1.00f to tintColor.copy(alpha = 0.16f)
+                        )
+                    }
                 } else {
                     arrayOf(
-                        0.00f to if (isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.96f),
-                        0.36f to if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f),
+                        0.00f to if (isDark) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.92f),
+                        0.36f to if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.50f),
                         0.72f to if (isDark) Color.White.copy(alpha = 0.05f) else Color(0xFFCBD5E1).copy(alpha = 0.44f),
-                        1.00f to if (isDark) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.72f)
+                        1.00f to if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.68f)
                     )
                 },
                 start = Offset.Zero,
                 end = Offset(w, h)
             )
-            // 顶部玻璃内倒角柔光带（28dp 柔和白光渐隐，强化玻璃厚度层次感且零离屏开销）
+            // 仅无色中性卡片叠加顶部柔和白光带；有色卡片不叠加白雾，避免冲淡顶部彩色渐变或产生泛白顶边
             val topSheenHeight = minOf(h * 0.42f, 28.dp.toPx()).coerceAtLeast(1f)
-            val topSheenBrush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(
-                        alpha = when {
-                            isDark -> 0.085f
-                            tintColor != Color.Unspecified -> 0.24f
-                            else -> 0.38f
-                        }
+            val topSheenBrush = if (tintColor == Color.Unspecified) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (isDark) 0.08f else 0.32f),
+                        Color.Transparent
                     ),
-                    Color.Transparent
-                ),
-                startY = 0f,
-                endY = topSheenHeight
-            )
+                    startY = 0f,
+                    endY = topSheenHeight
+                )
+            } else {
+                null
+            }
             onDrawBehind {
                 drawPath(path = fillPath, brush = surfaceBrush)
-                drawPath(path = fillPath, brush = topSheenBrush)
+                if (topSheenBrush != null) {
+                    drawPath(path = fillPath, brush = topSheenBrush)
+                }
                 drawPath(
                     path = fillPath,
                     color = outerHairlineColor,
@@ -533,13 +542,13 @@ fun Modifier.liquidGlassInnerCard(
             val innerSpecularBorder = Brush.verticalGradient(
                 colors = if (isDark) {
                     listOf(
-                        Color.White.copy(alpha = 0.18f),
-                        Color.White.copy(alpha = 0.07f)
+                        if (accentTint != Color.Unspecified) accentTint.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.14f),
+                        Color.White.copy(alpha = 0.06f)
                     )
                 } else {
                     listOf(
-                        Color.White.copy(alpha = 0.95f),
-                        Color(0xFFD8E1EE).copy(alpha = 0.82f)
+                        if (accentTint != Color.Unspecified) accentTint.copy(alpha = 0.16f) else Color(0xFFE2E8F0).copy(alpha = 0.76f),
+                        Color(0xFFD8E1EE).copy(alpha = 0.65f)
                     )
                 },
                 startY = 0f,

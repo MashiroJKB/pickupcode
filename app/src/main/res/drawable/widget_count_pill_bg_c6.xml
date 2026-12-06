@@ -3,4 +3,7 @@
     android:shape="rectangle">
     <corners android:radius="999dp" />
     <solid android:color="@color/widget_station_c6_accent" />
+    <stroke
+        android:width="0.75dp"
+        android:color="#52FFFFFF" />
 </shape>

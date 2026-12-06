@@ -2,5 +2,11 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <corners android:radius="999dp" />
-    <solid android:color="@color/widget_accent_green" />
+    <gradient
+        android:angle="270"
+        android:endColor="@color/widget_accent_green_end"
+        android:startColor="@color/widget_accent_green" />
+    <stroke
+        android:width="0.8dp"
+        android:color="#5CFFFFFF" />
 </shape>
