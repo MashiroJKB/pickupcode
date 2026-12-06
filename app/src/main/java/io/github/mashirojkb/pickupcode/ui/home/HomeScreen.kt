@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -63,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +100,9 @@ import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
+import io.github.mashirojkb.pickupcode.ui.components.STATION_COLLAPSE_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.STATION_EXPAND_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.STATION_TRIANGLE_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.StationGroupCard
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
@@ -107,6 +113,8 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 data class StationGroupSection(
     val stationNumber: Int,
@@ -254,6 +262,68 @@ fun HomeScreen(
     }
     val areAllStationsCollapsed = allStationNumbers.isNotEmpty() &&
         allStationNumbers.all { it in collapsedStationNumbers }
+    val isSearchingNow = isSearchExpanded && pendingSearchQuery.isNotBlank()
+
+    // 在 LazyColumn 外部统一托管每个快递房的展开/收起物理弹簧动画状态：
+    // 1. 一键收起/展开时，屏幕外的快递房也会同步启动同一弹簧轨迹，滚入视口时完整衔接动画；
+    // 2. 彻底杜绝 LazyColumn 离屏回收/槽位复用导致局部快递房动画丢失或错乱；
+    // 3. 每个快递房独立持有协程 Job，快速点按多个分组互不打断。
+    val expandAnimScope = rememberCoroutineScope()
+    val stationExpandAnims = remember { mutableMapOf<Int, Animatable<Float, AnimationVector1D>>() }
+    val stationTriangleAnims = remember { mutableMapOf<Int, Animatable<Float, AnimationVector1D>>() }
+    val stationExpandedTargets = remember { mutableMapOf<Int, Boolean>() }
+    val stationExpandJobs = remember { mutableMapOf<Int, Job>() }
+
+    fun getOrCreateExpandAnim(stationNumber: Int, initialExpanded: Boolean): Animatable<Float, AnimationVector1D> =
+        stationExpandAnims.getOrPut(stationNumber) {
+            Animatable(if (initialExpanded) 1f else 0f)
+        }
+
+    fun getOrCreateTriangleAnim(stationNumber: Int, initialExpanded: Boolean): Animatable<Float, AnimationVector1D> =
+        stationTriangleAnims.getOrPut(stationNumber) {
+            Animatable(if (initialExpanded) 180f else 270f)
+        }
+
+    LaunchedEffect(isDataReady, allStationNumbers, collapsedStationNumbers, isSearchingNow) {
+        if (!isDataReady) return@LaunchedEffect
+        // 清理已清空的快递房动画状态
+        val removed = stationExpandedTargets.keys.filter { it !in allStationNumbers }
+        for (stationNum in removed) {
+            stationExpandJobs.remove(stationNum)?.cancel()
+            stationExpandedTargets.remove(stationNum)
+            stationExpandAnims.remove(stationNum)
+            stationTriangleAnims.remove(stationNum)
+        }
+        // 为全部现有快递房（含屏幕外分组）同步驱动一致的 Folme 展开/收起弹簧
+        for (stationNum in allStationNumbers) {
+            val targetExpanded = isSearchingNow || stationNum !in collapsedStationNumbers
+            val expandAnim = getOrCreateExpandAnim(stationNum, targetExpanded)
+            val triangleAnim = getOrCreateTriangleAnim(stationNum, targetExpanded)
+            val previousTarget = stationExpandedTargets[stationNum]
+            if (previousTarget == null) {
+                stationExpandedTargets[stationNum] = targetExpanded
+                expandAnim.snapTo(if (targetExpanded) 1f else 0f)
+                triangleAnim.snapTo(if (targetExpanded) 180f else 270f)
+            } else if (previousTarget != targetExpanded) {
+                stationExpandedTargets[stationNum] = targetExpanded
+                stationExpandJobs[stationNum]?.cancel()
+                stationExpandJobs[stationNum] = expandAnimScope.launch {
+                    launch {
+                        expandAnim.animateTo(
+                            targetValue = if (targetExpanded) 1f else 0f,
+                            animationSpec = if (targetExpanded) STATION_EXPAND_SPRING else STATION_COLLAPSE_SPRING
+                        )
+                    }
+                    launch {
+                        triangleAnim.animateTo(
+                            targetValue = if (targetExpanded) 180f else 270f,
+                            animationSpec = STATION_TRIANGLE_SPRING
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -355,8 +425,13 @@ fun HomeScreen(
                                 key = { section -> "station_group_${section.stationNumber}" },
                                 contentType = { "station_group" }
                             ) { section ->
-                                val isSearchingNow = isSearchExpanded && pendingSearchQuery.isNotBlank()
                                 val isExpanded = isSearchingNow || section.stationNumber !in collapsedStationNumbers
+                                val expandAnim = remember(section.stationNumber) {
+                                    getOrCreateExpandAnim(section.stationNumber, isExpanded)
+                                }
+                                val triangleAnim = remember(section.stationNumber) {
+                                    getOrCreateTriangleAnim(section.stationNumber, isExpanded)
+                                }
                                 StationGroupCard(
                                     stationNumber = section.stationNumber,
                                     badgeNumber = section.badgeNumber,
@@ -380,6 +455,8 @@ fun HomeScreen(
                                     onMarkStationAllPickedUp = {
                                         onMarkStationAllPickedUp(section.displayName, section.items)
                                     },
+                                    externalExpandProgressState = expandAnim.asState(),
+                                    externalTriangleRotationState = triangleAnim.asState(),
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                         placementSpec = null,

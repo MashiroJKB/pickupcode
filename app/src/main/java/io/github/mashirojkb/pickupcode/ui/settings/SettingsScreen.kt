@@ -214,9 +214,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.4.12" }
+            info.versionName.orEmpty().ifBlank { "3.4.13" }
         } catch (_: Exception) {
-            "3.4.12"
+            "3.4.13"
         }
     }
 
@@ -648,8 +648,8 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Text(
                                     text = "添加快递房",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 13.sp,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = MaterialTheme.colorScheme.primary,
@@ -677,8 +677,8 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Text(
                                     text = "重置",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 13.sp,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1482,22 +1482,22 @@ private fun SettingsSectionHeader(
     title: String,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    // 遵循 Apple HIG Typography › Large (default)：分区标题采用 Headline 17sp Bold 主文本色，
+    // 严守 31sp 大标题 > 17sp 分区标题 > 15sp 行标题 > 13sp 脚注 的严格递增层级，杜绝中文分组标题倒挂
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 6.dp, bottom = 7.dp)
+            .padding(start = 6.dp, end = 4.dp, bottom = 10.dp)
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
             softWrap = false,
-            maxLines = 1
+            maxLines = 1,
+            modifier = Modifier.semantics { heading() }
         )
         if (trailing != null) {
             trailing()
@@ -1511,14 +1511,11 @@ private fun SettingsSectionFooter(
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.Normal,
-            fontSize = 12.sp
-        ),
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp)
+        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)
     )
 }
 

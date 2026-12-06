@@ -45,10 +45,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -136,9 +138,9 @@ internal fun computeStationElasticTransform(progress: Float): StationElasticTran
     )
 }
 
-private val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response = 0.42f)
-private val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
-private val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
+internal val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response = 0.42f)
+internal val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
+internal val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
 internal val REORDER_DISPLACE_SPRING = spring<Float>(
     dampingRatio = 0.84f,
     stiffness = Spring.StiffnessMediumLow
@@ -268,25 +270,28 @@ fun StationGroupCard(
     onClickProductRemark: (PickupItemEntity) -> Unit,
     onQuickAddToStation: () -> Unit,
     onMarkStationAllPickedUp: () -> Unit = {},
+    externalExpandProgressState: State<Float>? = null,
+    externalTriangleRotationState: State<Float>? = null,
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val accentColor = stationAccentColor(stationNumber, isDark)
-    // 展开为倒三角（180° ▼ 尖朝下），收起时顺时针旋转 90° 至左三角（270° ◀ 尖朝左），采用 Folme 弹力弹簧与卡片同步呼应
-    val triangleRotationState = animateFloatAsState(
+    // 优先使用 HomeScreen 顶层托管的按快递房隔离 Animatable 状态，彻底免疫 LazyColumn 离屏回收与槽位复用导致的动画丢失
+    val triangleRotationState = externalTriangleRotationState ?: animateFloatAsState(
         targetValue = if (isExpanded) 180f else 270f,
         animationSpec = STATION_TRIANGLE_SPRING,
         label = "station_expand_triangle_rotation"
     )
     // 单一连续 Folme 弹力弹簧进度（展开过冲约 +6.2%，收起落地微缓冲约 -3.8%），全程仅在 layout/graphicsLayer 阶段读取零重组
-    val expandProgressState = animateFloatAsState(
+    val expandProgressState = externalExpandProgressState ?: animateFloatAsState(
         targetValue = if (isExpanded) 1f else 0f,
         animationSpec = if (isExpanded) STATION_EXPAND_SPRING else STATION_COLLAPSE_SPRING,
         label = "station_elastic_expand_progress"
     )
-    val showExpandedBody by remember(isExpanded) {
-        derivedStateOf { isExpanded || expandProgressState.value > 0.002f }
+    val latestIsExpanded by rememberUpdatedState(isExpanded)
+    val showExpandedBody by remember(expandProgressState) {
+        derivedStateOf { latestIsExpanded || expandProgressState.value > 0.002f }
     }
 
     val headerIconBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF1C1C1E).copy(alpha = 0.055f)
