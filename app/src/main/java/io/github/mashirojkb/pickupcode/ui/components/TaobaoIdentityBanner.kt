@@ -319,10 +319,8 @@ fun CompactIdentityCodeBar(
     ) {
         Text(
             text = "身份码/取件码",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = FontWeight.SemiBold
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
             softWrap = false,
             maxLines = 1
         )

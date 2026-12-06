@@ -48,10 +48,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -98,13 +101,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,6 +136,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
@@ -2431,11 +2441,16 @@ fun PickedUpHistoryDialog(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
     val sameYearFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val fullDateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
     val rulesByNum = remember(stationRules) { stationRules.associateBy { it.stationNumber } }
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val closeBtnBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
     var searchQuery by remember { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
 
@@ -2449,6 +2464,7 @@ fun PickedUpHistoryDialog(
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            // 顶部标题栏：Apple Sheet 标题 + 轻量化破坏性「清空」胶囊 + 圆形单色关闭按钮
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2460,56 +2476,59 @@ fun PickedUpHistoryDialog(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         softWrap = false,
-                        maxLines = 1
+                        maxLines = 1,
+                        modifier = Modifier.semantics { heading() }
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = if (searchQuery.isNotBlank()) {
                             "匹配 ${filteredItems.size} / 共 ${pickedUpItems.size} 件"
                         } else {
                             "共 ${pickedUpItems.size} 件 · 永久保存"
                         },
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (pickedUpItems.isNotEmpty()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .height(32.dp)
                                 .background(
-                                    color = deleteRed.copy(alpha = if (isDark) 0.18f else 0.11f),
-                                    shape = AppleCorners.PillShape
-                                )
-                                .border(
-                                    width = 0.75.dp,
-                                    color = deleteRed.copy(alpha = if (isDark) 0.30f else 0.22f),
+                                    color = deleteRed.copy(alpha = if (isDark) 0.18f else 0.10f),
                                     shape = AppleCorners.PillShape
                                 )
                                 .clip(AppleCorners.PillShape)
-                                .appleBounceClick(pressedScale = 0.93f) {
+                                .appleBounceClick(pressedScale = 0.93f, role = Role.Button) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     showClearConfirm = true
                                 }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .padding(horizontal = 11.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteSweep,
                                 contentDescription = "一键清空历史包裹",
                                 tint = deleteRed,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "清空",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 ),
                                 color = deleteRed,
                                 softWrap = false,
@@ -2518,69 +2537,123 @@ fun PickedUpHistoryDialog(
                         }
                     }
 
-                    IconButton(onClick = { dismiss() }) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .background(closeBtnBg, CircleShape)
+                            .clip(CircleShape)
+                            .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
+                                dismiss()
+                            }
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "关闭",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
             }
 
+            // 与首页完全一致的 Apple iOS 26 胶囊搜索栏
             if (pickedUpItems.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it.take(36) },
-                    placeholder = {
-                        Text(
-                            text = "搜索取件码或商品备注",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .background(groupedSurface, AppleCorners.PillShape)
+                        .clip(AppleCorners.PillShape)
+                        .padding(start = 14.dp, end = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "搜索取件码、备注或快递房",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it.take(36) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            cursorBrush = SolidColor(primaryColor),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { searchQuery = "" },
-                                modifier = Modifier.size(28.dp)
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
+                                    searchQuery = ""
+                                }
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .background(
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.18f else 0.10f),
+                                        CircleShape
+                                    )
+                                    .clip(CircleShape)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "清除搜索词",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(AppleCorners.InnerCard),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             if (pickedUpItems.isEmpty()) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(groupedSurface, AppleCorners.InnerCardShape)
+                        .clip(AppleCorners.InnerCardShape)
                         .padding(vertical = 36.dp)
                 ) {
                     Text(
                         text = "暂无历史包裹记录",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         softWrap = false,
                         maxLines = 1
@@ -2591,28 +2664,31 @@ fun PickedUpHistoryDialog(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(groupedSurface, AppleCorners.InnerCardShape)
+                        .clip(AppleCorners.InnerCardShape)
                         .padding(vertical = 32.dp)
                 ) {
                     Text(
                         text = "未找到匹配的历史包裹",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         softWrap = false,
                         maxLines = 1
                     )
                 }
             } else {
+                // Apple iOS 26 Inset Grouped 无缝列表：单层同心圆角容器 + 左侧纵向快递房色标 + 发丝分割线
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 390.dp)
-                        .clip(AppleCorners.InnerCardShape),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .background(groupedSurface, AppleCorners.InnerCardShape)
+                        .clip(AppleCorners.InnerCardShape)
                 ) {
-                    items(
+                    itemsIndexed(
                         items = filteredItems,
-                        key = { it.id }
-                    ) { item ->
+                        key = { _, item -> item.id }
+                    ) { itemIndex, item ->
                         val rule = rulesByNum[item.stationNumber]
                         val accent = stationAccentColor(item.stationNumber, isDark)
                         val stationName = if (item.stationNumber > 0) {
@@ -2630,138 +2706,164 @@ fun PickedUpHistoryDialog(
                             }
                         }
                         val codeFontSize = when {
-                            item.code.length >= 14 -> 15.sp
-                            item.code.length >= 11 -> 17.sp
-                            else -> 19.sp
+                            item.code.length >= 14 -> 16.sp
+                            item.code.length >= 11 -> 18.sp
+                            else -> 20.sp
                         }
 
                         Column(
                             modifier = Modifier
                                 .animateItem()
                                 .fillMaxWidth()
-                                .liquidGlassInnerCard(
-                                    cornerRadius = AppleCorners.InnerCard,
-                                    accentTint = accent
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            // 第一行：快递房徽章与名称 + 短信收到时间，确保互不挤压
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 11.dp)
                             ) {
-                                Text(
-                                    text = stationName,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    ),
-                                    color = accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                Text(
-                                    text = timeText,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    softWrap = false,
-                                    maxLines = 1
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            // 第二行：完整取件码 + 恢复/删除操作按钮
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = item.code,
-                                    style = PickupCodeMonospaceStyle.copy(
-                                        fontSize = codeFontSize,
-                                        lineHeight = 22.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    softWrap = false,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
+                                // 第一行：与主界面/桌面小组件 1:1 同源的纵向色标 + 主文本色快递房名 + 等宽时间戳
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clip(AppleCorners.PillShape)
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                            .appleBounceClick(pressedScale = 0.92f) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onRestoreItem(item)
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Undo,
-                                            contentDescription = "恢复待取",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.5.dp)
+                                                .height(13.dp)
+                                                .background(accent, AppleCorners.PillShape)
                                         )
-                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Spacer(modifier = Modifier.width(7.dp))
                                         Text(
-                                            text = "恢复",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.Bold
+                                            text = stationName,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.sp
                                             ),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            softWrap = false,
-                                            maxLines = 1
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(deleteRed.copy(alpha = 0.12f))
-                                            .appleBounceClick(pressedScale = 0.90f) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onDeleteItem(item)
-                                            }
+                                    Spacer(modifier = Modifier.width(8.dp))
+
+                                    Text(
+                                        text = timeText,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 11.5.sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                // 第二行：高对比特粗取件码 + 无框 iOS 胶囊操作按钮
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = item.code,
+                                        style = PickupCodeMonospaceStyle.copy(
+                                            fontSize = codeFontSize,
+                                            lineHeight = 23.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        softWrap = false,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+
+                                    Spacer(modifier = Modifier.width(8.dp))
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "删除记录",
-                                            tint = deleteRed,
-                                            modifier = Modifier.size(15.dp)
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .height(30.dp)
+                                                .background(
+                                                    primaryColor.copy(alpha = if (isDark) 0.18f else 0.11f),
+                                                    AppleCorners.PillShape
+                                                )
+                                                .clip(AppleCorners.PillShape)
+                                                .appleBounceClick(pressedScale = 0.92f, role = Role.Button) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onRestoreItem(item)
+                                                }
+                                                .padding(horizontal = 10.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                                contentDescription = "恢复待取",
+                                                tint = primaryColor,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text(
+                                                text = "恢复",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = primaryColor,
+                                                softWrap = false,
+                                                maxLines = 1
+                                            )
+                                        }
+
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .background(
+                                                    deleteRed.copy(alpha = if (isDark) 0.16f else 0.10f),
+                                                    CircleShape
+                                                )
+                                                .clip(CircleShape)
+                                                .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onDeleteItem(item)
+                                                }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "删除记录",
+                                                tint = deleteRed,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
                                     }
+                                }
+
+                                // 第三行（可选）：商品备注
+                                if (item.productName.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = item.productName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
                             }
 
-                            // 第三行（可选）：独立全宽商品备注，避免与右侧按钮互相挤压截断
-                            if (item.productName.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = item.productName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                            if (itemIndex in 0 until filteredItems.lastIndex) {
+                                AppleInsetDivider(startIndent = 14.dp, endIndent = 14.dp)
                             }
                         }
                     }
@@ -2787,28 +2889,45 @@ fun PickedUpHistoryDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(18.dp))
+                // Apple HIG Buttons › Style：同宽同高胶囊按钮，仅以样式区分取消与破坏性确认
                 Row(
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    TextButton(
+                    LiquidGlassCapsuleButton(
                         onClick = { dismiss() },
-                        shape = AppleCorners.InnerCardShape
+                        containerColor = groupedSurface,
+                        borderColor = Color.Transparent,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text("取消", softWrap = false, maxLines = 1)
+                        Text(
+                            text = "取消",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            softWrap = false,
+                            maxLines = 1
+                        )
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Button(
+                    LiquidGlassCapsuleButton(
                         onClick = {
                             dismiss {
                                 searchQuery = ""
                                 onClearAllHistory()
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = deleteRed),
-                        shape = AppleCorners.InnerCardShape
+                        containerColor = deleteRed,
+                        borderColor = Color.Transparent,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text("确认清空", fontWeight = FontWeight.Bold, color = Color.White, softWrap = false, maxLines = 1)
+                        Text(
+                            text = "确认清空",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            softWrap = false,
+                            maxLines = 1
+                        )
                     }
                 }
             }
