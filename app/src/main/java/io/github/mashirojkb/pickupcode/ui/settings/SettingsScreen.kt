@@ -77,10 +77,8 @@ import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -130,6 +128,7 @@ import io.github.mashirojkb.pickupcode.data.parser.ParseDiagnoseStatus
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.ui.components.AppBrandIcon
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
+import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
 import io.github.mashirojkb.pickupcode.ui.components.REORDER_DISPLACE_SPRING
@@ -154,7 +153,6 @@ import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
-import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassInnerCard
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -177,6 +175,7 @@ fun SettingsScreen(
     onToggleJdBanner: (Boolean) -> Unit,
     onToggleDouyinBanner: (Boolean) -> Unit,
     onSelectPickupSortMode: (PickupSortMode) -> Unit,
+    onToggleStationCollapse: (Boolean) -> Unit = {},
     onReorderIdentityCodes: (List<IdentityCodeType>) -> Unit = {},
     onReorderHomeSections: (List<HomeSectionType>) -> Unit,
     onAddStation: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
@@ -214,9 +213,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.4.13" }
+            info.versionName.orEmpty().ifBlank { "3.4.14" }
         } catch (_: Exception) {
-            "3.4.13"
+            "3.4.14"
         }
     }
 
@@ -334,7 +333,7 @@ fun SettingsScreen(
             }
         }
 
-        // 0. 取件码排序方式（iOS 26 原生全胶囊分段控制器，消除多余外框与突兀直角嵌套）
+        // 0. 取件码排序方式（iOS 26 原生全胶囊分段控制器）
         item(key = "pickup_sort_mode_card") {
             val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
             val sortOptions = remember { PickupSortMode.entries.map { it.displayName } }
@@ -353,6 +352,69 @@ fun SettingsScreen(
                     accentColor = blueAccent,
                     height = 42.dp
                 )
+            }
+        }
+
+        // 0.5 快递房收起功能开关（控制首页顶栏一键收起/展开按钮及各快递房折叠能力）
+        item(key = "station_collapse_toggle_card") {
+            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+            ) {
+                SettingsSectionHeader(title = "交互选项")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                        .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleStationCollapse(!settings.enableStationCollapse)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 13.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        AppleSettingsIconBadge(
+                            icon = Icons.Rounded.UnfoldLess,
+                            containerColor = blueAccent
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "快递房收起功能",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                softWrap = false,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Text(
+                                text = "显示首页一键收起与分组折叠按钮",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    LiquidSwitch(
+                        checked = settings.enableStationCollapse,
+                        onCheckedChange = { enabled ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleStationCollapse(enabled)
+                        }
+                    )
+                }
             }
         }
 
@@ -1495,11 +1557,14 @@ private fun SettingsSectionHeader(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            softWrap = false,
             maxLines = 1,
-            modifier = Modifier.semantics { heading() }
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() }
         )
         if (trailing != null) {
+            Spacer(modifier = Modifier.width(8.dp))
             trailing()
         }
     }
@@ -1786,6 +1851,7 @@ private fun EditStationRuleDialog(
     onSaveRuleInfo: (newName: String, badgeNumber: Int?, pendingNewKeyword: String) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     var displayName by remember(rule.stationNumber) { mutableStateOf(rule.displayName) }
     var newKeyword by remember(rule.stationNumber) { mutableStateOf("") }
 
@@ -1793,13 +1859,25 @@ private fun EditStationRuleDialog(
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "配置识别规则",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                softWrap = false,
-                maxLines = 1
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(18.dp)
+                        .background(accent, AppleCorners.PillShape)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "配置识别规则",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
             Spacer(modifier = Modifier.height(14.dp))
 
             OutlinedTextField(
@@ -1825,7 +1903,7 @@ private fun EditStationRuleDialog(
                                 onAddKeyword(newKeyword.trim())
                                 newKeyword = ""
                             },
-                            shape = AppleCorners.SmallElementShape
+                            shape = AppleCorners.PillShape
                         ) {
                             Text("添加", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
                         }
@@ -1839,7 +1917,7 @@ private fun EditStationRuleDialog(
 
             Text(
                 text = "当前匹配关键词",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 softWrap = false,
                 maxLines = 1
@@ -1850,15 +1928,7 @@ private fun EditStationRuleDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp, max = 160.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f),
-                        shape = AppleCorners.InnerCardShape
-                    )
-                    .border(
-                        width = 0.7.dp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.06f),
-                        shape = AppleCorners.InnerCardShape
-                    )
+                    .background(color = groupedSurface, shape = AppleCorners.InnerCardShape)
                     .clip(AppleCorners.InnerCardShape)
                     .padding(12.dp)
                     .verticalScroll(rememberScrollState())
@@ -1879,8 +1949,11 @@ private fun EditStationRuleDialog(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
+                                    .background(
+                                        color = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
+                                        shape = AppleCorners.PillShape
+                                    )
                                     .clip(AppleCorners.PillShape)
-                                    .background(accent.copy(alpha = if (isDark) 0.20f else 0.12f))
                                     .padding(start = 11.dp, end = 7.dp, top = 5.dp, bottom = 5.dp)
                             ) {
                                 Text(
@@ -1912,24 +1985,41 @@ private fun EditStationRuleDialog(
             Spacer(modifier = Modifier.height(18.dp))
 
             Row(
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                TextButton(
+                LiquidGlassCapsuleButton(
                     onClick = { dismiss() },
-                    shape = AppleCorners.InnerCardShape
+                    containerColor = groupedSurface,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("取消", softWrap = false, maxLines = 1)
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Button(
+                LiquidGlassCapsuleButton(
                     onClick = {
                         val finalName = displayName.trim().ifEmpty { rule.displayName }
                         dismiss { onSaveRuleInfo(finalName, null, newKeyword.trim()) }
                     },
-                    shape = AppleCorners.InnerCardShape
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("保存", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                    Text(
+                        text = "保存",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -1941,6 +2031,8 @@ private fun AddNewStationDialog(
     onDismiss: () -> Unit,
     onConfirm: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit
 ) {
+    val isDark = isSystemInDarkTheme()
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     var displayName by remember { mutableStateOf("") }
     var keywordsText by remember { mutableStateOf("") }
 
@@ -1979,17 +2071,25 @@ private fun AddNewStationDialog(
             Spacer(modifier = Modifier.height(18.dp))
 
             Row(
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                TextButton(
+                LiquidGlassCapsuleButton(
                     onClick = { dismiss() },
-                    shape = AppleCorners.InnerCardShape
+                    containerColor = groupedSurface,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("取消", softWrap = false, maxLines = 1)
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Button(
+                LiquidGlassCapsuleButton(
                     onClick = {
                         val kws = keywordsText
                             .split(Regex("""[、,，/\s]+"""))
@@ -1997,9 +2097,18 @@ private fun AddNewStationDialog(
                             .filter { it.isNotEmpty() }
                         dismiss { onConfirm(displayName.trim(), null, kws) }
                     },
-                    shape = AppleCorners.InnerCardShape
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("添加", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                    Text(
+                        text = "添加",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -2013,6 +2122,7 @@ private fun ResetStationRulesConfirmDialog(
 ) {
     val isDark = isSystemInDarkTheme()
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -2035,24 +2145,34 @@ private fun ResetStationRulesConfirmDialog(
             Spacer(modifier = Modifier.height(18.dp))
 
             Row(
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                TextButton(
+                LiquidGlassCapsuleButton(
                     onClick = { dismiss() },
-                    shape = AppleCorners.InnerCardShape
+                    containerColor = groupedSurface,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("取消", softWrap = false, maxLines = 1)
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Button(
+                LiquidGlassCapsuleButton(
                     onClick = { dismiss { onConfirmReset() } },
-                    colors = ButtonDefaults.buttonColors(containerColor = deleteRed),
-                    shape = AppleCorners.InnerCardShape
+                    containerColor = deleteRed,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
                     Text(
                         text = "确认重置",
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color.White,
                         softWrap = false,
                         maxLines = 1
@@ -2070,6 +2190,9 @@ private fun ImportStationRulesDialog(
     onFeedbackMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val isDark = isSystemInDarkTheme()
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val primaryColor = MaterialTheme.colorScheme.primary
     var inputToken by remember { mutableStateOf("") }
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
@@ -2083,38 +2206,56 @@ private fun ImportStationRulesDialog(
                     text = "导入识别规则",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    softWrap = false,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
 
-                TextButton(
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val clip = clipboard?.primaryClip
-                        val clipText = if (clip != null && clip.itemCount > 0) {
-                            clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                        } else {
-                            ""
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .height(32.dp)
+                        .background(primaryColor.copy(alpha = if (isDark) 0.18f else 0.11f), AppleCorners.PillShape)
+                        .clip(AppleCorners.PillShape)
+                        .appleBounceClick(pressedScale = 0.94f) {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = clipboard?.primaryClip
+                            val clipText = if (clip != null && clip.itemCount > 0) {
+                                clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            } else {
+                                ""
+                            }
+                            if (clipText.isNotBlank()) {
+                                inputToken = clipText
+                            } else {
+                                onFeedbackMessage("剪贴板暂无内容")
+                            }
                         }
-                        if (clipText.isNotBlank()) {
-                            inputToken = clipText
-                        } else {
-                            onFeedbackMessage("剪贴板暂无内容")
-                        }
-                    },
-                    shape = AppleCorners.SmallElementShape
+                        .padding(horizontal = 10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ContentPaste,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp)
+                        tint = primaryColor,
+                        modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("粘贴剪贴板", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                    Text(
+                        text = "粘贴",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = primaryColor,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             OutlinedTextField(
                 value = inputToken,
@@ -2128,23 +2269,41 @@ private fun ImportStationRulesDialog(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            val canImport = inputToken.isNotBlank()
             Row(
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                TextButton(
+                LiquidGlassCapsuleButton(
                     onClick = { dismiss() },
-                    shape = AppleCorners.InnerCardShape
+                    containerColor = groupedSurface,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("取消", softWrap = false, maxLines = 1)
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Button(
-                    enabled = inputToken.isNotBlank(),
+                LiquidGlassCapsuleButton(
                     onClick = { dismiss { onImport(inputToken) } },
-                    shape = AppleCorners.InnerCardShape
+                    enabled = canImport,
+                    containerColor = if (canImport) primaryColor else groupedSurface,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("导入规则", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                    Text(
+                        text = "导入规则",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (canImport) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -2163,6 +2322,8 @@ private fun RuleMatchTestDialog(
     val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
     val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
     val statusRed = if (isDark) AppleRedDark else AppleRedLight
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     var sampleText by remember { mutableStateOf("") }
 
     val diagnostic = remember(sampleText, stationRules) {
@@ -2177,42 +2338,59 @@ private fun RuleMatchTestDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "识别规则模拟测试",
+                    text = "规则模拟测试",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    softWrap = false,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
 
-                TextButton(
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val clip = clipboard?.primaryClip
-                        val clipText = if (clip != null && clip.itemCount > 0) {
-                            clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                        } else {
-                            ""
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .height(32.dp)
+                        .background(primaryColor.copy(alpha = if (isDark) 0.18f else 0.11f), AppleCorners.PillShape)
+                        .clip(AppleCorners.PillShape)
+                        .appleBounceClick(pressedScale = 0.94f) {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = clipboard?.primaryClip
+                            val clipText = if (clip != null && clip.itemCount > 0) {
+                                clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            } else {
+                                ""
+                            }
+                            if (clipText.isNotBlank()) {
+                                sampleText = clipText
+                            } else {
+                                onFeedbackMessage("剪贴板暂无内容")
+                            }
                         }
-                        if (clipText.isNotBlank()) {
-                            sampleText = clipText
-                        } else {
-                            onFeedbackMessage("剪贴板暂无内容")
-                        }
-                    },
-                    shape = AppleCorners.SmallElementShape
+                        .padding(horizontal = 10.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ContentPaste,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp)
+                        tint = primaryColor,
+                        modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("粘贴短信", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                    Text(
+                        text = "粘贴短信",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = primaryColor,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             OutlinedTextField(
                 value = sampleText,
@@ -2227,7 +2405,7 @@ private fun RuleMatchTestDialog(
             Spacer(modifier = Modifier.height(12.dp))
 
             val resultAccent = when {
-                diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT -> MaterialTheme.colorScheme.primary
+                diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT -> primaryColor
                 diagnostic.status == ParseDiagnoseStatus.MATCHED && diagnostic.stationNumber > 0 ->
                     stationAccentColor(diagnostic.stationNumber, isDark)
                 diagnostic.status == ParseDiagnoseStatus.MATCHED -> statusAmber
@@ -2249,14 +2427,8 @@ private fun RuleMatchTestDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .liquidGlassInnerCard(
-                        cornerRadius = AppleCorners.InnerCard,
-                        accentTint = if (diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT) {
-                            Color.Transparent
-                        } else {
-                            resultAccent
-                        }
-                    )
+                    .background(groupedSurface, AppleCorners.InnerCardShape)
+                    .clip(AppleCorners.InnerCardShape)
                     .padding(14.dp)
             ) {
                 Row(
@@ -2273,14 +2445,14 @@ private fun RuleMatchTestDialog(
                     )
                     Box(
                         modifier = Modifier
-                            .background(statusBadgeColor.copy(alpha = 0.14f), AppleCorners.PillShape)
+                            .background(statusBadgeColor.copy(alpha = if (isDark) 0.20f else 0.14f), AppleCorners.PillShape)
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = statusBadgeText,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp
                             ),
                             color = statusBadgeColor,
                             softWrap = false,
@@ -2311,15 +2483,26 @@ private fun RuleMatchTestDialog(
                             softWrap = false,
                             maxLines = 1
                         )
-                        Box(
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .background(resultAccent.copy(alpha = 0.14f), AppleCorners.SmallElementShape)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .background(
+                                    color = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
+                                    shape = AppleCorners.PillShape
+                                )
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.5.dp)
+                                    .height(12.dp)
+                                    .background(resultAccent, AppleCorners.PillShape)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = diagnostic.stationDisplayName,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = resultAccent,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 softWrap = false,
                                 maxLines = 1
                             )
@@ -2336,7 +2519,7 @@ private fun RuleMatchTestDialog(
                             Box(
                                 modifier = Modifier
                                     .background(
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.10f else 0.06f),
+                                        color = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
                                         shape = AppleCorners.SmallElementShape
                                     )
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -2377,23 +2560,40 @@ private fun RuleMatchTestDialog(
             Spacer(modifier = Modifier.height(16.dp))
 
             Row(
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (sampleText.isNotEmpty()) {
-                    TextButton(
+                    LiquidGlassCapsuleButton(
                         onClick = { sampleText = "" },
-                        shape = AppleCorners.InnerCardShape
+                        containerColor = groupedSurface,
+                        borderColor = Color.Transparent,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text("清空", softWrap = false, maxLines = 1)
+                        Text(
+                            text = "清空",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            softWrap = false,
+                            maxLines = 1
+                        )
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
                 }
-                Button(
+                LiquidGlassCapsuleButton(
                     onClick = { dismiss() },
-                    shape = AppleCorners.InnerCardShape
+                    containerColor = primaryColor,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("完成", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                    Text(
+                        text = "完成",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -2410,6 +2610,7 @@ private fun SupportPosterDialog(
     val scope = rememberCoroutineScope()
     val isDark = isSystemInDarkTheme()
     val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val closeBtnBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
     val configuration = LocalConfiguration.current
     val maxPosterHeight = remember(configuration.screenHeightDp) {
         (configuration.screenHeightDp * 0.56f).dp.coerceIn(280.dp, 460.dp)
@@ -2428,22 +2629,28 @@ private fun SupportPosterDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "支持",
+                    text = "支持开发者",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     softWrap = false,
                     maxLines = 1
                 )
 
-                IconButton(
-                    onClick = { dismiss() },
-                    modifier = Modifier.size(34.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .background(closeBtnBg, CircleShape)
+                        .clip(CircleShape)
+                        .appleBounceClick(pressedScale = 0.90f) {
+                            dismiss()
+                        }
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "关闭",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
@@ -2470,7 +2677,7 @@ private fun SupportPosterDialog(
 
             val saveBtnBg by animateColorAsState(
                 targetValue = if (saveSucceeded) {
-                    statusGreen.copy(alpha = 0.16f)
+                    statusGreen.copy(alpha = if (isDark) 0.20f else 0.14f)
                 } else {
                     MaterialTheme.colorScheme.primary
                 },
@@ -2488,8 +2695,9 @@ private fun SupportPosterDialog(
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(color = saveBtnBg, shape = AppleCorners.InnerCardShape)
-                    .clip(AppleCorners.InnerCardShape)
+                    .height(44.dp)
+                    .background(color = saveBtnBg, shape = AppleCorners.PillShape)
+                    .clip(AppleCorners.PillShape)
                     .appleBounceClick(enabled = !isSaving, pressedScale = 0.97f) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         isSaving = true
@@ -2502,7 +2710,7 @@ private fun SupportPosterDialog(
                             )
                         }
                     }
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp)
             ) {
                 Icon(
                     imageVector = if (saveSucceeded) Icons.Rounded.Check else Icons.Rounded.Download,

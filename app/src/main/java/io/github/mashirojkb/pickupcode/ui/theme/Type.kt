@@ -41,9 +41,9 @@ val AppTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
-        fontSize = 31.sp,
-        lineHeight = 37.sp,
-        letterSpacing = (-0.6).sp
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.5).sp
     ),
     headlineMedium = DefaultM3Typography.headlineMedium.copy(fontFamily = FontFamily.Default),
     headlineSmall = DefaultM3Typography.headlineSmall.copy(fontFamily = FontFamily.Default),
