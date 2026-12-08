@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">取件码</string>
-    <string name="widget_description">取件码 · 液态玻璃桌面小组件（按货架排序展示待取码，一键直达菜鸟APP/菜鸟/淘宝/拼多多/京东）</string>
+    <string name="widget_standard_label">取件码（4×4）</string>
+    <string name="widget_description">取件码 · 4×4 桌面小组件（顶栏快捷入口，下方同快递房合并展示待取码）</string>
+    <string name="widget_compact_label">取件码（4×2）</string>
+    <string name="widget_compact_description">取件码 · 4×2 左右分栏小组件（左栏统计与双列快捷入口，右栏同快递房合并展示）</string>
 </resources>

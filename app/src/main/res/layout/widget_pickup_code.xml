@@ -108,22 +108,12 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- 顶栏下方 Apple 发丝分割线 -->
-    <ImageView
-        android:layout_width="match_parent"
-        android:layout_height="0.5dp"
-        android:layout_marginHorizontal="2dp"
-        android:layout_marginTop="5dp"
-        android:layout_marginBottom="7dp"
-        android:background="@color/widget_divider"
-        android:contentDescription="@null"
-        android:importantForAccessibility="no" />
-
-    <!-- 列表容器：14dp 同心圆角轮廓裁切 + 纵向柔化渐隐 -->
+    <!-- 列表容器：14dp 同心圆角轮廓裁切 + 纯净留白分隔（无灰色分隔条） -->
     <FrameLayout
         android:id="@+id/widget_list_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginTop="8dp"
         android:layout_weight="1"
         android:background="@drawable/widget_list_clip_mask"
         android:clipChildren="true"

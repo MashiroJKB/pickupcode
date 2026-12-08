@@ -46,7 +46,10 @@ internal data class WidgetDisplayRow(
     val colorBucket: Int = 1
 ) {
     val stableCollectionId: Long
-        get() = (id shl 5) or ((colorBucket and 0x7).toLong() shl 2) or position.ordinal.toLong()
+        get() = (id shl 6) or
+            ((if (productName.isNotBlank()) 1L else 0L) shl 5) or
+            ((colorBucket and 0x7).toLong() shl 2) or
+            position.ordinal.toLong()
 }
 
 internal data class WidgetSnapshot(
@@ -74,6 +77,7 @@ internal data class WidgetSnapshot(
 }
 
 private const val MAX_WIDGET_ROWS = 100
+internal const val EXTRA_WIDGET_COMPACT = "extra_widget_compact"
 
 /**
  * 将按快递房分好组的待取包裹转换为桌面小组件无缝合并卡片行列表：
@@ -85,6 +89,7 @@ private const val MAX_WIDGET_ROWS = 100
 internal fun buildGroupedWidgetRows(
     groupedStations: List<Pair<String, List<PickupItemEntity>>>,
     maxRows: Int = MAX_WIDGET_ROWS,
+    showProductRemark: Boolean = true,
     colorKeyResolver: (PickupItemEntity) -> Int = { it.stationNumber }
 ): List<WidgetDisplayRow> {
     if (maxRows <= 0) return emptyList()
@@ -115,7 +120,7 @@ internal fun buildGroupedWidgetRows(
                     id = item.id,
                     stationHeaderText = stationLabel,
                     code = item.code,
-                    productName = item.productName,
+                    productName = if (showProductRemark) item.productName else "",
                     groupCount = totalGroupCount,
                     position = position,
                     colorBucket = groupColorBucket
@@ -160,6 +165,7 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
             val rows = buildGroupedWidgetRows(
                 groupedStations = sortedGroups,
                 maxRows = MAX_WIDGET_ROWS,
+                showProductRemark = settings.showWidgetProductRemark,
                 colorKeyResolver = { item ->
                     if (item.stationNumber > 0) item.stationNumber else 0
                 }
@@ -202,6 +208,18 @@ private fun widgetStationSpineDrawable(colorBucket: Int): Int = when (colorBucke
     else -> R.drawable.widget_station_spine_c7
 }
 
+internal fun resolveStandardWidgetCodeFontSizeDp(code: String): Float = when {
+    code.length >= 14 -> 15f
+    code.length >= 11 -> 16.5f
+    else -> 18f
+}
+
+internal fun resolveCompactWidgetCodeFontSizeDp(code: String): Float = when {
+    code.length >= 14 -> 13f
+    code.length >= 11 -> 14.5f
+    else -> 16f
+}
+
 internal fun buildWidgetItemRemoteViews(
     context: Context,
     row: WidgetDisplayRow
@@ -214,20 +232,16 @@ internal fun buildWidgetItemRemoteViews(
     }
     val views = RemoteViews(context.packageName, layoutRes)
 
-    // Apple iOS 26 Inset Grouped 风格（与主界面 1:1 同源）：纯白/深灰高对比卡片 + 左侧纵向快递房色标胶囊 + 发丝分割线
+    // Apple iOS 26 Inset Grouped 风格（与主界面 1:1 同源）：同快递房无缝合并 + 8 色纵向色标 + 发丝分割线
     if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
         views.setImageViewResource(R.id.widget_item_station_bar, widgetStationSpineDrawable(row.colorBucket))
         views.setTextViewText(R.id.widget_item_station, boldWidgetText(row.stationHeaderText))
         views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 12.5f)
         views.setTextViewText(R.id.widget_item_group_count, boldWidgetText("${row.groupCount} 件"))
-        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 10.5f)
+        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 11f)
     }
 
-    val codeFontSizeDp = when {
-        row.code.length >= 14 -> 15f
-        row.code.length >= 11 -> 16.5f
-        else -> 18f
-    }
+    val codeFontSizeDp = resolveStandardWidgetCodeFontSizeDp(row.code)
     views.setTextViewText(R.id.widget_item_code, boldWidgetText(row.code))
     views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
     views.setTextViewText(R.id.widget_item_btn_done, boldWidgetText("已取"))
@@ -258,14 +272,66 @@ internal fun buildWidgetItemRemoteViews(
     return views
 }
 
+internal fun buildCompactWidgetItemRemoteViews(
+    context: Context,
+    row: WidgetDisplayRow
+): RemoteViews {
+    val layoutRes = when (row.position) {
+        WidgetRowPosition.SINGLE -> R.layout.widget_pickup_item_compact_single
+        WidgetRowPosition.GROUP_TOP -> R.layout.widget_pickup_item_compact_top
+        WidgetRowPosition.GROUP_MIDDLE -> R.layout.widget_pickup_item_compact_middle
+        WidgetRowPosition.GROUP_BOTTOM -> R.layout.widget_pickup_item_compact_bottom
+    }
+    val views = RemoteViews(context.packageName, layoutRes)
+
+    // 4×2 同快递房合并卡片：仅在 SINGLE / GROUP_TOP 展示精简快递房抬头与件数，同房后续条直接跟进
+    if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
+        views.setImageViewResource(R.id.widget_item_station_bar, widgetStationSpineDrawable(row.colorBucket))
+        views.setTextViewText(R.id.widget_item_station, boldWidgetText(row.stationHeaderText))
+        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+        views.setTextViewText(R.id.widget_item_group_count, boldWidgetText("${row.groupCount} 件"))
+        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 11f)
+    }
+
+    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.code)
+    views.setTextViewText(R.id.widget_item_code, boldWidgetText(row.code))
+    views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
+    views.setTextViewText(R.id.widget_item_btn_done, boldWidgetText("已取"))
+    views.setTextViewTextSize(R.id.widget_item_btn_done, TypedValue.COMPLEX_UNIT_DIP, 11f)
+
+    if (row.productName.isNotBlank()) {
+        views.setTextViewText(R.id.widget_item_product, row.productName.trim())
+        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11f)
+        views.setViewVisibility(R.id.widget_item_product, View.VISIBLE)
+    } else {
+        views.setViewVisibility(R.id.widget_item_product, View.GONE)
+    }
+
+    val openFillIn = Intent().apply {
+        putExtra(PickupWidgetProvider.EXTRA_ITEM_ID, row.id)
+        putExtra(PickupWidgetProvider.EXTRA_MARK_DONE, false)
+    }
+    views.setOnClickFillInIntent(R.id.widget_item_root, openFillIn)
+
+    val doneFillIn = Intent().apply {
+        putExtra(PickupWidgetProvider.EXTRA_ITEM_ID, row.id)
+        putExtra(PickupWidgetProvider.EXTRA_MARK_DONE, true)
+    }
+    views.setOnClickFillInIntent(R.id.widget_item_btn_done, doneFillIn)
+
+    return views
+}
+
 class PickupWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
-        return PickupRemoteViewsFactory(applicationContext)
+        val isCompact = intent.getBooleanExtra(EXTRA_WIDGET_COMPACT, false)
+        return PickupRemoteViewsFactory(applicationContext, isCompact = isCompact)
     }
 }
 
 private class PickupRemoteViewsFactory(
-    private val context: Context
+    private val context: Context,
+    private val isCompact: Boolean = false
 ) : RemoteViewsService.RemoteViewsFactory {
 
     private var rows: List<WidgetDisplayRow> = emptyList()
@@ -292,7 +358,11 @@ private class PickupRemoteViewsFactory(
 
     override fun getViewAt(position: Int): RemoteViews? {
         val row = rows.getOrNull(position) ?: return null
-        return buildWidgetItemRemoteViews(context, row)
+        return if (isCompact) {
+            buildCompactWidgetItemRemoteViews(context, row)
+        } else {
+            buildWidgetItemRemoteViews(context, row)
+        }
     }
 
     override fun getLoadingView(): RemoteViews? = null

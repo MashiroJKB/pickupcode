@@ -4,7 +4,7 @@
     android:initialLayout="@layout/widget_pickup_code"
     android:minHeight="296dp"
     android:minWidth="296dp"
-    android:previewLayout="@layout/widget_pickup_code"
+    android:previewLayout="@layout/widget_pickup_code_preview"
     android:resizeMode="none"
     android:targetCellHeight="4"
     android:targetCellWidth="4"

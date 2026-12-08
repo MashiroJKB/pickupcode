@@ -10,7 +10,6 @@
     <color name="widget_glass_border">#1FFFFFFF</color>
     <color name="widget_row_bg">#FA1C1C1E</color>
     <color name="widget_row_border">#16FFFFFF</color>
-    <color name="widget_divider">#8C545458</color>
     <color name="widget_text_primary">#FFFFFFFF</color>
     <color name="widget_text_station">#FFFFFFFF</color>
     <color name="widget_text_secondary">#FF98989F</color>

@@ -132,6 +132,7 @@ fun HomeScreen(
     stationRules: List<StationRule>,
     pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     enableStationCollapse: Boolean = true,
+    enableStationMarkAll: Boolean = true,
     homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     isDataReady: Boolean = true,
     selectedItemIds: Set<Long>,
@@ -451,6 +452,7 @@ fun HomeScreen(
                                     isShareSelectionMode = isShareSelectionMode,
                                     isExpanded = isExpanded,
                                     collapseEnabled = enableStationCollapse,
+                                    showMarkAllAction = enableStationMarkAll,
                                     onToggleExpand = {
                                         if (enableStationCollapse) {
                                             collapsedStationNumbers = if (isExpanded) {
@@ -970,7 +972,7 @@ private fun HomeTopHeader(
                 fontFeatureSettings = "tnum"
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp)
         )
@@ -1299,7 +1301,7 @@ private fun HistoryPackagesBannerCard(
                     text = "取件记录永久保存 · 点击查看",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
