@@ -52,6 +52,11 @@ internal data class SplitSidebarGridSpec(
     val verticalGapDp: Float
 )
 
+internal data class ShortcutBarLayoutSpec(
+    val iconSizeDp: Float,
+    val horizontalPaddingDp: Float
+)
+
 /**
  * 桌面 Apple iOS 26 小组件 Provider（4×4 标准顶栏版，并与 4×2 左右分栏紧凑版共享同步刷新管线）：
  * - 4×4 严格锁定 targetCellWidth=4, targetCellHeight=4, minWidth/minHeight=296dp, resizeMode=none；
@@ -377,6 +382,91 @@ class PickupWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        internal fun updateShortcutWidgetWithSnapshot(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            snapshot: WidgetSnapshot,
+            options: Bundle? = null
+        ) {
+            val brandIcons = getCachedBrandIcons(context)
+            val resolvedOptions = options ?: appWidgetManager.getAppWidgetOptions(appWidgetId)
+            val widgetWidthDp = resolvedOptions?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+            val views = buildShortcutWidgetRemoteViews(
+                context = context,
+                snapshot = snapshot,
+                brandIcons = brandIcons,
+                widgetWidthDp = widgetWidthDp
+            )
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+
+        private fun buildShortcutWidgetRemoteViews(
+            context: Context,
+            snapshot: WidgetSnapshot,
+            brandIcons: WidgetBrandIconCache,
+            widgetWidthDp: Int
+        ): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_pickup_shortcut_bar)
+            val openAppPendingIntent = createOpenAppPendingIntent(context)
+            views.setOnClickPendingIntent(android.R.id.background, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_shortcut_empty, openAppPendingIntent)
+
+            val orderedEnabledTypes = snapshot.enabledIdentityTypes()
+            val slotPairs = listOf(
+                R.id.widget_shortcut_slot_0 to R.id.widget_shortcut_icon_0,
+                R.id.widget_shortcut_slot_1 to R.id.widget_shortcut_icon_1,
+                R.id.widget_shortcut_slot_2 to R.id.widget_shortcut_icon_2,
+                R.id.widget_shortcut_slot_3 to R.id.widget_shortcut_icon_3,
+                R.id.widget_shortcut_slot_4 to R.id.widget_shortcut_icon_4,
+                R.id.widget_shortcut_slot_5 to R.id.widget_shortcut_icon_5
+            )
+
+            val layoutSpec = resolveShortcutBarLayout(
+                enabledCount = orderedEnabledTypes.size,
+                widgetWidthDp = widgetWidthDp
+            )
+            val density = context.resources.displayMetrics.density
+            val hPadPx = (layoutSpec.horizontalPaddingDp * density).toInt()
+            val vPadPx = (6f * density).toInt()
+            views.setViewPadding(android.R.id.background, hPadPx, vPadPx, hPadPx, vPadPx)
+
+            if (orderedEnabledTypes.isEmpty()) {
+                for ((slotId, _) in slotPairs) {
+                    views.setViewVisibility(slotId, View.GONE)
+                }
+                views.setViewVisibility(R.id.widget_shortcut_empty, View.VISIBLE)
+                val emptyText = if (widgetWidthDp in 1..184) "开启快捷入口" else "前往设置开启快捷入口"
+                views.setTextViewText(R.id.widget_shortcut_empty, emptyText)
+                views.setTextViewTextSize(R.id.widget_shortcut_empty, TypedValue.COMPLEX_UNIT_DIP, 12.5f)
+                return views
+            }
+
+            views.setViewVisibility(R.id.widget_shortcut_empty, View.GONE)
+
+            for (index in slotPairs.indices) {
+                val (slotId, iconId) = slotPairs[index]
+                val type = orderedEnabledTypes.getOrNull(index)
+                if (type == null) {
+                    views.setViewVisibility(slotId, View.GONE)
+                    continue
+                }
+                val (bitmap, pendingIntent) = resolveShortcutBinding(context, type, brandIcons)
+                views.setViewVisibility(slotId, View.VISIBLE)
+                views.setOnClickPendingIntent(slotId, openAppPendingIntent)
+                views.setImageViewBitmap(iconId, bitmap)
+                views.setOnClickPendingIntent(iconId, pendingIntent)
+                views.setContentDescription(iconId, type.title)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    views.setViewPadding(iconId, 0, 0, 0, 0)
+                    views.setViewLayoutWidth(iconId, layoutSpec.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                    views.setViewLayoutHeight(iconId, layoutSpec.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                }
+            }
+
+            return views
+        }
+
         private fun buildStandardWidgetRemoteViews(
             context: Context,
             appWidgetId: Int,
@@ -662,6 +752,41 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 )
             }
 
+        /**
+         * 4×1 快捷跳转栏（支持横向缩放至 2×1 / 3×1）自适应图标尺寸与外边距（dp）：
+         * - 4×1（>=255dp）：左右内边距 10dp，1~4 枚 42dp / 5 枚 40dp / 6 枚 38dp
+         * - 3×1（185~254dp）：左右内边距 8dp，按可用净宽自动微缩避免拥挤
+         * - 2×1（<185dp）：左右内边距 6dp，2 枚保持 42dp、3~6 枚按净宽自适应零裁切
+         */
+        internal fun resolveShortcutBarLayout(
+            enabledCount: Int,
+            widgetWidthDp: Int = 296
+        ): ShortcutBarLayoutSpec {
+            val safeWidth = if (widgetWidthDp > 0) widgetWidthDp.toFloat() else 296f
+            val horizontalPaddingDp = when {
+                safeWidth < 185f -> 6f
+                safeWidth < 255f -> 8f
+                else -> 10f
+            }
+            val count = enabledCount.coerceAtLeast(1)
+            val baseCap = when {
+                count >= 6 -> 38f
+                count == 5 -> 40f
+                else -> 42f
+            }
+            val innerWidth = (safeWidth - horizontalPaddingDp * 2f).coerceAtLeast(48f)
+            val minGapDp = if (count >= 5) 4f else 6f
+            val maxFitPerIcon = (innerWidth - minGapDp * (count - 1)) / count
+            val hardSlotMax = (innerWidth / count).coerceAtLeast(16f)
+            val iconSizeDp = minOf(baseCap, maxFitPerIcon)
+                .coerceAtLeast(minOf(18f, hardSlotMax))
+                .coerceAtMost(42f)
+            return ShortcutBarLayoutSpec(
+                iconSizeDp = iconSizeDp,
+                horizontalPaddingDp = horizontalPaddingDp
+            )
+        }
+
         private fun createDirectPackageLaunchOrFallbackPendingIntent(
             context: Context,
             targetPackage: String,
@@ -766,9 +891,11 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 val manager = AppWidgetManager.getInstance(appContext)
                 val standardComponent = ComponentName(appContext, PickupWidgetProvider::class.java)
                 val compactComponent = ComponentName(appContext, PickupWidgetCompactProvider::class.java)
+                val shortcutComponent = ComponentName(appContext, PickupWidgetShortcutProvider::class.java)
                 val standardIds = manager.getAppWidgetIds(standardComponent) ?: intArrayOf()
                 val compactIds = manager.getAppWidgetIds(compactComponent) ?: intArrayOf()
-                if (standardIds.isNotEmpty() || compactIds.isNotEmpty()) {
+                val shortcutIds = manager.getAppWidgetIds(shortcutComponent) ?: intArrayOf()
+                if (standardIds.isNotEmpty() || compactIds.isNotEmpty() || shortcutIds.isNotEmpty()) {
                     runBlocking(Dispatchers.IO) {
                         widgetUpdateMutex.withLock {
                             val snapshot = loadWidgetSnapshot(appContext)
@@ -790,6 +917,15 @@ class PickupWidgetProvider : AppWidgetProvider() {
                                     snapshot = snapshot,
                                     pendingCount = count,
                                     isCompact = true
+                                )
+                            }
+                            for (id in shortcutIds) {
+                                updateShortcutWidgetWithSnapshot(
+                                    context = appContext,
+                                    appWidgetManager = manager,
+                                    appWidgetId = id,
+                                    snapshot = snapshot,
+                                    options = manager.getAppWidgetOptions(id)
                                 )
                             }
                         }
