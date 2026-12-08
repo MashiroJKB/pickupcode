@@ -12,7 +12,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -75,6 +74,7 @@ import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -87,6 +87,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -124,7 +125,9 @@ import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
+import io.github.mashirojkb.pickupcode.ui.components.AppleAnimatedCheckCircle
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
+import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
@@ -214,15 +217,27 @@ class DialogOverlayHostState {
     private var nextId = 1L
     private var nextZIndex = 1f
     val entries = mutableStateListOf<DialogOverlayEntry>()
+    private val entryDepths = mutableStateMapOf<Long, Float>()
 
-    internal fun register(content: @Composable () -> Unit): Long {
+    val maxDepthProgress: Float
+        get() = entryDepths.values.maxOrNull()?.coerceIn(0f, 1f) ?: 0f
+
+    internal fun register(content: @Composable (entryId: Long) -> Unit): Long {
         val id = nextId++
         val z = nextZIndex++
-        entries.add(DialogOverlayEntry(id = id, zIndex = z, content = content))
+        entryDepths[id] = 0f
+        entries.add(DialogOverlayEntry(id = id, zIndex = z, content = { content(id) }))
         return id
     }
 
+    internal fun updateDepth(id: Long, progress: Float) {
+        if (id in entryDepths) {
+            entryDepths[id] = progress.coerceIn(0f, 1f)
+        }
+    }
+
     internal fun unregister(id: Long) {
+        entryDepths.remove(id)
         entries.removeAll { it.id == id }
     }
 }
@@ -289,11 +304,12 @@ fun SpringGlassDialog(
 
     if (overlayHost != null) {
         DisposableEffect(overlayHost) {
-            val entryId = overlayHost.register {
+            val entryId = overlayHost.register { id ->
                 SpringGlassDialogBody(
                     latestOnDismiss = { latestOnDismiss() },
                     latestDismissEnabled = { latestDismissEnabled },
                     interceptBack = true,
+                    onDepthProgressChanged = { depth -> overlayHost.updateDepth(id, depth) },
                     content = { latestContent() }
                 )
             }
@@ -320,6 +336,7 @@ fun SpringGlassDialog(
                 latestOnDismiss = { latestOnDismiss() },
                 latestDismissEnabled = { latestDismissEnabled },
                 interceptBack = false,
+                onDepthProgressChanged = {},
                 content = { latestContent() }
             )
         }
@@ -331,13 +348,13 @@ private fun SpringGlassDialogBody(
     latestOnDismiss: () -> Unit,
     latestDismissEnabled: () -> Boolean,
     interceptBack: Boolean,
+    onDepthProgressChanged: (Float) -> Unit,
     content: @Composable SpringDialogScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
-    val scale = remember { Animatable(0.86f) }
-    val offsetYDp = remember { Animatable(12f) }
+    val scale = remember { Animatable(1.07f) }
     val panelAlpha = remember { Animatable(0f) }
     val scrimAlpha = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
@@ -351,13 +368,7 @@ private fun SpringGlassDialogBody(
                     coroutineScope {
                         launch {
                             scale.animateTo(
-                                targetValue = 0.90f,
-                                animationSpec = DIALOG_EXIT_SCALE_SPRING
-                            )
-                        }
-                        launch {
-                            offsetYDp.animateTo(
-                                targetValue = 10f,
+                                targetValue = 0.93f,
                                 animationSpec = DIALOG_EXIT_SCALE_SPRING
                             )
                         }
@@ -365,7 +376,7 @@ private fun SpringGlassDialogBody(
                             panelAlpha.animateTo(
                                 targetValue = 0f,
                                 animationSpec = tween(
-                                    durationMillis = 112,
+                                    durationMillis = 110,
                                     easing = DIALOG_GLASS_FADE_OUT_EASING
                                 )
                             )
@@ -374,13 +385,16 @@ private fun SpringGlassDialogBody(
                             scrimAlpha.animateTo(
                                 targetValue = 0f,
                                 animationSpec = tween(
-                                    durationMillis = 120,
-                                    easing = LinearEasing
+                                    durationMillis = 125,
+                                    easing = DIALOG_GLASS_FADE_OUT_EASING
                                 )
-                            )
+                            ) {
+                                onDepthProgressChanged(value)
+                            }
                         }
                     }
                 } finally {
+                    onDepthProgressChanged(0f)
                     afterDismiss?.invoke()
                     latestOnDismiss()
                 }
@@ -404,16 +418,10 @@ private fun SpringGlassDialogBody(
             )
         }
         launch {
-            offsetYDp.animateTo(
-                targetValue = 0f,
-                animationSpec = DIALOG_ENTER_SCALE_SPRING
-            )
-        }
-        launch {
             panelAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 167,
+                    durationMillis = 155,
                     easing = DIALOG_GLASS_FADE_IN_EASING
                 )
             )
@@ -422,17 +430,19 @@ private fun SpringGlassDialogBody(
             scrimAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 120,
-                    easing = LinearEasing
+                    durationMillis = 155,
+                    easing = DIALOG_GLASS_FADE_IN_EASING
                 )
-            )
+            ) {
+                onDepthProgressChanged(value)
+            }
         }
     }
 
     val scrimColor = if (isDark) {
-        Color.Black.copy(alpha = 0.64f)
+        Color.Black.copy(alpha = 0.50f)
     } else {
-        Color(0xFF0F172A).copy(alpha = 0.42f)
+        Color(0xFF0F172A).copy(alpha = 0.26f)
     }
 
     Box(
@@ -462,7 +472,6 @@ private fun SpringGlassDialogBody(
                     val s = scale.value
                     scaleX = s
                     scaleY = s
-                    translationY = offsetYDp.value.dp.toPx()
                     alpha = panelAlpha.value.coerceIn(0f, 1f)
                     transformOrigin = TransformOrigin.Center
                 }
@@ -811,7 +820,7 @@ fun RawMessageDetailDialog(
                                 maxLines = 1
                             )
                             Text(
-                                text = "下次同驿站短信自动归入此快递房",
+                                text = "下次同类短信自动归入此快递房",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -849,15 +858,25 @@ fun RawMessageDetailDialog(
                                 ) {
                                     items(suggestedKeywords, key = { "suggest_kw_$it" }) { candidate ->
                                         val isChosen = keywordInput.trim().equals(candidate, ignoreCase = true)
+                                        val chipBg by animateColorAsState(
+                                            targetValue = if (isChosen) primaryColor else if (isDark) Color(0xFF3A3A3C) else Color.White,
+                                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                            label = "suggest_kw_chip_bg"
+                                        )
+                                        val chipText by animateColorAsState(
+                                            targetValue = if (isChosen) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                            label = "suggest_kw_chip_fg"
+                                        )
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
                                                 .background(
-                                                    color = if (isChosen) primaryColor else if (isDark) Color(0xFF3A3A3C) else Color.White,
+                                                    color = chipBg,
                                                     shape = AppleCorners.PillShape
                                                 )
                                                 .clip(AppleCorners.PillShape)
-                                                .clickable {
+                                                .appleBounceClick(pressedScale = 0.93f) {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     keywordInput = candidate
                                                 }
@@ -868,7 +887,7 @@ fun RawMessageDetailDialog(
                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                     fontWeight = FontWeight.SemiBold
                                                 ),
-                                                color = if (isChosen) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                color = chipText,
                                                 softWrap = false,
                                                 maxLines = 1
                                             )
@@ -880,7 +899,7 @@ fun RawMessageDetailDialog(
                             OutlinedTextField(
                                 value = keywordInput,
                                 onValueChange = { keywordInput = it.take(20) },
-                                placeholder = { Text("输入要记住的驿站关键词", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("输入要记住的快递房关键词", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(AppleCorners.InnerCard),
                                 modifier = Modifier.fillMaxWidth()
@@ -932,7 +951,7 @@ fun RawMessageDetailDialog(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "备注商品",
+                        text = "商品备注",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -1001,7 +1020,7 @@ fun EditProductRemarkDialog(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "备注商品名称",
+                        text = "编辑商品备注",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         softWrap = false,
@@ -1027,7 +1046,7 @@ fun EditProductRemarkDialog(
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it.take(30) },
-                label = { Text("输入商品名称") },
+                label = { Text("输入商品备注") },
                 singleLine = true,
                 shape = RoundedCornerShape(AppleCorners.InnerCard),
                 modifier = Modifier.fillMaxWidth()
@@ -2209,20 +2228,22 @@ private fun OnboardingFeatureRow(
 }
 
 /**
- * 6. 分享取件码弹窗（仅图片分享，支持切换是否分享备注）
+ * 6. 分享取件码弹窗（仅图片分享，存在商品备注时才显示「不分享商品备注」隐私开关）
  */
 @Composable
 fun SharePickupMethodDialog(
     selectedCount: Int,
+    hasAnyProductRemark: Boolean = true,
     isGeneratingImage: Boolean,
     onDismiss: () -> Unit,
     onShareAsImage: (includeRemarks: Boolean) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
     val imageAccent = MaterialTheme.colorScheme.primary
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-    // 勾选表示「不分享包裹名称」（默认勾选以保护隐私；取消勾选则附带包裹名称）
-    var excludeProductName by remember { mutableStateOf(true) }
+    // 勾选表示「不分享商品备注」（默认勾选以保护隐私；取消勾选则附带商品备注）
+    var excludeProductRemark by remember { mutableStateOf(true) }
 
     SpringGlassDialog(
         onDismissRequest = onDismiss,
@@ -2279,74 +2300,47 @@ fun SharePickupMethodDialog(
                     icon = Icons.Rounded.Image,
                     title = if (isGeneratingImage) "正在准备清单图片..." else "以图片分享",
                     accent = imageAccent,
+                    isLoading = isGeneratingImage,
                     enabled = !isGeneratingImage,
-                    onClick = { onShareAsImage(!excludeProductName) }
+                    onClick = { onShareAsImage(hasAnyProductRemark && !excludeProductRemark) }
                 )
 
-                AppleInsetDivider(startIndent = 58.dp, endIndent = 14.dp)
+                if (hasAnyProductRemark) {
+                    AppleInsetDivider(startIndent = 58.dp, endIndent = 14.dp)
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !isGeneratingImage) {
-                            excludeProductName = !excludeProductName
-                        }
-                        .padding(horizontal = 14.dp, vertical = 13.dp)
-                ) {
-                    val remarkCheckFill by animateColorAsState(
-                        targetValue = if (excludeProductName) imageAccent else Color.Transparent,
-                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-                        label = "remark_check_fill"
-                    )
-                    val remarkCheckBorder by animateColorAsState(
-                        targetValue = if (excludeProductName) imageAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-                        label = "remark_check_border"
-                    )
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(22.dp)
-                            .background(color = remarkCheckFill, shape = CircleShape)
-                            .border(
-                                width = 1.6.dp,
-                                color = remarkCheckBorder,
-                                shape = CircleShape
-                            )
+                            .fillMaxWidth()
+                            .clickable(enabled = !isGeneratingImage) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                excludeProductRemark = !excludeProductRemark
+                            }
+                            .padding(horizontal = 14.dp, vertical = 13.dp)
                     ) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = excludeProductName,
-                            enter = scaleIn(
-                                initialScale = 0.55f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                )
-                            ) + fadeIn(animationSpec = tween(durationMillis = 120)),
-                            exit = scaleOut(
-                                targetScale = 0.55f,
-                                animationSpec = tween(durationMillis = 90)
-                            ) + fadeOut(animationSpec = tween(durationMillis = 90))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
+                        AppleAnimatedCheckCircle(
+                            isSelected = excludeProductRemark,
+                            activeColor = imageAccent,
+                            unselectedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            contentDescriptionText = if (excludeProductRemark) "取消勾选不分享商品备注" else "勾选不分享商品备注",
+                            size = 22.dp,
+                            enabled = !isGeneratingImage,
+                            onToggle = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                excludeProductRemark = !excludeProductRemark
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Text(
+                            text = "不分享商品备注",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            softWrap = false,
+                            maxLines = 1
+                        )
                     }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Text(
-                        text = "不分享包裹名称",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        softWrap = false,
-                        maxLines = 1
-                    )
                 }
             }
 
@@ -2377,6 +2371,7 @@ private fun ShareOptionCard(
     icon: ImageVector,
     title: String,
     accent: Color,
+    isLoading: Boolean = false,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
@@ -2394,21 +2389,41 @@ private fun ShareOptionCard(
             iconSize = 18.dp
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        AnimatedContent(
+            targetState = title,
+            transitionSpec = { materialFadeThrough(durationMillis = 180) },
+            label = "share_option_title",
             modifier = Modifier.weight(1f)
-        )
+        ) { currentTitle ->
+            Text(
+                text = currentTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         Spacer(modifier = Modifier.width(8.dp))
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-            modifier = Modifier.size(13.dp)
-        )
+        AnimatedContent(
+            targetState = isLoading,
+            transitionSpec = { materialFadeThrough(durationMillis = 180) },
+            label = "share_option_trailing"
+        ) { loading ->
+            if (loading) {
+                CircularProgressIndicator(
+                    color = accent,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
     }
 }
 
@@ -2710,7 +2725,7 @@ fun PickedUpHistoryDialog(
                     ) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "搜索取件码、备注或快递房",
+                                text = "搜索取件码、商品备注或快递房",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,

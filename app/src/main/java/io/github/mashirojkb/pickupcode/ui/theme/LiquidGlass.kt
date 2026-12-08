@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -358,65 +357,6 @@ fun Modifier.liquidGlassDialog(
             val h = size.height
             val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
             val strokePx = 0.65.dp.toPx()
-            val halfStroke = strokePx * 0.5f
-            val fillPath = Path().apply {
-                addAppleContinuousRectPath(w = w, h = h, cornerRadiusPx = rPx)
-            }
-            val borderPath = Path().apply {
-                addAppleContinuousRectPath(
-                    w = (w - strokePx).coerceAtLeast(0f),
-                    h = (h - strokePx).coerceAtLeast(0f),
-                    cornerRadiusPx = (rPx - halfStroke).coerceAtLeast(0f)
-                )
-            }
-            onDrawBehind {
-                drawPath(path = fillPath, color = fillColor)
-                translate(left = halfStroke, top = halfStroke) {
-                    drawPath(
-                        path = borderPath,
-                        color = borderColor,
-                        style = Stroke(width = strokePx)
-                    )
-                }
-            }
-        }
-        .clip(shape)
-}
-
-/**
- * Apple iOS 内部子容器修饰符（16.dp 同心嵌套圆角，供弹窗分组项与搜索框使用）
- */
-@Composable
-fun Modifier.liquidGlassInnerCard(
-    cornerRadius: Dp = AppleCorners.InnerCard,
-    accentTint: Color = Color.Unspecified
-): Modifier {
-    val isDark = isSystemInDarkTheme()
-    val shape = remember(cornerRadius) { AppleCorners.shapeFor(cornerRadius) }
-    val fillColor = remember(isDark, accentTint) {
-        val base = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-        if (accentTint != Color.Unspecified) {
-            lerp(base, accentTint, if (isDark) 0.10f else 0.055f)
-        } else {
-            base
-        }
-    }
-    val borderColor = remember(isDark, accentTint) {
-        if (accentTint != Color.Unspecified) {
-            accentTint.copy(alpha = if (isDark) 0.22f else 0.14f)
-        } else if (isDark) {
-            Color.White.copy(alpha = 0.08f)
-        } else {
-            Color(0xFF1C1C1E).copy(alpha = 0.05f)
-        }
-    }
-
-    return this
-        .drawWithCache {
-            val w = size.width
-            val h = size.height
-            val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
-            val strokePx = 0.6.dp.toPx()
             val halfStroke = strokePx * 0.5f
             val fillPath = Path().apply {
                 addAppleContinuousRectPath(w = w, h = h, cornerRadiusPx = rPx)

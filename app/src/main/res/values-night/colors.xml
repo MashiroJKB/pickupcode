@@ -18,6 +18,8 @@
     <color name="widget_btn_bg">#FF2C2C2E</color>
     <color name="widget_btn_border">#1FFFFFFF</color>
     <color name="widget_btn_text">#FFFFFFFF</color>
+    <color name="widget_btn_ripple">#33FFFFFF</color>
+    <color name="widget_icon_ripple">#36FFFFFF</color>
     <!-- 8 组快递房纵向色标（与 Color.kt stationAccentColor 深色模式像素一致） -->
     <color name="widget_station_spine_c0">#FFFFD60A</color>
     <color name="widget_station_spine_c1">#FF0A84FF</color>

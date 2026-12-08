@@ -57,7 +57,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -102,6 +101,7 @@ import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
+import io.github.mashirojkb.pickupcode.ui.components.RollingCounterText
 import io.github.mashirojkb.pickupcode.ui.components.STATION_COLLAPSE_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_EXPAND_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_TRIANGLE_SPRING
@@ -474,7 +474,7 @@ fun HomeScreen(
                                     externalTriangleRotationState = triangleAnim.asState(),
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                        placementSpec = null,
+                                        placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
                                         fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                                     )
                                 )
@@ -491,7 +491,7 @@ fun HomeScreen(
                                 onClick = onOpenHistoryPackages,
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                    placementSpec = null,
+                                    placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
                                     fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                                 )
                             )
@@ -507,6 +507,15 @@ private enum class HomeHeaderMode {
     NORMAL,
     PICKUP_SELECT,
     SHARE_SELECT
+}
+
+private enum class HomeSubtitleMode {
+    SHARE_SELECT,
+    PICKUP_SELECT,
+    SEARCH_FILTER,
+    PENDING_STATIONS,
+    PENDING_UNCLASSIFIED,
+    EMPTY
 }
 
 @Composable
@@ -953,29 +962,89 @@ private fun HomeTopHeader(
             }
         }
 
-        Text(
-            text = when {
-                isShareSelectionMode ->
-                    "已选 $shareSelectedCount / $totalPending 件 · 点击卡片或「全选」"
-                pickupSelectedCount > 0 ->
-                    "已选 $pickupSelectedCount / $totalPending 件 · 可底部操作或直接分享"
-                isSearchExpanded && searchQuery.isNotBlank() ->
-                    "匹配 $matchedPendingCount / 共 $totalPending 件待取快递"
-                totalPending > 0 && activeStationCount > 0 ->
-                    "当前 $totalPending 件待取 · 分布在 $activeStationCount 个快递房"
-                totalPending > 0 ->
-                    "当前 $totalPending 件待取 · 待分类快递房"
-                else ->
-                    "每次打开自动扫描最近 7 天取件短信"
-            },
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFeatureSettings = "tnum"
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        val subtitleMode = when {
+            isShareSelectionMode -> HomeSubtitleMode.SHARE_SELECT
+            pickupSelectedCount > 0 -> HomeSubtitleMode.PICKUP_SELECT
+            isSearchExpanded && searchQuery.isNotBlank() -> HomeSubtitleMode.SEARCH_FILTER
+            totalPending > 0 && activeStationCount > 0 -> HomeSubtitleMode.PENDING_STATIONS
+            totalPending > 0 -> HomeSubtitleMode.PENDING_UNCLASSIFIED
+            else -> HomeSubtitleMode.EMPTY
+        }
+        val subtitleStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+        val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+        AnimatedContent(
+            targetState = subtitleMode,
+            transitionSpec = { materialFadeThrough(durationMillis = 200) },
+            label = "home_header_subtitle_transition",
             modifier = Modifier.padding(top = 4.dp)
-        )
+        ) { mode ->
+            when (mode) {
+                HomeSubtitleMode.SHARE_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    RollingCounterText(
+                        count = shareSelectedCount,
+                        prefix = "已选 ",
+                        suffix = " / $totalPending 件 · 点击卡片或「全选」",
+                        style = subtitleStyle,
+                        color = subtitleColor
+                    )
+                }
+
+                HomeSubtitleMode.PICKUP_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    RollingCounterText(
+                        count = pickupSelectedCount,
+                        prefix = "已选 ",
+                        suffix = " / $totalPending 件 · 可底部操作或直接分享",
+                        style = subtitleStyle,
+                        color = subtitleColor
+                    )
+                }
+
+                HomeSubtitleMode.SEARCH_FILTER -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    RollingCounterText(
+                        count = matchedPendingCount,
+                        prefix = "匹配 ",
+                        suffix = " / 共 $totalPending 件待取快递",
+                        style = subtitleStyle,
+                        color = subtitleColor
+                    )
+                }
+
+                HomeSubtitleMode.PENDING_STATIONS -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    RollingCounterText(
+                        count = totalPending,
+                        prefix = "当前 ",
+                        suffix = " 件待取 · 分布在 ",
+                        style = subtitleStyle,
+                        color = subtitleColor
+                    )
+                    RollingCounterText(
+                        count = activeStationCount,
+                        suffix = " 个快递房",
+                        style = subtitleStyle,
+                        color = subtitleColor
+                    )
+                }
+
+                HomeSubtitleMode.PENDING_UNCLASSIFIED -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    RollingCounterText(
+                        count = totalPending,
+                        prefix = "当前 ",
+                        suffix = " 件待取 · 待分类快递房",
+                        style = subtitleStyle,
+                        color = subtitleColor
+                    )
+                }
+
+                HomeSubtitleMode.EMPTY -> Text(
+                    text = "每次打开自动扫描最近 7 天取件短信",
+                    style = subtitleStyle,
+                    color = subtitleColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
 
         // 首页液态玻璃待取快递搜索胶囊（参考 compose-miuix-ui/miuix InputField：严格裁切平滑展开、自动聚焦、关闭收键盘）
         AnimatedVisibility(
@@ -1030,7 +1099,7 @@ private fun HomeTopHeader(
                     ) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "搜索待取取件码、备注或快递房",
+                                text = "搜索取件码、商品备注或快递房",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,
@@ -1227,19 +1296,24 @@ private fun EmptyPickupStateCard(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        Button(
+        LiquidGlassCapsuleButton(
             onClick = if (hasSmsPermission) onQuickAddClick else onRequestSmsPermission,
-            shape = AppleCorners.PillShape
+            containerColor = MaterialTheme.colorScheme.primary,
+            borderColor = Color.Transparent,
+            height = 42.dp,
+            horizontalPadding = 20.dp
         ) {
             Icon(
                 imageVector = if (hasSmsPermission) Icons.Rounded.Add else Icons.Rounded.Security,
                 contentDescription = null,
+                tint = Color.White,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = if (hasSmsPermission) "添加取件码" else "授权短信读取",
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
                 softWrap = false,
                 maxLines = 1
             )
@@ -1310,15 +1384,13 @@ private fun HistoryPackagesBannerCard(
         Spacer(modifier = Modifier.width(10.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "$pickedUpCount 件",
+            RollingCounterText(
+                count = pickedUpCount,
+                suffix = " 件",
                 style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum"
+                    fontWeight = FontWeight.SemiBold
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                softWrap = false,
-                maxLines = 1
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.width(6.dp))
             Icon(

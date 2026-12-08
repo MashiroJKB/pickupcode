@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader as AndroidShader
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -23,9 +25,8 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,7 +39,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -196,7 +197,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PickupMainApp(
     viewModel: PickupViewModel,
@@ -241,7 +241,6 @@ fun PickupMainApp(
         withFrameNanos { }
         isPagerWarmedUp = true
     }
-    var isProgrammaticPageSwitch by remember { mutableStateOf(false) }
     var pageSwitchJob by remember { mutableStateOf<Job?>(null) }
 
     val navigateToTab: (AppTab) -> Unit = { targetTab ->
@@ -257,14 +256,12 @@ fun PickupMainApp(
             pageSwitchJob?.isActive != true
         if (!alreadySettled) {
             pageSwitchJob?.cancel()
-            isProgrammaticPageSwitch = true
             val job = coroutineScope.launch(start = CoroutineStart.LAZY) {
                 val self = coroutineContext[Job]
                 try {
                     pagerState.springAnimateToPage(targetIndex)
                 } finally {
                     if (pageSwitchJob === self) {
-                        isProgrammaticPageSwitch = false
                         pageSwitchJob = null
                     }
                 }
@@ -272,18 +269,6 @@ fun PickupMainApp(
             pageSwitchJob = job
             job.start()
         }
-    }
-
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage to pagerState.isScrollInProgress }
-            .collect { (settled, scrolling) ->
-                if (!scrolling && !isProgrammaticPageSwitch) {
-                    val settledTab = AppTab.entries.getOrElse(settled) { AppTab.HOME }
-                    if (currentTab != settledTab) {
-                        currentTab = settledTab
-                    }
-                }
-            }
     }
 
     val homeListState = rememberLazyListState()
@@ -594,13 +579,43 @@ fun PickupMainApp(
         settingsListState.firstVisibleItemIndex
         settingsListState.firstVisibleItemScrollOffset
         settingsListState.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size }
-        pagerState.currentPage
-        pagerState.currentPageOffsetFraction
+        pagerState.getOffsetDistanceInPages(0)
         backdropContentVersion
     }
 
+    val dialogReducedMotion = rememberReducedMotionEnabled()
+
     CompositionLocalProvider(LocalDialogOverlayHost provides dialogOverlayHost) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (isDark) Color.Black else Color(0xFFE5E5EA))
+    ) {
+        // 景深承载层：弹窗弹出时同步做 iOS 26 景深微缩（1.0 -> 0.968）+ Android 12+ 实时 GPU 高斯模糊（0 -> 9dp）
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val depth = dialogOverlayHost.maxDepthProgress
+                    if (depth > 0.004f) {
+                        if (!dialogReducedMotion) {
+                            val depthScale = 1f - 0.032f * depth
+                            scaleX = depthScale
+                            scaleY = depthScale
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val blurPx = (9f * density * depth).coerceAtLeast(0.5f)
+                            renderEffect = AndroidRenderEffect.createBlurEffect(
+                                blurPx,
+                                blurPx,
+                                AndroidShader.TileMode.CLAMP
+                            ).asComposeRenderEffect()
+                        }
+                    } else {
+                        renderEffect = null
+                    }
+                }
+        ) {
         // 层级 1：主内容与光影背景录制层（首页与设置平级水平滑动双页，借鉴 Miuix / KernelSU 预热 Pager + 临界阻尼弹簧）
         Box(
             modifier = Modifier
@@ -619,8 +634,6 @@ fun PickupMainApp(
                 val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val reducedMotion = rememberReducedMotionEnabled()
-                val defaultOverscroll = LocalOverscrollConfiguration.current
-                val pagerSwipeEnabled = !isShareSelectionMode && activeSelectedCount == 0
                 // 主界面与设置页全屏贯通滚动，顶部状态栏与底部导航手势条区域叠加纯透明 DstIn 柔化渐隐（Apple HIG Scroll Edge Effect），
                 // 彻底消除系统栏边缘直角硬切，且不影响底栏 64dp 液态玻璃的真实背景折射
                 Box(
@@ -685,36 +698,29 @@ fun PickupMainApp(
                             }
                         }
                 ) {
-                    // 仅关闭水平 Pager 边缘拉伸形变，内部垂直 LazyColumn 恢复系统原生阻尼过滚
-                    CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
-                        HorizontalPager(
-                            state = pagerState,
-                            beyondViewportPageCount = if (isPagerWarmedUp) 1 else 0,
-                            pageSpacing = 12.dp,
-                            userScrollEnabled = pagerSwipeEnabled,
-                            flingBehavior = PagerDefaults.flingBehavior(
-                                state = pagerState,
-                                snapAnimationSpec = PAGE_SWITCH_SPRING_SPEC
-                            ),
-                            key = { page -> AppTab.entries[page].name },
-                            modifier = Modifier.fillMaxSize()
-                        ) { page ->
-                            CompositionLocalProvider(LocalOverscrollConfiguration provides defaultOverscroll) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            val pageOffset = (pagerState.currentPage - page) +
-                                                pagerState.currentPageOffsetFraction
-                                            val visuals = computePageTransitionVisuals(pageOffset)
-                                            alpha = visuals.alpha
-                                            if (!reducedMotion) {
-                                                scaleX = visuals.scale
-                                                scaleY = visuals.scale
-                                            }
-                                            transformOrigin = TransformOrigin(visuals.pivotFractionX, 0.5f)
-                                        }
-                                ) {
+                    // 仅保留底栏切换与系统返回驱动的平滑弹簧切页，关闭手势水平滑动翻页
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = if (isPagerWarmedUp) 1 else 0,
+                        pageSpacing = 12.dp,
+                        userScrollEnabled = false,
+                        key = { page -> AppTab.entries[page].name },
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val pageOffset = pagerState.getOffsetDistanceInPages(page)
+                                    val visuals = computePageTransitionVisuals(pageOffset)
+                                    alpha = visuals.alpha
+                                    if (!reducedMotion) {
+                                        scaleX = visuals.scale
+                                        scaleY = visuals.scale
+                                    }
+                                    transformOrigin = TransformOrigin(visuals.pivotFractionX, 0.5f)
+                                }
+                        ) {
                                     when (AppTab.entries[page]) {
                                         AppTab.HOME -> {
                                             HomeScreen(
@@ -824,8 +830,6 @@ fun PickupMainApp(
                                             )
                                         }
                                     }
-                                }
-                            }
                         }
                     }
                 }
@@ -855,21 +859,13 @@ fun PickupMainApp(
                     },
                     onConfirmPickedUp = viewModel::confirmSelectedPickedUp,
                     onDeleteSelected = viewModel::deleteSelectedItems,
-                    pagerProgressProvider = {
-                        (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
-                    },
-                    pagerSettledProgressProvider = {
-                        pagerState.settledPage.toFloat().coerceIn(0f, 1f)
-                    },
-                    isPagerSwipeActiveProvider = {
-                        pagerState.isScrollInProgress && !isProgrammaticPageSwitch
-                    },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(bottom = 14.dp)
                 )
             }
+        }
         }
 
         // 层级 3：同窗口 120Hz 弹窗覆盖层（借鉴 Miuix OverlayDialog，零独立窗口黑幕闪烁）
@@ -992,10 +988,11 @@ fun PickupMainApp(
         )
     }
 
-    // 7. 分享取件码弹窗（仅图片分享，可选是否附带备注）
+    // 7. 分享取件码弹窗（仅图片分享，存在商品备注时才显示隐私排除勾选）
     if (showShareMethodDialog && dialogShareItems.isNotEmpty()) {
         SharePickupMethodDialog(
             selectedCount = dialogShareItems.size,
+            hasAnyProductRemark = dialogShareItems.any { it.productName.isNotBlank() },
             isGeneratingImage = isGeneratingShareImage,
             onDismiss = {
                 if (!isGeneratingShareImage) showShareMethodDialog = false

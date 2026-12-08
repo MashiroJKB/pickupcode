@@ -13,13 +13,19 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,7 +95,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -217,9 +222,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.5.1" }
+            info.versionName.orEmpty().ifBlank { "3.5.2" }
         } catch (_: Exception) {
-            "3.5.1"
+            "3.5.2"
         }
     }
 
@@ -237,7 +242,7 @@ fun SettingsScreen(
     var localRules by remember { mutableStateOf(settings.stationRules) }
     var draggingStationNumber by remember { mutableStateOf<Int?>(null) }
     var settlingStationNumber by remember { mutableStateOf<Int?>(null) }
-    val stationIntervals = remember { mutableStateMapOf<Int, ReorderItemInterval>() }
+    val stationIntervals = remember { mutableMapOf<Int, ReorderItemInterval>() }
     val stationOffsets = remember { mutableMapOf<Int, Animatable<Float, AnimationVector1D>>() }
     val isStationReorderActive = draggingStationNumber != null || settlingStationNumber != null
     val latestOnReorderStations by rememberUpdatedState(onReorderStations)
@@ -259,7 +264,7 @@ fun SettingsScreen(
     var localHomeSections by remember { mutableStateOf(settings.homeSectionOrder) }
     var draggingHomeSection by remember { mutableStateOf<HomeSectionType?>(null) }
     var settlingHomeSection by remember { mutableStateOf<HomeSectionType?>(null) }
-    val homeSectionIntervals = remember { mutableStateMapOf<HomeSectionType, ReorderItemInterval>() }
+    val homeSectionIntervals = remember { mutableMapOf<HomeSectionType, ReorderItemInterval>() }
     val homeSectionOffsets = remember { mutableMapOf<HomeSectionType, Animatable<Float, AnimationVector1D>>() }
     val isHomeSectionReorderActive = draggingHomeSection != null || settlingHomeSection != null
     val latestOnReorderHomeSections by rememberUpdatedState(onReorderHomeSections)
@@ -278,7 +283,7 @@ fun SettingsScreen(
     var localIdentityOrder by remember { mutableStateOf(settings.identityCodeOrder) }
     var draggingIdentityType by remember { mutableStateOf<IdentityCodeType?>(null) }
     var settlingIdentityType by remember { mutableStateOf<IdentityCodeType?>(null) }
-    val identityIntervals = remember { mutableStateMapOf<IdentityCodeType, ReorderItemInterval>() }
+    val identityIntervals = remember { mutableMapOf<IdentityCodeType, ReorderItemInterval>() }
     val identityOffsets = remember { mutableMapOf<IdentityCodeType, Animatable<Float, AnimationVector1D>>() }
     val isIdentityReorderActive = draggingIdentityType != null || settlingIdentityType != null
     val latestOnReorderIdentityCodes by rememberUpdatedState(onReorderIdentityCodes)
@@ -509,7 +514,7 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "桌面组件显示备注",
+                                    text = "桌面组件显示商品备注",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
@@ -517,7 +522,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(1.dp))
                                 Text(
-                                    text = "关闭后组件仅展示快递房与取件码",
+                                    text = "关闭后桌面组件仅展示快递房与取件码",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -741,7 +746,7 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsSectionFooter(text = "长按并拖动条目可调整首页与桌面小组件展示顺序")
+                SettingsSectionFooter(text = "长按并拖动条目可调整首页与桌面组件展示顺序")
             }
         }
 
@@ -1909,17 +1914,18 @@ private fun IdentitySwitchRow(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
-                    onCheckedChange(!checked)
-                }
-                .then(longPressDragModifier)
-                .padding(horizontal = 16.dp, vertical = 11.dp)
+            modifier = Modifier.fillMaxWidth()
         ) {
+            // 仅左侧图标与标题区域承载点击与长按拖拽排序，右侧开关区域彻底隔离，按住开关绝不触发排序
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                        onCheckedChange(!checked)
+                    }
+                    .then(longPressDragModifier)
+                    .padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 11.dp)
             ) {
                 AppBrandIcon(
                     type = type,
@@ -1935,11 +1941,13 @@ private fun IdentitySwitchRow(
                 )
             }
 
-            // 遵循 Apple HIG Toggles › Mobile：统一使用 iOS 系统绿开关，不随品牌色变五彩开关
-            LiquidSwitch(
-                checked = checked,
-                onCheckedChange = onCheckedChange
-            )
+            // 遵循 Apple HIG Toggles › Mobile：统一使用 iOS 系统绿原生开关，与左侧拖拽区域完全解耦
+            Box(modifier = Modifier.padding(end = 16.dp)) {
+                LiquidSwitch(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange
+                )
+            }
         }
         if (showDivider) {
             AppleInsetDivider(startIndent = 58.dp, endIndent = 16.dp)
@@ -2510,31 +2518,44 @@ private fun RuleMatchTestDialog(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            val resultAccent = when {
+            val targetResultAccent = when {
                 diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT -> primaryColor
                 diagnostic.status == ParseDiagnoseStatus.MATCHED && diagnostic.stationNumber > 0 ->
                     stationAccentColor(diagnostic.stationNumber, isDark)
                 diagnostic.status == ParseDiagnoseStatus.MATCHED -> statusAmber
                 else -> statusRed
             }
+            val resultAccent by animateColorAsState(
+                targetValue = targetResultAccent,
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                label = "sim_result_accent"
+            )
             val statusBadgeText = when {
                 diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT -> "等待输入"
                 diagnostic.status == ParseDiagnoseStatus.MATCHED && diagnostic.stationNumber > 0 -> "识别成功"
                 diagnostic.status == ParseDiagnoseStatus.MATCHED -> "待分类"
                 else -> "未识别"
             }
-            val statusBadgeColor = when {
+            val targetBadgeColor = when {
                 diagnostic.status == ParseDiagnoseStatus.EMPTY_INPUT -> MaterialTheme.colorScheme.onSurfaceVariant
                 diagnostic.status == ParseDiagnoseStatus.MATCHED && diagnostic.stationNumber > 0 -> statusGreen
                 diagnostic.status == ParseDiagnoseStatus.MATCHED -> statusAmber
                 else -> statusRed
             }
+            val statusBadgeColor by animateColorAsState(
+                targetValue = targetBadgeColor,
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                label = "sim_badge_color"
+            )
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(groupedSurface, AppleCorners.InnerCardShape)
                     .clip(AppleCorners.InnerCardShape)
+                    .animateContentSize(
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                    )
                     .padding(14.dp)
             ) {
                 Row(
@@ -2575,90 +2596,102 @@ private fun RuleMatchTestDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                if (diagnostic.status == ParseDiagnoseStatus.MATCHED) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "归属快递房",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            softWrap = false,
-                            maxLines = 1
-                        )
+                AnimatedVisibility(
+                    visible = diagnostic.status == ParseDiagnoseStatus.MATCHED,
+                    enter = expandVertically(
+                        expandFrom = Alignment.Top,
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                    ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+                    exit = shrinkVertically(
+                        shrinkTowards = Alignment.Top,
+                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 460f)
+                    ) + fadeOut(animationSpec = tween(durationMillis = 120))
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .background(
-                                    color = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
-                                    shape = AppleCorners.PillShape
-                                )
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(3.5.dp)
-                                    .height(12.dp)
-                                    .background(resultAccent, AppleCorners.PillShape)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = diagnostic.stationDisplayName,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                text = "归属快递房",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 softWrap = false,
                                 maxLines = 1
                             )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        diagnostic.codes.forEach { code ->
-                            Box(
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .background(
                                         color = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
-                                        shape = AppleCorners.SmallElementShape
+                                        shape = AppleCorners.PillShape
                                     )
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.5.dp)
+                                        .height(12.dp)
+                                        .background(resultAccent, AppleCorners.PillShape)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = code,
-                                    style = PickupCodeMonospaceStyle.copy(fontSize = 15.sp),
+                                    text = diagnostic.stationDisplayName,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     softWrap = false,
                                     maxLines = 1
                                 )
                             }
                         }
-                    }
 
-                    if (diagnostic.productName.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "识别商品：${diagnostic.productName}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            diagnostic.codes.forEach { code ->
+                                Box(
+                                    modifier = Modifier
+                                        .background(
+                                            color = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
+                                            shape = AppleCorners.SmallElementShape
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = code,
+                                        style = PickupCodeMonospaceStyle.copy(fontSize = 15.sp),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
 
-                    if (diagnostic.suggestedKeywords.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "建议可添加到规则的关键词：${diagnostic.suggestedKeywords.joinToString("、")}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = statusAmber
-                        )
+                        if (diagnostic.productName.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "识别商品备注：${diagnostic.productName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (diagnostic.suggestedKeywords.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "建议可添加到规则的关键词：${diagnostic.suggestedKeywords.joinToString("、")}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = statusAmber
+                            )
+                        }
                     }
                 }
             }

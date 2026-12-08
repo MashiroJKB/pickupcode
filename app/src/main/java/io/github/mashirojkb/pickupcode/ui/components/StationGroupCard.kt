@@ -2,6 +2,7 @@ package io.github.mashirojkb.pickupcode.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -13,8 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -22,6 +21,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
@@ -53,7 +53,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
@@ -75,10 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
-import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import kotlin.math.PI
@@ -139,6 +135,7 @@ internal fun computeStationElasticTransform(progress: Float): StationElasticTran
 internal val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response = 0.42f)
 internal val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
 internal val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
+internal val ROW_PRESS_SPRING = folmeSpringSpec(damping = 0.76f, response = 0.26f)
 internal val REORDER_DISPLACE_SPRING = spring<Float>(
     dampingRatio = 0.84f,
     stiffness = Spring.StiffnessMediumLow
@@ -335,7 +332,7 @@ fun StationGroupCard(
                     start = 14.dp,
                     end = 12.dp,
                     top = 13.dp,
-                    bottom = if (showExpandedBody) 6.dp else 13.dp
+                    bottom = if (showExpandedBody) 4.dp else 13.dp
                 )
                 .heightIn(min = 32.dp)
         ) {
@@ -382,16 +379,14 @@ fun StationGroupCard(
                         .clip(AppleCorners.PillShape)
                         .padding(horizontal = 7.dp, vertical = 3.5.dp)
                 ) {
-                    Text(
-                        text = "${items.size} 件",
+                    RollingCounterText(
+                        count = items.size,
+                        suffix = " 件",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum"
+                            fontWeight = FontWeight.SemiBold
                         ),
-                        color = countPillFg,
-                        softWrap = false,
-                        maxLines = 1
+                        color = countPillFg
                     )
                 }
 
@@ -537,9 +532,13 @@ fun StationGroupCard(
                     }
             ) {
                 Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 4.dp)
+                        .animateContentSize(
+                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 440f)
+                        )
+                        .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 8.dp)
                 ) {
                     items.forEach { item ->
                         key(item.id) {
@@ -562,7 +561,8 @@ fun StationGroupCard(
 }
 
 /**
- * 液态玻璃取件码卡片（支持多选勾选、长按快捷操作、点击备注与右侧竖点菜单）
+ * Apple iOS 26 极简内嵌同心圆角取件码行（支持笔触绘钩、按压微弹、长按快捷操作、点击备注与右侧竖点菜单）
+ * - 外卡 22dp - 8dp 内边距 = 14dp（AppleCorners.InnerCard）严格同心圆角，选中高亮完整包裹无白边与硬直切。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -579,27 +579,36 @@ fun PickupItemCard(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
+    val rowInteractionSource = remember { MutableInteractionSource() }
+    val isRowPressed by rowInteractionSource.collectIsPressedAsState()
 
-    val checkGreen = if (isDark) AppleGreenButtonDark else AppleGreenLight
-    val activeCheckColor = if (isShareSelectionMode) MaterialTheme.colorScheme.primary else checkGreen
+    // 勾选圆圈与内嵌同心圆角高亮严格与所属快递房色标保持一致
+    val activeCheckColor = accentColor
 
-    val checkScale by animateFloatAsState(
-        targetValue = if (isSelected) 1.08f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "check_circle_scale"
+    val rowPressScale by animateFloatAsState(
+        targetValue = if (isRowPressed) 0.985f else 1f,
+        animationSpec = ROW_PRESS_SPRING,
+        label = "pickup_row_press_scale"
     )
 
     val rowSelectionBg by animateColorAsState(
         targetValue = if (isSelected) {
-            activeCheckColor.copy(alpha = if (isDark) 0.14f else 0.07f)
+            activeCheckColor.copy(alpha = if (isDark) 0.16f else 0.085f)
         } else {
             Color.Transparent
         },
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "pickup_row_selection_bg"
+    )
+
+    val rowSelectionBorder by animateColorAsState(
+        targetValue = if (isSelected) {
+            activeCheckColor.copy(alpha = if (isDark) 0.30f else 0.18f)
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "pickup_row_selection_border"
     )
 
     val codeFontSize = when {
@@ -612,8 +621,20 @@ fun PickupItemCard(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .background(rowSelectionBg)
+            .graphicsLayer {
+                scaleX = rowPressScale
+                scaleY = rowPressScale
+            }
+            .background(color = rowSelectionBg, shape = AppleCorners.InnerCardShape)
+            .border(
+                width = 0.8.dp,
+                color = rowSelectionBorder,
+                shape = AppleCorners.InnerCardShape
+            )
+            .clip(AppleCorners.InnerCardShape)
             .combinedClickable(
+                interactionSource = rowInteractionSource,
+                indication = null,
                 onClick = {
                     haptic.performHapticFeedback(
                         if (isShareSelectionMode) HapticFeedbackType.TextHandleMove
@@ -632,70 +653,28 @@ fun PickupItemCard(
                 }
             )
             .padding(
-                start = 16.dp,
-                end = 6.dp,
-                top = 10.dp,
-                bottom = 10.dp
+                start = 10.dp,
+                end = 4.dp,
+                top = 9.dp,
+                bottom = 9.dp
             )
     ) {
-
-        // 左侧 Apple Reminders 风格圆形勾选框
-        val checkFillColor by animateColorAsState(
-            targetValue = if (isSelected) activeCheckColor else Color.Transparent,
-            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-            label = "check_circle_fill"
-        )
-        val checkBorderColor by animateColorAsState(
-            targetValue = if (isSelected) activeCheckColor else accentColor.copy(alpha = if (isDark) 0.85f else 0.78f),
-            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-            label = "check_circle_border"
-        )
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .scale(checkScale)
-                .size(26.dp)
-                .background(color = checkFillColor, shape = CircleShape)
-                .border(
-                    width = 2.dp,
-                    color = checkBorderColor,
-                    shape = CircleShape
+        // 左侧 Apple Cupertino / Reminders 风格动态笔触勾选圆圈（全应用统一动效，颜色跟随所属快递房）
+        AppleAnimatedCheckCircle(
+            isSelected = isSelected,
+            activeColor = activeCheckColor,
+            unselectedBorderColor = accentColor.copy(alpha = if (isDark) 0.85f else 0.78f),
+            contentDescriptionText = "${if (isSelected) "取消勾选" else "勾选"}取件码 ${item.code}",
+            onToggle = {
+                haptic.performHapticFeedback(
+                    if (isShareSelectionMode) HapticFeedbackType.TextHandleMove
+                    else HapticFeedbackType.LongPress
                 )
-                .clip(CircleShape)
-                .semantics {
-                    role = Role.Checkbox
-                    stateDescription = if (isSelected) "已勾选" else "未勾选"
-                    contentDescription = "${if (isSelected) "取消勾选" else "勾选"}取件码 ${item.code}"
-                }
-                .clickable {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggleSelect()
-                }
-        ) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = isSelected,
-                enter = scaleIn(
-                    initialScale = 0.55f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                ) + fadeIn(animationSpec = tween(durationMillis = 120)),
-                exit = scaleOut(
-                    targetScale = 0.55f,
-                    animationSpec = tween(durationMillis = 90)
-                ) + fadeOut(animationSpec = tween(durationMillis = 90))
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = accessibleOnAccentColor(activeCheckColor),
-                    modifier = Modifier.size(16.dp)
-                )
+                onToggleSelect()
             }
-        }
+        )
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         // 中部：高对比特粗取件码与克制商品备注
         Column(
@@ -717,7 +696,7 @@ fun PickupItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(AppleCorners.MicroElementShape)
-                    .clickable {
+                    .appleBounceClick(pressedScale = 0.95f, highlightAlpha = 0.05f) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onClickProductRemark()
                     }
@@ -742,20 +721,20 @@ fun PickupItemCard(
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = Icons.Rounded.EditNote,
-                    contentDescription = "备注商品",
+                    contentDescription = "编辑商品备注",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
                     modifier = Modifier.size(15.dp)
                 )
             }
         }
 
-        // 右侧三个竖点按钮（⋮），采用 Apple HIG 44×44dp 标准触控热区
+        // 右侧三个竖点按钮（⋮），采用 Apple HIG 44×44dp 标准触控热区 + GPU 弹性按压
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .clickable(role = Role.Button) {
+                .appleBounceClick(pressedScale = 0.88f, highlightAlpha = 0.08f, role = Role.Button) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClickMoreActions()
                 }
