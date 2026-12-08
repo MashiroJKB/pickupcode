@@ -659,4 +659,31 @@ class IdentityCodeConfigTest {
         assertEquals("", withoutRemark.productName)
         assertNotEquals(withRemark.stableCollectionId, withoutRemark.stableCollectionId)
     }
+
+    @Test
+    fun `validates resizable 4x1 shortcut bar widget layout across 2x1 3x1 and 4x1 widths`() {
+        // 1. 标准 4×1（296dp）保持 10dp 外边距与 42/40/38dp 阶梯
+        assertEquals(42f, PickupWidgetProvider.resolveShortcutBarLayout(1, 296).iconSizeDp, 0.001f)
+        assertEquals(42f, PickupWidgetProvider.resolveShortcutBarLayout(4, 296).iconSizeDp, 0.001f)
+        assertEquals(40f, PickupWidgetProvider.resolveShortcutBarLayout(5, 296).iconSizeDp, 0.001f)
+        assertEquals(38f, PickupWidgetProvider.resolveShortcutBarLayout(6, 296).iconSizeDp, 0.001f)
+        assertEquals(10f, PickupWidgetProvider.resolveShortcutBarLayout(5, 296).horizontalPaddingDp, 0.001f)
+
+        // 2. 缩至 3×1（216dp）与 2×1（140dp、110dp）时，1..6 个图标均自动适配且总宽严守净宽不裁切
+        val widths = listOf(110, 140, 216, 296)
+        for (width in widths) {
+            for (count in 1..6) {
+                val spec = PickupWidgetProvider.resolveShortcutBarLayout(count, width)
+                val innerWidth = width - spec.horizontalPaddingDp * 2f
+                assertTrue(spec.iconSizeDp in 16f..42f)
+                assertTrue(spec.iconSizeDp * count <= innerWidth + 0.01f)
+            }
+        }
+        // 2×1（140dp）下 2 枚图标保持饱满 42dp，外边距收缩为 6dp
+        val compact2x1 = PickupWidgetProvider.resolveShortcutBarLayout(2, 140)
+        assertEquals(42f, compact2x1.iconSizeDp, 0.001f)
+        assertEquals(6f, compact2x1.horizontalPaddingDp, 0.001f)
+        // 3×1（216dp）下外边距为 8dp
+        assertEquals(8f, PickupWidgetProvider.resolveShortcutBarLayout(4, 216).horizontalPaddingDp, 0.001f)
+    }
 }

@@ -217,9 +217,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.5.0" }
+            info.versionName.orEmpty().ifBlank { "3.5.1" }
         } catch (_: Exception) {
-            "3.5.0"
+            "3.5.1"
         }
     }
 
