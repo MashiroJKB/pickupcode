@@ -386,6 +386,20 @@ class PickupViewModel(
         }
     }
 
+    fun setEnableStationMarkAll(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setEnableStationMarkAll(enabled)
+            showToast(if (enabled) "已开启：快递房一键已取按钮" else "已关闭：快递房一键已取按钮")
+        }
+    }
+
+    fun setShowWidgetProductRemark(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setShowWidgetProductRemark(enabled)
+            showToast(if (enabled) "已开启：桌面组件显示包裹备注" else "已关闭：桌面组件显示包裹备注")
+        }
+    }
+
     fun reorderIdentityCodes(orderedTypes: List<io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType>) {
         viewModelScope.launch {
             settingsDataStore.setIdentityCodeOrder(orderedTypes)

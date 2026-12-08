@@ -32,9 +32,12 @@ import io.github.mashirojkb.pickupcode.ui.home.DIALOG_GLASS_FADE_OUT_EASING
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHostState
 import io.github.mashirojkb.pickupcode.ui.home.filterPickedUpHistoryItems
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
+import io.github.mashirojkb.pickupcode.widget.SplitSidebarGridSpec
 import io.github.mashirojkb.pickupcode.widget.WidgetRowPosition
 import io.github.mashirojkb.pickupcode.widget.WidgetSnapshot
 import io.github.mashirojkb.pickupcode.widget.buildGroupedWidgetRows
+import io.github.mashirojkb.pickupcode.widget.resolveCompactWidgetCodeFontSizeDp
+import io.github.mashirojkb.pickupcode.widget.resolveStandardWidgetCodeFontSizeDp
 import io.github.mashirojkb.pickupcode.widget.resolveWidgetStationColorBucket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -584,5 +587,76 @@ class IdentityCodeConfigTest {
         assertEquals(0.35f, FADE_THROUGH_OUTGOING_RATIO, 0.0001f)
         val transform = materialFadeThrough(durationMillis = 240)
         assertEquals(null, transform.sizeTransform)
+    }
+
+    @Test
+    fun `validates 4x2 split-view compact sidebar max two columns and adaptive code font sizes`() {
+        // 1. 4×2 左栏严格最多 2 列（2×1 / 2×2 / 2×3），绝不挤占右侧取件码宽度且纵向零裁切
+        assertEquals(
+            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 28f, horizontalGapDp = 6f, verticalGapDp = 0f),
+            PickupWidgetProvider.resolveCompactSidebarGrid(1)
+        )
+        assertEquals(
+            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 28f, horizontalGapDp = 6f, verticalGapDp = 0f),
+            PickupWidgetProvider.resolveCompactSidebarGrid(2)
+        )
+        assertEquals(
+            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 26f, horizontalGapDp = 6f, verticalGapDp = 6f),
+            PickupWidgetProvider.resolveCompactSidebarGrid(3)
+        )
+        assertEquals(
+            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 26f, horizontalGapDp = 6f, verticalGapDp = 6f),
+            PickupWidgetProvider.resolveCompactSidebarGrid(4)
+        )
+        assertEquals(
+            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 22f, horizontalGapDp = 6f, verticalGapDp = 4.5f),
+            PickupWidgetProvider.resolveCompactSidebarGrid(5)
+        )
+        assertEquals(
+            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 22f, horizontalGapDp = 6f, verticalGapDp = 4.5f),
+            PickupWidgetProvider.resolveCompactSidebarGrid(6)
+        )
+        for (count in 1..6) {
+            val spec = PickupWidgetProvider.resolveCompactSidebarGrid(count)
+            assertTrue(spec.columnsPerRow <= 2)
+            assertTrue(spec.iconSizeDp * 2 + spec.horizontalGapDp <= 62f)
+            val rows = (count + 1) / 2
+            val gridHeight = spec.iconSizeDp * rows + spec.verticalGapDp * (rows - 1)
+            assertTrue(gridHeight <= 76f)
+        }
+
+        // 2. 4×4 与 4×2 长取件码自适应字号阶梯（均满足可读性要求）
+        assertEquals(18f, resolveStandardWidgetCodeFontSizeDp("J6-3-7038"), 0.001f)
+        assertEquals(16.5f, resolveStandardWidgetCodeFontSizeDp("102-12-5122"), 0.001f)
+        assertEquals(15f, resolveStandardWidgetCodeFontSizeDp("1024-123-51228"), 0.001f)
+
+        assertEquals(16f, resolveCompactWidgetCodeFontSizeDp("J6-3-7038"), 0.001f)
+        assertEquals(14.5f, resolveCompactWidgetCodeFontSizeDp("102-12-5122"), 0.001f)
+        assertEquals(13f, resolveCompactWidgetCodeFontSizeDp("1024-123-51228"), 0.001f)
+
+        // 3. 显示与操作默认全部开启，且小组件隐藏备注开关生效并触发不同 stableCollectionId
+        val defaults = AppSettings()
+        assertTrue(defaults.enableStationCollapse)
+        assertTrue(defaults.enableStationMarkAll)
+        assertTrue(defaults.showWidgetProductRemark)
+
+        val sampleItem = PickupItemEntity(
+            id = 88L,
+            code = "J6-3-7038",
+            stationNumber = 1,
+            productName = "钢化膜",
+            rawMessage = "sample"
+        )
+        val withRemark = buildGroupedWidgetRows(
+            listOf("1号京东" to listOf(sampleItem)),
+            showProductRemark = true
+        ).single()
+        val withoutRemark = buildGroupedWidgetRows(
+            listOf("1号京东" to listOf(sampleItem)),
+            showProductRemark = false
+        ).single()
+        assertEquals("钢化膜", withRemark.productName)
+        assertEquals("", withoutRemark.productName)
+        assertNotEquals(withRemark.stableCollectionId, withoutRemark.stableCollectionId)
     }
 }

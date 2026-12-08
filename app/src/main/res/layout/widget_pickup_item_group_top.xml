@@ -11,13 +11,13 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="12dp"
-        android:paddingTop="7dp"
-        android:paddingBottom="7.5dp">
+        android:paddingTop="8dp"
+        android:paddingBottom="6dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="4.5dp"
+            android:layout_marginBottom="6dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -53,22 +53,14 @@
                 android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:paddingHorizontal="7dp"
+                android:paddingHorizontal="6.5dp"
                 android:paddingVertical="2dp"
                 android:text="2 件"
                 android:textColor="@color/widget_pill_text"
                 android:textFontWeight="700"
-                android:textSize="10.5dp"
+                android:textSize="11dp"
                 android:textStyle="bold" />
         </LinearLayout>
-
-        <ImageView
-            android:layout_width="match_parent"
-            android:layout_height="0.5dp"
-            android:layout_marginBottom="5dp"
-            android:background="@color/widget_divider"
-            android:contentDescription="@null"
-            android:importantForAccessibility="no" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -129,13 +121,5 @@
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
-
-    <ImageView
-        android:layout_width="match_parent"
-        android:layout_height="0.5dp"
-        android:layout_marginHorizontal="12dp"
-        android:background="@color/widget_divider"
-        android:contentDescription="@null"
-        android:importantForAccessibility="no" />
 
 </LinearLayout>

@@ -126,6 +126,8 @@ data class AppSettings(
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     val enableStationCollapse: Boolean = true,
+    val enableStationMarkAll: Boolean = true,
+    val showWidgetProductRemark: Boolean = true,
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
 ) {
@@ -157,6 +159,8 @@ class SettingsDataStore(private val context: Context) {
         val identityCodeOrder = parseIdentityCodeOrder(prefs[KEY_IDENTITY_CODE_ORDER])
         val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
         val enableStationCollapse = prefs[KEY_ENABLE_STATION_COLLAPSE] ?: true
+        val enableStationMarkAll = prefs[KEY_ENABLE_STATION_MARK_ALL] ?: true
+        val showWidgetProductRemark = prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] ?: true
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
@@ -175,6 +179,8 @@ class SettingsDataStore(private val context: Context) {
             identityCodeOrder = identityCodeOrder,
             pickupSortMode = pickupSortMode,
             enableStationCollapse = enableStationCollapse,
+            enableStationMarkAll = enableStationMarkAll,
+            showWidgetProductRemark = showWidgetProductRemark,
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules
         )
@@ -255,6 +261,18 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setEnableStationCollapse(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_ENABLE_STATION_COLLAPSE] = enabled
+        }
+    }
+
+    suspend fun setEnableStationMarkAll(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ENABLE_STATION_MARK_ALL] = enabled
+        }
+    }
+
+    suspend fun setShowWidgetProductRemark(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] = enabled
         }
     }
 
@@ -437,6 +455,8 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
         private val KEY_PICKUP_SORT_MODE = stringPreferencesKey("pickup_sort_mode_v1")
         private val KEY_ENABLE_STATION_COLLAPSE = booleanPreferencesKey("enable_station_collapse")
+        private val KEY_ENABLE_STATION_MARK_ALL = booleanPreferencesKey("enable_station_mark_all")
+        private val KEY_SHOW_WIDGET_PRODUCT_REMARK = booleanPreferencesKey("show_widget_product_remark")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
 
         internal fun normalizeIdentityCodeOrder(order: List<IdentityCodeType>): List<IdentityCodeType> {

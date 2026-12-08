@@ -38,7 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
@@ -78,7 +77,6 @@ import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
@@ -264,6 +262,7 @@ fun StationGroupCard(
     isShareSelectionMode: Boolean = false,
     isExpanded: Boolean = true,
     collapseEnabled: Boolean = true,
+    showMarkAllAction: Boolean = true,
     onToggleExpand: () -> Unit = {},
     onToggleSelectItem: (PickupItemEntity) -> Unit,
     onLongPressItem: (PickupItemEntity) -> Unit,
@@ -332,7 +331,12 @@ fun StationGroupCard(
                         Modifier
                     }
                 )
-                .padding(start = 16.dp, end = 14.dp, top = 13.dp, bottom = 13.dp)
+                .padding(
+                    start = 14.dp,
+                    end = 12.dp,
+                    top = 13.dp,
+                    bottom = if (showExpandedBody) 6.dp else 13.dp
+                )
                 .heightIn(min = 32.dp)
         ) {
             Row(
@@ -343,31 +347,31 @@ fun StationGroupCard(
                 Box(
                     modifier = Modifier
                         .width(4.dp)
-                        .height(19.dp)
+                        .height(18.dp)
                         .background(accentColor, AppleCorners.PillShape)
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
                         text = stationDisplayName,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (stationNumber == 0) {
                         Text(
-                            text = "点击右侧竖点按钮指定快递房",
+                            text = "点击竖点指定快递房",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically
@@ -376,11 +380,12 @@ fun StationGroupCard(
                     modifier = Modifier
                         .background(countPillBg, AppleCorners.PillShape)
                         .clip(AppleCorners.PillShape)
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .padding(horizontal = 7.dp, vertical = 3.5.dp)
                 ) {
                     Text(
                         text = "${items.size} 件",
                         style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum"
                         ),
@@ -409,32 +414,37 @@ fun StationGroupCard(
                     )
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (items.isNotEmpty()) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                        if (showMarkAllAction && items.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(5.dp))
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(30.dp)
-                                    .background(headerIconBg, CircleShape)
-                                    .clip(CircleShape)
-                                    .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
+                                    .height(26.dp)
+                                    .background(headerIconBg, AppleCorners.PillShape)
+                                    .clip(AppleCorners.PillShape)
+                                    .appleBounceClick(pressedScale = 0.92f, role = Role.Button) {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onMarkStationAllPickedUp()
                                     }
+                                    .padding(horizontal = 8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DoneAll,
-                                    contentDescription = "一键已取$stationDisplayName",
-                                    tint = headerIconTint,
-                                    modifier = Modifier.size(16.dp)
+                                Text(
+                                    text = "一键已取",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.90f else 0.82f),
+                                    softWrap = false,
+                                    maxLines = 1
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(28.dp)
                                 .background(headerIconBg, CircleShape)
                                 .clip(CircleShape)
                                 .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
@@ -446,20 +456,20 @@ fun StationGroupCard(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = "添加取件码到$stationDisplayName",
                                 tint = headerIconTint,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
                 }
 
                 if (collapseEnabled) {
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
 
                     // 右上角展开/收起小三角：展开时倒三角（▼），收起时顺时针转至左三角（◀）
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(28.dp)
                             .background(headerIconBg, CircleShape)
                             .clip(CircleShape)
                             .semantics {
@@ -527,10 +537,11 @@ fun StationGroupCard(
                     }
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp)
                 ) {
-                    AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
-                    items.forEachIndexed { index, item ->
+                    items.forEach { item ->
                         key(item.id) {
                             PickupItemCard(
                                 item = item,
@@ -542,9 +553,6 @@ fun StationGroupCard(
                                 onClickMoreActions = { onClickMoreActions(item) },
                                 onClickProductRemark = { onClickProductRemark(item) }
                             )
-                            if (index < items.lastIndex) {
-                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
-                            }
                         }
                     }
                 }
@@ -626,8 +634,8 @@ fun PickupItemCard(
             .padding(
                 start = 16.dp,
                 end = 6.dp,
-                top = 12.dp,
-                bottom = 12.dp
+                top = 10.dp,
+                bottom = 10.dp
             )
     ) {
 
