@@ -60,6 +60,7 @@
             android:layout_height="36dp"
             android:layout_marginStart="12dp"
             android:contentDescription="菜鸟APP"
+            android:foreground="@drawable/widget_icon_ripple"
             android:scaleType="fitCenter"
             android:visibility="gone" />
 
@@ -69,6 +70,7 @@
             android:layout_height="36dp"
             android:layout_marginStart="12dp"
             android:contentDescription="菜鸟身份码"
+            android:foreground="@drawable/widget_icon_ripple"
             android:scaleType="fitCenter"
             android:visibility="gone" />
 
@@ -78,6 +80,7 @@
             android:layout_height="36dp"
             android:layout_marginStart="12dp"
             android:contentDescription="淘宝身份码"
+            android:foreground="@drawable/widget_icon_ripple"
             android:scaleType="fitCenter" />
 
         <ImageView
@@ -86,6 +89,7 @@
             android:layout_height="36dp"
             android:layout_marginStart="12dp"
             android:contentDescription="拼多多取件码"
+            android:foreground="@drawable/widget_icon_ripple"
             android:scaleType="fitCenter"
             android:visibility="gone" />
 
@@ -95,6 +99,7 @@
             android:layout_height="36dp"
             android:layout_marginStart="12dp"
             android:contentDescription="京东身份码"
+            android:foreground="@drawable/widget_icon_ripple"
             android:scaleType="fitCenter"
             android:visibility="gone" />
 
@@ -104,6 +109,7 @@
             android:layout_height="36dp"
             android:layout_marginStart="12dp"
             android:contentDescription="抖音订单"
+            android:foreground="@drawable/widget_icon_ripple"
             android:scaleType="fitCenter"
             android:visibility="gone" />
     </LinearLayout>

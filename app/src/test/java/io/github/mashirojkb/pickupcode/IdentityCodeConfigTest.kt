@@ -7,14 +7,20 @@ import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
+import io.github.mashirojkb.pickupcode.ui.components.CONTROL_POP_SPRING
+import io.github.mashirojkb.pickupcode.ui.components.CONTROL_SETTLE_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.DOCK_TRAVEL_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.DockPhysicsController
 import io.github.mashirojkb.pickupcode.ui.components.FADE_THROUGH_OUTGOING_RATIO
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.PhysicsSpring
+import io.github.mashirojkb.pickupcode.ui.components.ROW_PRESS_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.ReorderItemInterval
 import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
+import io.github.mashirojkb.pickupcode.ui.components.computeCheckmarkStrokeFraction
+import io.github.mashirojkb.pickupcode.ui.components.computeRollingDigitDirection
+import io.github.mashirojkb.pickupcode.util.PickupShareHelper
 import io.github.mashirojkb.pickupcode.ui.components.computeLensRectPx
 import io.github.mashirojkb.pickupcode.ui.components.computeLiquidSwitchThumbGeometry
 import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
@@ -475,17 +481,15 @@ class IdentityCodeConfigTest {
         assertEquals(0.78f, clampedEdge.alpha, 0.0001f)
         assertEquals(0.976f, clampedEdge.scale, 0.0001f)
 
-        // 3. 页面水平跟手滑动时底栏透镜实时跟滑，松手落页后同目标 onExternalTabChanged 不触发二次抬起回弹
+        // 3. 底栏点击切换至另一标签时触发液滴抬起并飞向目标位，同目标重复调用不触发多余回弹
         val dock = DockPhysicsController(initialPosition = 0f)
-        dock.onExternalPagerTrack(0.65f)
-        assertTrue(dock.isTrackingPager)
-        assertEquals(0.65f, dock.lens.target, 0.001f)
-        assertEquals(0f, dock.lift.target, 0.001f)
-
-        dock.onExternalPagerRelease(1f)
-        assertFalse(dock.isTrackingPager)
+        dock.onExternalTabChanged(1f)
+        assertTrue(dock.dropping)
         assertEquals(1f, dock.lens.target, 0.001f)
+        assertEquals(1f, dock.lift.target, 0.001f)
 
+        dock.dropping = false
+        dock.lift.jumpTo(0f)
         dock.onExternalTabChanged(1f)
         assertEquals(0f, dock.lift.target, 0.001f)
         assertFalse(dock.dropping)
@@ -572,16 +576,21 @@ class IdentityCodeConfigTest {
         )
         assertEquals(customSettings.enabledIdentityTypes(), snapshot.enabledIdentityTypes())
 
-        // 2. 同窗口弹窗覆盖层支持嵌套递增 zIndex 与干净卸载
+        // 2. 同窗口弹窗覆盖层支持嵌套递增 zIndex、景深进度聚合与干净卸载
         val host = DialogOverlayHostState()
-        val id1 = host.register {}
-        val id2 = host.register {}
+        val id1 = host.register { }
+        val id2 = host.register { }
         assertEquals(2, host.entries.size)
         assertTrue(host.entries[1].zIndex > host.entries[0].zIndex)
+        host.updateDepth(id1, 0.8f)
+        host.updateDepth(id2, 0.4f)
+        assertEquals(0.8f, host.maxDepthProgress, 0.001f)
         host.unregister(id2)
         assertEquals(listOf(id1), host.entries.map { it.id })
+        assertEquals(0.8f, host.maxDepthProgress, 0.001f)
         host.unregister(id1)
         assertTrue(host.entries.isEmpty())
+        assertEquals(0f, host.maxDepthProgress, 0.001f)
 
         // 3. 全局统一 MaterialFadeThrough 顺序淡换（35% 退场 / 65% 进场，禁用 SizeTransform 杜绝重叠越界）
         assertEquals(0.35f, FADE_THROUGH_OUTGOING_RATIO, 0.0001f)
@@ -685,5 +694,40 @@ class IdentityCodeConfigTest {
         assertEquals(6f, compact2x1.horizontalPaddingDp, 0.001f)
         // 3×1（216dp）下外边距为 8dp
         assertEquals(8f, PickupWidgetProvider.resolveShortcutBarLayout(4, 216).horizontalPaddingDp, 0.001f)
+    }
+
+    @Test
+    fun `validates Apple checkbox stroke progress clamping and light-dark share image palettes`() {
+        // 1. 笔触绘钩进度严格收敛在 0..1，勾选/开关弹簧阻尼合法，滚动计数器方向判定准确
+        assertEquals(0f, computeCheckmarkStrokeFraction(-0.2f), 0.0001f)
+        assertEquals(0.65f, computeCheckmarkStrokeFraction(0.65f), 0.0001f)
+        assertEquals(1f, computeCheckmarkStrokeFraction(1.4f), 0.0001f)
+        assertTrue(CONTROL_POP_SPRING.dampingRatio in 0.50f..0.70f)
+        assertTrue(CONTROL_SETTLE_SPRING.dampingRatio in 0.75f..0.95f)
+        assertTrue(ROW_PRESS_SPRING.dampingRatio in 0.70f..0.90f)
+        assertEquals(1, computeRollingDigitDirection(previousCount = 3, currentCount = 4))
+        assertEquals(-1, computeRollingDigitDirection(previousCount = 4, currentCount = 3))
+        assertEquals(0, computeRollingDigitDirection(previousCount = 4, currentCount = 4))
+
+        // 纯正 Apple iOS 开关（51×31dp @3x -> 153×93px, pad=6px）静止正圆与克制拉伸严守轨道边界
+        val cupertinoOff = computeLiquidSwitchThumbGeometry(153f, 93f, 6f, progress = 0f, pressStretchFraction = 0f)
+        val cupertinoOnStretch = computeLiquidSwitchThumbGeometry(153f, 93f, 6f, progress = 1f, pressStretchFraction = 0.72f)
+        assertEquals(cupertinoOff.thumbHeightPx, cupertinoOff.thumbWidthPx, 0.001f)
+        assertEquals(6f, cupertinoOff.thumbLeftPx, 0.001f)
+        assertTrue(cupertinoOnStretch.thumbWidthPx > cupertinoOff.thumbWidthPx)
+        assertEquals(147f, cupertinoOnStretch.thumbLeftPx + cupertinoOnStretch.thumbWidthPx, 0.001f)
+
+        // 2. 分享长图浅色与深色色板严格对齐主界面 Theme.kt / LiquidGlass.kt
+        val light = PickupShareHelper.resolveSharePalette(isDark = false)
+        assertEquals(0xFFF2F2F7.toInt(), light.backgroundColor)
+        assertEquals(0xFFFFFFFF.toInt(), light.cardFillColor)
+        assertEquals(0xFF1C1C1E.toInt(), light.codeColor)
+        assertEquals(0xFFF2F2F7.toInt(), light.countPillBgColor)
+
+        val dark = PickupShareHelper.resolveSharePalette(isDark = true)
+        assertEquals(0xFF000000.toInt(), dark.backgroundColor)
+        assertEquals(0xFF1C1C1E.toInt(), dark.cardFillColor)
+        assertEquals(0xFFFFFFFF.toInt(), dark.codeColor)
+        assertEquals(0xFF2C2C2E.toInt(), dark.countPillBgColor)
     }
 }

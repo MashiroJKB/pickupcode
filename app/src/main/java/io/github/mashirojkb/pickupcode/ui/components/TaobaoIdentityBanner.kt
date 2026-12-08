@@ -41,9 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -339,17 +339,17 @@ fun CompactIdentityCodeBar(
                     var isPressed by remember { mutableStateOf(false) }
                     val scale by animateFloatAsState(
                         targetValue = if (isPressed) 0.90f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.72f,
-                            stiffness = 480f
-                        ),
+                        animationSpec = CONTROL_SETTLE_SPRING,
                         label = "compact_icon_scale"
                     )
 
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .scale(scale)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
                             .pointerInput(type) {
                                 detectTapGestures(
                                     onPress = {
@@ -396,10 +396,7 @@ fun IdentityCodeBanner(
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed) 0.975f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.74f,
-            stiffness = 480f
-        ),
+        animationSpec = CONTROL_SETTLE_SPRING,
         label = "banner_press_scale"
     )
 
@@ -410,7 +407,10 @@ fun IdentityCodeBanner(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .liquidGlass(cornerRadius = AppleCorners.OuterCard)
             .pointerInput(type) {
                 detectTapGestures(

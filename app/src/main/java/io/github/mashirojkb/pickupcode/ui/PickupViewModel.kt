@@ -189,7 +189,7 @@ class PickupViewModel(
     fun updateProductRemark(itemId: Long, productName: String) {
         viewModelScope.launch {
             repository.updateProductRemark(itemId, productName)
-            showToast(if (productName.isBlank()) "已清空商品备注" else "已备注商品：${productName.trim()}")
+            showToast(if (productName.isBlank()) "已清空商品备注" else "已保存商品备注：${productName.trim()}")
         }
     }
 
@@ -389,14 +389,14 @@ class PickupViewModel(
     fun setEnableStationMarkAll(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setEnableStationMarkAll(enabled)
-            showToast(if (enabled) "已开启：快递房一键已取按钮" else "已关闭：快递房一键已取按钮")
+            showToast(if (enabled) "已开启：快递房一键已取" else "已关闭：快递房一键已取")
         }
     }
 
     fun setShowWidgetProductRemark(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setShowWidgetProductRemark(enabled)
-            showToast(if (enabled) "已开启：桌面组件显示包裹备注" else "已关闭：桌面组件显示包裹备注")
+            showToast(if (enabled) "已开启：桌面组件显示商品备注" else "已关闭：桌面组件显示商品备注")
         }
     }
 

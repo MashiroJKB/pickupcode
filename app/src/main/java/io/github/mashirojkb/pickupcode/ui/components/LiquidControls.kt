@@ -1,7 +1,11 @@
 package io.github.mashirojkb.pickupcode.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -11,7 +15,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,11 +36,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -41,9 +53,13 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -51,8 +67,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -61,7 +80,11 @@ import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 /**
  * 全局统一的液态玻璃胶囊动效体系（源自 fornewid/material-motion-compose MaterialFadeThrough）：
@@ -232,9 +255,19 @@ fun LiquidSegmentedControl(
 
     val animatedIndexState = animateFloatAsState(
         targetValue = safeIndex.toFloat(),
-        animationSpec = folmeSpringSpec(damping = 0.80f, response = 0.34f),
+        animationSpec = folmeSpringSpec(damping = 0.74f, response = 0.28f),
         label = "liquid_segmented_indicator_index"
     )
+    val thumbPressScale = remember { Animatable(1f) }
+    var initializedSeg by remember { mutableStateOf(false) }
+    LaunchedEffect(safeIndex) {
+        if (!initializedSeg) {
+            initializedSeg = true
+            return@LaunchedEffect
+        }
+        thumbPressScale.animateTo(0.955f, animationSpec = tween(durationMillis = 55, easing = FastOutLinearInEasing))
+        thumbPressScale.animateTo(1f, animationSpec = CONTROL_POP_SPRING)
+    }
 
     val innerPad = 3.dp
     val gapDp = 2.dp
@@ -245,7 +278,7 @@ fun LiquidSegmentedControl(
     val trackBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF1C1C1E).copy(alpha = 0.05f)
     val thumbFill = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF)
     val thumbBorder = if (isDark) Color.White.copy(alpha = 0.12f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
-    val thumbShadow = if (isDark) Color.Black.copy(alpha = 0.32f) else Color(0xFF1C1C1E).copy(alpha = 0.09f)
+    val thumbShadow = if (isDark) Color.Black.copy(alpha = 0.30f) else Color(0xFF1C1C1E).copy(alpha = 0.09f)
 
     Box(
         modifier = modifier
@@ -256,35 +289,43 @@ fun LiquidSegmentedControl(
             .clip(AppleCorners.PillShape)
             .padding(innerPad)
     ) {
-        // 滑动高对比同心胶囊滑块（纯 Canvas draw 阶段绘制，保留原有物理弹簧动效不动，零重组零白框）
+        // 滑动高对比同心胶囊滑块（Folme 物理弹簧 + 滑行中段轻微液态伸缩 + 点击微弹，120Hz 零重组）
         Canvas(modifier = Modifier.matchParentSize()) {
+            val animIdx = animatedIndexState.value
             val (segW, offsetX) = computeSegmentedIndicatorGeometry(
                 trackWidthPx = size.width,
                 itemCount = options.size,
-                selectedIndex = animatedIndexState.value,
+                selectedIndex = animIdx,
                 gapPx = gapPx
             )
             if (segW > 0f) {
-                val indicatorTopLeft = Offset(offsetX, 0f)
-                val indicatorSize = Size(segW, size.height)
-                val thumbRadius = size.height * 0.5f
+                val frac = abs(animIdx - animIdx.toInt()).coerceIn(0f, 1f)
+                val flightStretch = sin(PI * frac.toDouble()).toFloat().coerceIn(0f, 1f)
+                val pulseScale = thumbPressScale.value
+                val drawW = (segW * (1f + 0.045f * flightStretch) * pulseScale).coerceAtMost(size.width)
+                val drawH = (size.height * (1f - 0.03f * flightStretch) * pulseScale).coerceAtLeast(1f)
+                val centerX = (offsetX + segW * 0.5f)
+                    .coerceIn(drawW * 0.5f, (size.width - drawW * 0.5f).coerceAtLeast(drawW * 0.5f))
+                val drawLeft = centerX - drawW * 0.5f
+                val drawTop = (size.height - drawH) * 0.5f
+                val thumbRadius = drawH * 0.5f
                 val cr = CornerRadius(thumbRadius, thumbRadius)
                 drawRoundRect(
                     color = thumbShadow,
-                    topLeft = Offset(offsetX, 1.dp.toPx()),
-                    size = indicatorSize,
+                    topLeft = Offset(drawLeft, drawTop + 1.dp.toPx()),
+                    size = Size(drawW, drawH),
                     cornerRadius = cr
                 )
                 drawRoundRect(
                     color = thumbFill,
-                    topLeft = indicatorTopLeft,
-                    size = indicatorSize,
+                    topLeft = Offset(drawLeft, drawTop),
+                    size = Size(drawW, drawH),
                     cornerRadius = cr
                 )
                 drawRoundRect(
                     color = thumbBorder,
-                    topLeft = Offset(offsetX + 0.5f, 0.5f),
-                    size = Size((segW - 1f).coerceAtLeast(0f), (size.height - 1f).coerceAtLeast(0f)),
+                    topLeft = Offset(drawLeft + 0.5f, drawTop + 0.5f),
+                    size = Size((drawW - 1f).coerceAtLeast(0f), (drawH - 1f).coerceAtLeast(0f)),
                     cornerRadius = cr,
                     style = Stroke(width = 0.6.dp.toPx())
                 )
@@ -298,6 +339,8 @@ fun LiquidSegmentedControl(
         ) {
             options.forEachIndexed { index, label ->
                 val isSelected = index == safeIndex
+                val segInteraction = remember { MutableInteractionSource() }
+                val isSegPressed by segInteraction.collectIsPressedAsState()
                 val textColor by animateColorAsState(
                     targetValue = if (isSelected) {
                         MaterialTheme.colorScheme.onSurface
@@ -307,6 +350,15 @@ fun LiquidSegmentedControl(
                     animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                     label = "segmented_label_color_$index"
                 )
+                val labelScale by animateFloatAsState(
+                    targetValue = when {
+                        isSegPressed -> 0.94f
+                        isSelected -> 1.02f
+                        else -> 0.98f
+                    },
+                    animationSpec = CONTROL_SETTLE_SPRING,
+                    label = "segmented_label_scale_$index"
+                )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -315,7 +367,7 @@ fun LiquidSegmentedControl(
                         .clip(AppleCorners.PillShape)
                         .semantics { selected = isSelected }
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = segInteraction,
                             indication = null,
                             role = Role.Tab
                         ) {
@@ -335,7 +387,11 @@ fun LiquidSegmentedControl(
                         color = textColor,
                         softWrap = false,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = labelScale
+                            scaleY = labelScale
+                        }
                     )
                 }
             }
@@ -374,9 +430,259 @@ internal fun computeLiquidSwitchThumbGeometry(
 }
 
 /**
- * 源自 Kyant0/AndroidLiquidGlass（LiquidToggle）与 Miuix Switch 的 iOS 26 液态弹簧开关：
- * - 50×30dp 完美胶囊轨道，开启态丝滑过渡至品牌主题色；
- * - 按压时白色高光拨块产生 iOS 经典液滴横向微拉伸形变并沿物理弹簧切换，全程零硬件阴影白框。
+ * 全应用勾选框与开关共享的 Apple iOS 26 / Folme 物理弹簧规范：
+ * 保证主界面勾选、分享弹窗勾选与设置/弹窗液态开关具备一致的轻压微缩与弹性回正节奏。
+ */
+internal val CONTROL_POP_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.30f)
+internal val CONTROL_SETTLE_SPRING = folmeSpringSpec(damping = 0.80f, response = 0.26f)
+internal val CONTROL_STRETCH_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.24f)
+
+internal fun computeCheckmarkStrokeFraction(rawProgress: Float): Float =
+    rawProgress.coerceIn(0f, 1f)
+
+/**
+ * 计算滚动数字计数器单步滚变方向：增大返回 +1（向上滚入），减小返回 -1（向下滚出），不变返回 0。
+ */
+internal fun computeRollingDigitDirection(previousCount: Int, currentCount: Int): Int = when {
+    currentCount > previousCount -> 1
+    currentCount < previousCount -> -1
+    else -> 0
+}
+
+/**
+ * 参考 NadeemIqbal/number-flow 与 philipplackner/AnimatedCounterCompose 的逐位滚动数字计数器：
+ * - 仅对发生变化的数位做纵轴滚入/滚出（增大上滚、减小下滚），配合 tnum 等宽数字零横向抖动；
+ * - 位数增减（如 9 -> 10）通过 animateContentSize 平滑微扩，不产生生硬跳动。
+ */
+@Composable
+fun RollingCounterText(
+    count: Int,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    prefix: String = "",
+    suffix: String = ""
+) {
+    val reducedMotion = rememberReducedMotionEnabled()
+    var oldCount by remember { mutableStateOf(count) }
+    val direction = computeRollingDigitDirection(oldCount, count)
+    SideEffect {
+        oldCount = count
+    }
+
+    val effectiveStyle = style.copy(fontFeatureSettings = "tnum")
+    val countText = count.toString()
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.animateContentSize(
+            animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
+        )
+    ) {
+        if (prefix.isNotEmpty()) {
+            Text(
+                text = prefix,
+                style = effectiveStyle,
+                color = color,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+        if (reducedMotion) {
+            Text(
+                text = countText,
+                style = effectiveStyle,
+                color = color,
+                softWrap = false,
+                maxLines = 1
+            )
+        } else {
+            val slideUp = direction >= 0
+            for (i in countText.indices) {
+                val digitChar = countText[i]
+                AnimatedContent(
+                    targetState = digitChar,
+                    transitionSpec = {
+                        val enter = if (slideUp) {
+                            slideInVertically(
+                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                initialOffsetY = { it }
+                            ) + fadeIn(tween(durationMillis = 160))
+                        } else {
+                            slideInVertically(
+                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                initialOffsetY = { -it }
+                            ) + fadeIn(tween(durationMillis = 160))
+                        }
+                        val exit = if (slideUp) {
+                            slideOutVertically(
+                                animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing),
+                                targetOffsetY = { -it }
+                            ) + fadeOut(tween(durationMillis = 120))
+                        } else {
+                            slideOutVertically(
+                                animationSpec = tween(durationMillis = 160, easing = FastOutLinearInEasing),
+                                targetOffsetY = { it }
+                            ) + fadeOut(tween(durationMillis = 120))
+                        }
+                        (enter togetherWith exit).using(SizeTransform(clip = true))
+                    },
+                    label = "rolling_digit_$i"
+                ) { ch ->
+                    Text(
+                        text = ch.toString(),
+                        style = effectiveStyle,
+                        color = color,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        if (suffix.isNotEmpty()) {
+            Text(
+                text = suffix,
+                style = effectiveStyle,
+                color = color,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * 全应用统一的 Apple Cupertino / Reminders 圆形笔触勾选控件（首页与分享弹窗共用）：
+ * - 选中时轻压收缩再由 CONTROL_POP_SPRING 弹回 1.0f，实心圆平滑充满；
+ * - 对勾由 PathMeasure 沿短斜边→长斜边一笔画出，复用 Path 零 GC 抖动。
+ */
+@Composable
+fun AppleAnimatedCheckCircle(
+    isSelected: Boolean,
+    activeColor: Color,
+    unselectedBorderColor: Color,
+    contentDescriptionText: String,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 26.dp,
+    enabled: Boolean = true
+) {
+    val popScale = remember { Animatable(1f) }
+    var initialized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isSelected) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        if (isSelected) {
+            popScale.animateTo(0.85f, animationSpec = tween(durationMillis = 55, easing = FastOutLinearInEasing))
+            popScale.animateTo(1f, animationSpec = CONTROL_POP_SPRING)
+        } else {
+            popScale.animateTo(0.92f, animationSpec = tween(durationMillis = 50, easing = FastOutLinearInEasing))
+            popScale.animateTo(1f, animationSpec = CONTROL_SETTLE_SPRING)
+        }
+    }
+
+    val fillProgress by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = CONTROL_SETTLE_SPRING,
+        label = "check_circle_fill_progress"
+    )
+    val checkProgress by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = if (isSelected) {
+            tween(durationMillis = 220, delayMillis = 45, easing = FastOutSlowInEasing)
+        } else {
+            tween(durationMillis = 100, easing = FastOutLinearInEasing)
+        },
+        label = "check_mark_stroke_progress"
+    )
+    val ringColor by animateColorAsState(
+        targetValue = if (isSelected) activeColor else unselectedBorderColor,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "check_circle_ring_color"
+    )
+
+    val checkTint = accessibleOnAccentColor(activeColor)
+    val fullCheckPath = remember { Path() }
+    val drawnCheckPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = popScale.value
+                scaleY = popScale.value
+            }
+            .clip(CircleShape)
+            .semantics {
+                role = Role.Checkbox
+                stateDescription = if (isSelected) "已勾选" else "未勾选"
+                contentDescription = contentDescriptionText
+            }
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggle
+            )
+    ) {
+        Canvas(modifier = Modifier.size(size)) {
+            val radius = this.size.minDimension * 0.5f
+            val strokePx = (this.size.minDimension * 0.075f).coerceIn(1.5.dp.toPx(), 2.dp.toPx())
+
+            drawCircle(
+                color = ringColor,
+                radius = radius - strokePx * 0.5f,
+                style = Stroke(width = strokePx)
+            )
+
+            val fillFrac = fillProgress.coerceIn(0f, 1f)
+            if (fillFrac > 0.005f) {
+                drawCircle(
+                    color = activeColor.copy(alpha = fillFrac),
+                    radius = radius * (0.45f + 0.55f * fillFrac)
+                )
+            }
+
+            val strokeFrac = computeCheckmarkStrokeFraction(checkProgress)
+            if (strokeFrac > 0.01f) {
+                val w = this.size.width
+                val h = this.size.height
+                fullCheckPath.rewind()
+                fullCheckPath.moveTo(w * 0.28f, h * 0.52f)
+                fullCheckPath.lineTo(w * 0.43f, h * 0.67f)
+                fullCheckPath.lineTo(w * 0.73f, h * 0.35f)
+                pathMeasure.setPath(fullCheckPath, false)
+                drawnCheckPath.rewind()
+                pathMeasure.getSegment(
+                    startDistance = 0f,
+                    stopDistance = pathMeasure.length * strokeFrac,
+                    destination = drawnCheckPath,
+                    startWithMoveTo = true
+                )
+                drawPath(
+                    path = drawnCheckPath,
+                    color = checkTint.copy(alpha = (strokeFrac * 1.4f).coerceIn(0f, 1f)),
+                    style = Stroke(
+                        width = (this.size.minDimension * 0.086f).coerceIn(1.8.dp.toPx(), 2.3.dp.toPx()),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 源自 alexzhirkevich/compose-cupertino（CupertinoSwitch）的纯正 Apple iOS 原生开关：
+ * - 经典 51×31dp 比例 + 纯白不透明正圆滑块（27dp，绝不发灰发脏、绝不溢出轨道）；
+ * - 基于标准 MutableInteractionSource toggleable，绝不抢占 HorizontalPager 左右翻页或 LazyColumn 上下滚动；
+ * - 按压或轻点切换时滑块呈 iOS 原生克制的单侧微拉长（~15%），并沿干脆阻尼弹簧平滑滑移落位。
  */
 @Composable
 fun LiquidSwitch(
@@ -388,25 +694,41 @@ fun LiquidSwitch(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val activeTrackColor = checkedTrackColor ?: if (isDark) AppleGreenDark else AppleGreenLight
-    val inactiveTrackColor = if (isDark) Color(0xFF787880).copy(alpha = 0.36f) else Color(0xFF787880).copy(alpha = 0.22f)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
+    val activeTrackColor = checkedTrackColor ?: if (isDark) AppleGreenDark else AppleGreenLight
+    val inactiveTrackColor = if (isDark) Color(0xFF39393D) else Color(0xFFE5E5EA)
+
     val progressState = animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = folmeSpringSpec(damping = 0.76f, response = 0.30f),
-        label = "liquid_switch_progress"
+        animationSpec = folmeSpringSpec(damping = 0.82f, response = 0.27f),
+        label = "cupertino_switch_progress"
     )
     val pressStretchState = animateFloatAsState(
         targetValue = if (isPressed && enabled) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 540f),
-        label = "liquid_switch_stretch"
+        animationSpec = CONTROL_STRETCH_SPRING,
+        label = "cupertino_switch_press_stretch"
     )
+
+    // 轻点切换时同样触发一次极克制的 ~15% 单侧拉长微脉动，让点按与长按具备一致的 Apple 原生阻尼质感
+    val tapStretchAnim = remember { Animatable(0f) }
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(checked) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        tapStretchAnim.animateTo(0.70f, animationSpec = tween(durationMillis = 70, easing = FastOutSlowInEasing))
+        tapStretchAnim.animateTo(0f, animationSpec = CONTROL_SETTLE_SPRING)
+    }
 
     Canvas(
         modifier = modifier
-            .size(width = 50.dp, height = 30.dp)
+            .size(width = 51.dp, height = 31.dp)
+            .graphicsLayer {
+                alpha = if (enabled) 1f else 0.45f
+            }
             .clip(AppleCorners.PillShape)
             .toggleable(
                 value = checked,
@@ -424,56 +746,43 @@ fun LiquidSwitch(
         val radius = size.height * 0.5f
         val trackColor = lerp(inactiveTrackColor, activeTrackColor, progress)
 
-        // 1. 胶囊轨道底色 + 微弱内描边
+        // 1. 纯正 Apple 胶囊轨道
         drawRoundRect(
             color = trackColor,
             cornerRadius = CornerRadius(radius, radius)
         )
-        drawRoundRect(
-            color = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f * (1f - progress)),
-            topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
-            size = Size(size.width - 1.dp.toPx(), size.height - 1.dp.toPx()),
-            cornerRadius = CornerRadius(radius, radius),
-            style = Stroke(width = 0.7.dp.toPx())
-        )
 
-        // 2. 液态圆润高光拨块（含柔和微底影与高光顶边，无任何硬件白框）
-        val pad = 3.dp.toPx()
+        // 2. 纯白不透明正圆滑块（按压/切换时仅在轨道内做克制微拉长，严格不越界、零发灰脏色）
+        val padPx = 2.dp.toPx()
+        val combinedStretch = maxOf(pressStretchState.value, tapStretchAnim.value).coerceIn(0f, 1f) * 0.72f
         val geom = computeLiquidSwitchThumbGeometry(
             trackWidthPx = size.width,
             trackHeightPx = size.height,
-            paddingPx = pad,
+            paddingPx = padPx,
             progress = progress,
-            pressStretchFraction = pressStretchState.value
+            pressStretchFraction = combinedStretch
         )
         val thumbRadius = geom.thumbHeightPx * 0.5f
 
-        // 极轻柔的贴地接触微影（纯 Canvas 矢量渐变，零硬件 Outline 伪影）
+        // Apple 原生双层细腻接触微影（纯 Canvas 绘制，零硬件白框）
         drawRoundRect(
-            color = Color.Black.copy(alpha = if (isDark) 0.24f else 0.13f),
-            topLeft = Offset(geom.thumbLeftPx, pad + 1.0.dp.toPx()),
+            color = Color.Black.copy(alpha = if (isDark) 0.24f else 0.08f),
+            topLeft = Offset(geom.thumbLeftPx, padPx + 1.4.dp.toPx()),
             size = Size(geom.thumbWidthPx, geom.thumbHeightPx),
             cornerRadius = CornerRadius(thumbRadius, thumbRadius)
         )
         drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.White, Color(0xFFF3F6FB)),
-                startY = pad,
-                endY = pad + geom.thumbHeightPx
-            ),
-            topLeft = Offset(geom.thumbLeftPx, pad),
+            color = Color.Black.copy(alpha = if (isDark) 0.18f else 0.11f),
+            topLeft = Offset(geom.thumbLeftPx, padPx + 0.6.dp.toPx()),
             size = Size(geom.thumbWidthPx, geom.thumbHeightPx),
             cornerRadius = CornerRadius(thumbRadius, thumbRadius)
         )
+        // 纯净不透明瓷白滑块本体
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.90f),
-            topLeft = Offset(geom.thumbLeftPx + 0.4.dp.toPx(), pad + 0.4.dp.toPx()),
-            size = Size(
-                (geom.thumbWidthPx - 0.8.dp.toPx()).coerceAtLeast(0f),
-                (geom.thumbHeightPx - 0.8.dp.toPx()).coerceAtLeast(0f)
-            ),
-            cornerRadius = CornerRadius(thumbRadius, thumbRadius),
-            style = Stroke(width = 0.6.dp.toPx())
+            color = Color.White,
+            topLeft = Offset(geom.thumbLeftPx, padPx),
+            size = Size(geom.thumbWidthPx, geom.thumbHeightPx),
+            cornerRadius = CornerRadius(thumbRadius, thumbRadius)
         )
     }
 }

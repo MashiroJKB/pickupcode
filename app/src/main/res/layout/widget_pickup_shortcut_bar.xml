@@ -22,6 +22,7 @@
             android:layout_height="40dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口1"
+            android:foreground="@drawable/widget_icon_ripple"
             android:paddingHorizontal="2dp"
             android:scaleType="fitCenter" />
     </FrameLayout>
@@ -38,6 +39,7 @@
             android:layout_height="40dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口2"
+            android:foreground="@drawable/widget_icon_ripple"
             android:paddingHorizontal="2dp"
             android:scaleType="fitCenter" />
     </FrameLayout>
@@ -54,6 +56,7 @@
             android:layout_height="40dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口3"
+            android:foreground="@drawable/widget_icon_ripple"
             android:paddingHorizontal="2dp"
             android:scaleType="fitCenter" />
     </FrameLayout>
@@ -70,6 +73,7 @@
             android:layout_height="40dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口4"
+            android:foreground="@drawable/widget_icon_ripple"
             android:paddingHorizontal="2dp"
             android:scaleType="fitCenter" />
     </FrameLayout>
@@ -86,6 +90,7 @@
             android:layout_height="40dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口5"
+            android:foreground="@drawable/widget_icon_ripple"
             android:paddingHorizontal="2dp"
             android:scaleType="fitCenter" />
     </FrameLayout>
@@ -103,6 +108,7 @@
             android:layout_height="40dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口6"
+            android:foreground="@drawable/widget_icon_ripple"
             android:paddingHorizontal="2dp"
             android:scaleType="fitCenter" />
     </FrameLayout>
