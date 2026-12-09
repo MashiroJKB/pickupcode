@@ -4,7 +4,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- D2-A 蒙德里安经典三原色构图（去中杠连贯封带 + 折面微灰 + 全锐角炭黑网格 + ITF 34 条码） -->
+    <!-- 蒙德里安经典三原色构图（连贯封带 + 折面微灰 + 全锐角炭黑网格） -->
     <path android:fillColor="#FFF4C430" android:pathData="M54.000,24.258 L80.768,39.129 L54.000,54.000 L27.232,39.129 Z" />
     <path android:fillColor="#FFD63B2F" android:pathData="M27.232,39.129 L54.000,54.000 L54.000,83.742 L27.232,68.871 Z" />
     <path android:fillColor="#FF1E4E8C" android:pathData="M80.768,39.129 L54.000,54.000 L54.000,83.742 L80.768,68.871 Z" />
