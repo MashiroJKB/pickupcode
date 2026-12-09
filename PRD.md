@@ -61,15 +61,16 @@ app/src/main/
 │   │   ├── ic_launcher_foreground.xml          # 单色主题图标（monochrome）矢量层
 │   │   ├── ic_launcher_foreground_hara.xml     # 默认图标前景：原研哉原生瓦楞牛皮纯矢量
 │   │   ├── ic_launcher_foreground_mondrian.xml # 可选图标前景：蒙德里安三原色构图纯矢量
+│   │   ├── widget_btn_done.xml                 # 小组件「已取」胶囊按钮背景
+│   │   ├── widget_glass_bg.xml                 # 小组件外框 24dp 液态玻璃渐变背景
+│   │   └── widget_row_bg*.xml                  # 小组件内卡单卡与合并组（single/top/middle/bottom）背景
+│   ├── drawable-nodpi/
 │   │   ├── ic_brand_cainiao_app.png            # 菜鸟应用图标（菜鸟APP / 菜鸟身份码共用 + 角标区分）
 │   │   ├── ic_brand_taobao.png                 # 淘宝应用图标
 │   │   ├── ic_brand_pinduoduo.png              # 拼多多应用图标
 │   │   ├── ic_brand_jd.png                     # 京东应用图标（京东身份码 / 京东订单共用 + 角标区分）
 │   │   ├── ic_brand_douyin.png                 # 抖音应用图标
-│   │   ├── img_support_alipay.jpg              # 设置页「支持」支付宝扫码领红包海报
-│   │   ├── widget_btn_done.xml                 # 小组件「已取」胶囊按钮背景
-│   │   ├── widget_glass_bg.xml                 # 小组件外框 24dp 液态玻璃渐变背景
-│   │   └── widget_row_bg*.xml                  # 小组件内卡单卡与合并组（single/top/middle/bottom）背景
+│   │   └── img_support_alipay.jpg              # 设置页「支持」支付宝扫码领红包海报
 │   ├── layout/
 │   │   ├── widget_pickup_code.xml              # 4×4 全能双列小组件主布局
 │   │   ├── widget_pickup_code_compact.xml      # 4×3 / 4×2 / 3×3 / 3×2 纯净列表小组件主布局
