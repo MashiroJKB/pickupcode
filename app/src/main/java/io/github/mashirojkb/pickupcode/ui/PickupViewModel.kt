@@ -193,40 +193,48 @@ class PickupViewModel(
         }
     }
 
-    fun updateStationNumber(itemId: Long, stationNumber: Int) {
-        updateStationNumberAndRememberKeyword(itemId, stationNumber, keywordToRemember = null)
-    }
-
     /**
-     * 修改取件码归属快递房，并可选同时记住驿站关键词并立即重算其余未分类包裹
+     * 在详情/编辑弹窗中统一保存取件码、归属快递房与商品备注变更（单次合并提示，避免连续 Toast 冲突）
      */
-    fun updateStationNumberAndRememberKeyword(
+    fun saveItemDetailChanges(
         itemId: Long,
+        code: String,
+        codeChanged: Boolean,
         stationNumber: Int,
-        keywordToRemember: String?
+        stationChanged: Boolean,
+        productRemark: String,
+        remarkChanged: Boolean
     ) {
         viewModelScope.launch {
-            repository.updateStationNumber(itemId, stationNumber)
+            val cleanCode = code.trim().uppercase()
+            val trimmedRemark = productRemark.trim()
+
+            if (codeChanged && cleanCode.isNotEmpty()) {
+                repository.updatePickupCode(itemId, cleanCode)
+            }
+            if (stationChanged) {
+                repository.updateStationNumber(itemId, stationNumber)
+            }
+            if (remarkChanged) {
+                repository.updateProductRemark(itemId, trimmedRemark)
+            }
+
             val label = if (stationNumber > 0) {
                 val rule = settingsState.value.stationRules.firstOrNull { it.stationNumber == stationNumber }
                 rule?.displayName ?: "${stationNumber}号快递房"
             } else {
                 "待分类快递房"
             }
-            val trimmedKw = keywordToRemember?.trim().orEmpty()
-            if (stationNumber > 0 && trimmedKw.isNotEmpty()) {
-                val existingKeywords = settingsState.value.stationRules
-                    .firstOrNull { it.stationNumber == stationNumber }
-                    ?.keywords
-                    .orEmpty()
-                if (existingKeywords.none { it.equals(trimmedKw, ignoreCase = true) }) {
-                    settingsDataStore.addKeywordToStation(stationNumber, trimmedKw)
-                    repository.reapplyStationRules()
-                    showToast("已归入 $label 并记住关键词「$trimmedKw」")
-                    return@launch
-                }
+
+            val changedCount = listOf(codeChanged && cleanCode.isNotEmpty(), stationChanged, remarkChanged).count { it }
+            when {
+                changedCount > 1 -> showToast("已保存修改")
+                codeChanged && cleanCode.isNotEmpty() -> showToast("已更新取件码：$cleanCode")
+                stationChanged -> showToast("已归入 $label")
+                remarkChanged -> showToast(
+                    if (trimmedRemark.isEmpty()) "已清空商品备注" else "已保存商品备注：$trimmedRemark"
+                )
             }
-            showToast("已归入 $label")
         }
     }
 
@@ -364,6 +372,15 @@ class PickupViewModel(
         }
     }
 
+    fun setShowJdOrderIdentityBanner(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setShowJdOrderIdentityBanner(enabled)
+            showToast(
+                if (enabled) "已开启：京东订单" else "已关闭：京东订单"
+            )
+        }
+    }
+
     fun setShowDouyinIdentityBanner(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setShowDouyinIdentityBanner(enabled)
@@ -397,6 +414,13 @@ class PickupViewModel(
         viewModelScope.launch {
             settingsDataStore.setShowWidgetProductRemark(enabled)
             showToast(if (enabled) "已开启：桌面组件显示商品备注" else "已关闭：桌面组件显示商品备注")
+        }
+    }
+
+    fun setUseOriginalBrandIcons(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setUseOriginalBrandIcons(enabled)
+            showToast(if (enabled) "已开启：共用原图标" else "已关闭：共用原图标")
         }
     }
 

@@ -7,6 +7,7 @@ import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
+import io.github.mashirojkb.pickupcode.ui.components.BrandCornerBadge
 import io.github.mashirojkb.pickupcode.ui.components.CONTROL_POP_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.CONTROL_SETTLE_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.DOCK_TRAVEL_SPRING
@@ -20,6 +21,7 @@ import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
 import io.github.mashirojkb.pickupcode.ui.components.computeCheckmarkStrokeFraction
 import io.github.mashirojkb.pickupcode.ui.components.computeRollingDigitDirection
+import io.github.mashirojkb.pickupcode.ui.components.resolveBrandCornerBadge
 import io.github.mashirojkb.pickupcode.util.PickupShareHelper
 import io.github.mashirojkb.pickupcode.ui.components.computeLensRectPx
 import io.github.mashirojkb.pickupcode.ui.components.computeLiquidSwitchThumbGeometry
@@ -37,6 +39,7 @@ import io.github.mashirojkb.pickupcode.ui.home.DIALOG_GLASS_FADE_IN_EASING
 import io.github.mashirojkb.pickupcode.ui.home.DIALOG_GLASS_FADE_OUT_EASING
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHostState
 import io.github.mashirojkb.pickupcode.ui.home.filterPickedUpHistoryItems
+import io.github.mashirojkb.pickupcode.ui.home.hasOriginalSmsMessage
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
 import io.github.mashirojkb.pickupcode.widget.SplitSidebarGridSpec
 import io.github.mashirojkb.pickupcode.widget.WidgetRowPosition
@@ -54,7 +57,7 @@ import org.junit.Test
 class IdentityCodeConfigTest {
 
     @Test
-    fun `maintains exact six-brand identity code ordering`() {
+    fun `maintains exact seven-entry identity code ordering and corner badge mapping`() {
         assertEquals(
             listOf(
                 IdentityCodeType.CAINIAO_APP,
@@ -62,6 +65,7 @@ class IdentityCodeConfigTest {
                 IdentityCodeType.TAOBAO,
                 IdentityCodeType.PINDUODUO,
                 IdentityCodeType.JD,
+                IdentityCodeType.JD_ORDER,
                 IdentityCodeType.DOUYIN
             ),
             IdentityCodeType.entries
@@ -71,19 +75,34 @@ class IdentityCodeConfigTest {
         assertEquals("淘宝身份码", IdentityCodeType.TAOBAO.title)
         assertEquals("拼多多取件码", IdentityCodeType.PINDUODUO.title)
         assertEquals("京东身份码", IdentityCodeType.JD.title)
+        assertEquals("京东订单", IdentityCodeType.JD_ORDER.title)
         assertEquals("抖音订单", IdentityCodeType.DOUYIN.title)
         assertEquals("com.cainiao.wireless", TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE)
+
+        // 方案 A 极简角标区分与「共用原图标」开关校验
+        assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(IdentityCodeType.CAINIAO_APP, useOriginalBrandIcons = false))
+        assertEquals(BrandCornerBadge.QR_CODE, resolveBrandCornerBadge(IdentityCodeType.CAINIAO, useOriginalBrandIcons = false))
+        assertEquals(BrandCornerBadge.QR_CODE, resolveBrandCornerBadge(IdentityCodeType.JD, useOriginalBrandIcons = false))
+        assertEquals(BrandCornerBadge.ORDER_LIST, resolveBrandCornerBadge(IdentityCodeType.JD_ORDER, useOriginalBrandIcons = false))
+        assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(IdentityCodeType.TAOBAO, useOriginalBrandIcons = false))
+        assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(IdentityCodeType.PINDUODUO, useOriginalBrandIcons = false))
+        assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(IdentityCodeType.DOUYIN, useOriginalBrandIcons = false))
+        for (type in IdentityCodeType.entries) {
+            assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(type, useOriginalBrandIcons = true))
+        }
     }
 
     @Test
-    fun `enables all identity shortcuts by default except cainiao identity code`() {
+    fun `enables default identity shortcuts and disables cainiao identity and jd order by default`() {
         val defaults = AppSettings()
         assertTrue(defaults.showCainiaoAppIdentityBanner)
         assertFalse(defaults.showCainiaoIdentityBanner)
         assertTrue(defaults.showTaobaoIdentityBanner)
         assertTrue(defaults.showPinduoduoIdentityBanner)
         assertTrue(defaults.showJdIdentityBanner)
+        assertFalse(defaults.showJdOrderIdentityBanner)
         assertTrue(defaults.showDouyinIdentityBanner)
+        assertFalse(defaults.useOriginalBrandIcons)
 
         val widgetDefaults = WidgetSnapshot(totalPendingCount = 0, rows = emptyList())
         assertTrue(widgetDefaults.showCainiaoApp)
@@ -91,7 +110,9 @@ class IdentityCodeConfigTest {
         assertTrue(widgetDefaults.showTaobao)
         assertTrue(widgetDefaults.showPinduoduo)
         assertTrue(widgetDefaults.showJd)
+        assertFalse(widgetDefaults.showJdOrder)
         assertTrue(widgetDefaults.showDouyin)
+        assertFalse(widgetDefaults.useOriginalBrandIcons)
     }
 
     @Test
@@ -101,7 +122,12 @@ class IdentityCodeConfigTest {
             "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22m%22%2C%22url%22%3A%22https%3A%2F%2Fconvenient-h5.jd.com%2FidentityCode%3Fchannel%3Dxueshengjirukou%22%7D",
             TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK
         )
+        assertEquals(
+            "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22orderlist%22%7D",
+            TaobaoDeepLinkLauncher.JD_ORDER_DEEPLINK
+        )
         assertTrue(TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK.startsWith("openapp.jdmobile://virtual?"))
+        assertTrue(TaobaoDeepLinkLauncher.JD_ORDER_DEEPLINK.startsWith("openapp.jdmobile://virtual?"))
         assertEquals("com.ss.android.ugc.aweme", TaobaoDeepLinkLauncher.DOUYIN_PACKAGE)
         assertEquals("snssdk1128://ecom_order_list", TaobaoDeepLinkLauncher.DOUYIN_ORDER_DEEPLINK)
     }
@@ -114,6 +140,7 @@ class IdentityCodeConfigTest {
         assertEquals(Triple(32f, 9f, 8f), PickupWidgetProvider.resolveWidgetShortcutLayout(4))
         assertEquals(Triple(28f, 6f, 6f), PickupWidgetProvider.resolveWidgetShortcutLayout(5))
         assertEquals(Triple(25f, 4f, 6f), PickupWidgetProvider.resolveWidgetShortcutLayout(6))
+        assertEquals(Triple(22f, 3f, 5f), PickupWidgetProvider.resolveWidgetShortcutLayout(7))
     }
 
     @Test
@@ -531,6 +558,7 @@ class IdentityCodeConfigTest {
             IdentityCodeType.DOUYIN,
             IdentityCodeType.TAOBAO,
             IdentityCodeType.CAINIAO_APP,
+            IdentityCodeType.JD_ORDER,
             IdentityCodeType.JD,
             IdentityCodeType.PINDUODUO,
             IdentityCodeType.CAINIAO
@@ -625,7 +653,11 @@ class IdentityCodeConfigTest {
             SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 22f, horizontalGapDp = 6f, verticalGapDp = 4.5f),
             PickupWidgetProvider.resolveCompactSidebarGrid(6)
         )
-        for (count in 1..6) {
+        assertEquals(
+            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 17f, horizontalGapDp = 6f, verticalGapDp = 2.5f),
+            PickupWidgetProvider.resolveCompactSidebarGrid(7)
+        )
+        for (count in 1..7) {
             val spec = PickupWidgetProvider.resolveCompactSidebarGrid(count)
             assertTrue(spec.columnsPerRow <= 2)
             assertTrue(spec.iconSizeDp * 2 + spec.horizontalGapDp <= 62f)
@@ -676,15 +708,16 @@ class IdentityCodeConfigTest {
         assertEquals(42f, PickupWidgetProvider.resolveShortcutBarLayout(4, 296).iconSizeDp, 0.001f)
         assertEquals(40f, PickupWidgetProvider.resolveShortcutBarLayout(5, 296).iconSizeDp, 0.001f)
         assertEquals(38f, PickupWidgetProvider.resolveShortcutBarLayout(6, 296).iconSizeDp, 0.001f)
+        assertEquals(34f, PickupWidgetProvider.resolveShortcutBarLayout(7, 296).iconSizeDp, 0.001f)
         assertEquals(10f, PickupWidgetProvider.resolveShortcutBarLayout(5, 296).horizontalPaddingDp, 0.001f)
 
-        // 2. 缩至 3×1（216dp）与 2×1（140dp、110dp）时，1..6 个图标均自动适配且总宽严守净宽不裁切
+        // 2. 缩至 3×1（216dp）与 2×1（140dp、110dp）时，1..7 个图标均自动适配且总宽严守净宽不裁切
         val widths = listOf(110, 140, 216, 296)
         for (width in widths) {
-            for (count in 1..6) {
+            for (count in 1..7) {
                 val spec = PickupWidgetProvider.resolveShortcutBarLayout(count, width)
                 val innerWidth = width - spec.horizontalPaddingDp * 2f
-                assertTrue(spec.iconSizeDp in 16f..42f)
+                assertTrue(spec.iconSizeDp in 12f..42f)
                 assertTrue(spec.iconSizeDp * count <= innerWidth + 0.01f)
             }
         }
@@ -729,5 +762,31 @@ class IdentityCodeConfigTest {
         assertEquals(0xFF1C1C1E.toInt(), dark.cardFillColor)
         assertEquals(0xFFFFFFFF.toInt(), dark.codeColor)
         assertEquals(0xFF2C2C2E.toInt(), dark.countPillBgColor)
+
+        // 3. 手动录入取件码与旧版手动占位文案均不展示原始短信，真实短信及剪贴板粘贴短信正常展示
+        val manualBlank = PickupItemEntity(
+            id = 1L,
+            code = "1-2-3045",
+            stationNumber = 1,
+            rawMessage = "",
+            source = PickupItemEntity.SOURCE_MANUAL,
+            senderOrPackage = "user"
+        )
+        val manualLegacy = manualBlank.copy(
+            rawMessage = "【手动录入】取件码 1-2-3045，地点：1号京东"
+        )
+        val pastedSms = PickupItemEntity(
+            id = 2L,
+            code = "1-2-3045",
+            stationNumber = 1,
+            rawMessage = "【菜鸟驿站】凭1-2-3045到1号房取件",
+            source = PickupItemEntity.SOURCE_MANUAL,
+            senderOrPackage = "clipboard"
+        )
+        val realSms = pastedSms.copy(source = PickupItemEntity.SOURCE_SMS, senderOrPackage = "10690000")
+        assertFalse(hasOriginalSmsMessage(manualBlank))
+        assertFalse(hasOriginalSmsMessage(manualLegacy))
+        assertTrue(hasOriginalSmsMessage(pastedSms))
+        assertTrue(hasOriginalSmsMessage(realSms))
     }
 }

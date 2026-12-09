@@ -53,6 +53,20 @@ interface PickupDao {
     @Query(
         """
         UPDATE pickup_items
+        SET code = :code,
+            updated_at = :updatedAt
+        WHERE id = :id
+        """
+    )
+    suspend fun updateCode(
+        id: Long,
+        code: String,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query(
+        """
+        UPDATE pickup_items
         SET product_name = :productName,
             is_custom_remark = :isCustomRemark,
             updated_at = :updatedAt

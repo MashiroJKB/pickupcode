@@ -104,6 +104,16 @@
             android:visibility="gone" />
 
         <ImageView
+            android:id="@+id/widget_btn_jd_order"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="12dp"
+            android:contentDescription="京东订单"
+            android:foreground="@drawable/widget_icon_ripple"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
+        <ImageView
             android:id="@+id/widget_btn_douyin"
             android:layout_width="36dp"
             android:layout_height="36dp"

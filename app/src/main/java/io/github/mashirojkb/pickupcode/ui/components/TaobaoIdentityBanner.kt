@@ -107,6 +107,13 @@ enum class IdentityCodeType(
         primaryColor = JdRedStart,
         secondaryColor = JdRedEnd
     ),
+    JD_ORDER(
+        title = "京东订单",
+        subtitle = "一键直达京东我的订单",
+        badgeLabel = "快捷直达",
+        primaryColor = JdRedStart,
+        secondaryColor = JdRedEnd
+    ),
     DOUYIN(
         title = "抖音订单",
         subtitle = "一键直达抖音商城我的订单",
@@ -138,6 +145,10 @@ object TaobaoDeepLinkLauncher {
     // 京东身份码 DeepLink
     const val JD_IDENTITY_DEEPLINK =
         "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22m%22%2C%22url%22%3A%22https%3A%2F%2Fconvenient-h5.jd.com%2FidentityCode%3Fchannel%3Dxueshengjirukou%22%7D"
+
+    // 京东我的订单 DeepLink（原生订单列表页）
+    const val JD_ORDER_DEEPLINK =
+        "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22orderlist%22%7D"
 
     // 抖音商城我的订单 DeepLink
     const val DOUYIN_ORDER_DEEPLINK =
@@ -197,6 +208,12 @@ object TaobaoDeepLinkLauncher {
                 onFeedbackMessage("未检测到京东客户端，请先安装后再试")
             }
 
+            IdentityCodeType.JD_ORDER -> {
+                if (tryStartAppUri(context, JD_ORDER_DEEPLINK, JD_PACKAGE)) return
+                if (tryStartAppUri(context, JD_ORDER_DEEPLINK, null)) return
+                onFeedbackMessage("未检测到京东客户端，请先安装后再试")
+            }
+
             IdentityCodeType.DOUYIN -> {
                 if (tryStartAppUri(context, DOUYIN_ORDER_DEEPLINK, DOUYIN_PACKAGE)) return
                 if (tryStartAppUri(context, DOUYIN_ORDER_DEEPLINK, null)) return
@@ -250,6 +267,7 @@ object TaobaoDeepLinkLauncher {
 @Composable
 fun IdentityCodeBannersSection(
     enabledTypes: List<IdentityCodeType>,
+    useOriginalBrandIcons: Boolean = false,
     onFeedbackMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -273,11 +291,13 @@ fun IdentityCodeBannersSection(
         if (isSingleBanner) {
             IdentityCodeBanner(
                 type = enabledTypes.first(),
+                useOriginalBrandIcons = useOriginalBrandIcons,
                 onFeedbackMessage = onFeedbackMessage
             )
         } else {
             CompactIdentityCodeBar(
                 enabledTypes = enabledTypes,
+                useOriginalBrandIcons = useOriginalBrandIcons,
                 onFeedbackMessage = onFeedbackMessage
             )
         }
@@ -287,11 +307,12 @@ fun IdentityCodeBannersSection(
 /**
  * 多个身份码/取件码对称图标模式：
  * 仅保留外层液态玻璃卡片与统一层级标题「身份码/取件码」，去除图标外层小框，
- * 2～5 枚统一 Apple 连续圆角应用图标等距对称排布，兼顾美观与大面积舒适点按。
+ * 2～7 枚统一 Apple 连续圆角应用图标等距对称排布，兼顾美观与舒适点按。
  */
 @Composable
 fun CompactIdentityCodeBar(
     enabledTypes: List<IdentityCodeType>,
+    useOriginalBrandIcons: Boolean = false,
     onFeedbackMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -299,13 +320,15 @@ fun CompactIdentityCodeBar(
     val haptic = LocalHapticFeedback.current
     val latestFeedback by rememberUpdatedState(onFeedbackMessage)
     val iconSize = when {
-        enabledTypes.size >= 6 -> 42.dp
+        enabledTypes.size >= 7 -> 38.dp
+        enabledTypes.size == 6 -> 42.dp
         enabledTypes.size == 5 -> 46.dp
         enabledTypes.size == 4 -> 50.dp
         else -> 54.dp
     }
     val iconHorizontalPad = when {
-        enabledTypes.size >= 6 -> 1.dp
+        enabledTypes.size >= 7 -> 0.dp
+        enabledTypes.size == 6 -> 1.dp
         enabledTypes.size == 5 -> 2.dp
         enabledTypes.size == 4 -> 4.dp
         else -> 8.dp
@@ -371,7 +394,8 @@ fun CompactIdentityCodeBar(
                     ) {
                         AppBrandIcon(
                             type = type,
-                            size = iconSize
+                            size = iconSize,
+                            useOriginalBrandIcons = useOriginalBrandIcons
                         )
                     }
                 }
@@ -386,6 +410,7 @@ fun CompactIdentityCodeBar(
 @Composable
 fun IdentityCodeBanner(
     type: IdentityCodeType,
+    useOriginalBrandIcons: Boolean = false,
     onFeedbackMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -442,7 +467,8 @@ fun IdentityCodeBanner(
             ) {
                 AppBrandIcon(
                     type = type,
-                    size = 46.dp
+                    size = 46.dp,
+                    useOriginalBrandIcons = useOriginalBrandIcons
                 )
 
                 Spacer(modifier = Modifier.width(14.dp))

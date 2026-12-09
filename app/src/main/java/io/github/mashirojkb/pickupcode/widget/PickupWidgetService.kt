@@ -60,7 +60,9 @@ internal data class WidgetSnapshot(
     val showTaobao: Boolean = true,
     val showPinduoduo: Boolean = true,
     val showJd: Boolean = true,
+    val showJdOrder: Boolean = false,
     val showDouyin: Boolean = true,
+    val useOriginalBrandIcons: Boolean = false,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries
 ) {
     fun enabledIdentityTypes(): List<IdentityCodeType> =
@@ -71,6 +73,7 @@ internal data class WidgetSnapshot(
                 IdentityCodeType.TAOBAO -> showTaobao
                 IdentityCodeType.PINDUODUO -> showPinduoduo
                 IdentityCodeType.JD -> showJd
+                IdentityCodeType.JD_ORDER -> showJdOrder
                 IdentityCodeType.DOUYIN -> showDouyin
             }
         }
@@ -178,7 +181,9 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 showTaobao = settings.showTaobaoIdentityBanner,
                 showPinduoduo = settings.showPinduoduoIdentityBanner,
                 showJd = settings.showJdIdentityBanner,
+                showJdOrder = settings.showJdOrderIdentityBanner,
                 showDouyin = settings.showDouyinIdentityBanner,
+                useOriginalBrandIcons = settings.useOriginalBrandIcons,
                 identityCodeOrder = settings.identityCodeOrder
             )
         } catch (_: Exception) {
