@@ -79,8 +79,32 @@ internal data class WidgetSnapshot(
         }
 }
 
+internal data class WidgetTwoColumnRow(
+    val left: WidgetDisplayRow,
+    val right: WidgetDisplayRow?
+) {
+    val stableCollectionId: Long
+        get() = (left.stableCollectionId shl 1) xor ((right?.stableCollectionId ?: 0L) * 1315423911L)
+}
+
+internal fun buildTwoColumnWidgetRows(rows: List<WidgetDisplayRow>): List<WidgetTwoColumnRow> {
+    if (rows.isEmpty()) return emptyList()
+    val paired = ArrayList<WidgetTwoColumnRow>((rows.size + 1) / 2)
+    var index = 0
+    while (index < rows.size) {
+        paired.add(
+            WidgetTwoColumnRow(
+                left = rows[index],
+                right = rows.getOrNull(index + 1)
+            )
+        )
+        index += 2
+    }
+    return paired
+}
+
 private const val MAX_WIDGET_ROWS = 100
-internal const val EXTRA_WIDGET_COMPACT = "extra_widget_compact"
+internal const val EXTRA_WIDGET_TWO_COLUMN = "extra_widget_two_column"
 
 /**
  * 将按快递房分好组的待取包裹转换为桌面小组件无缝合并卡片行列表：
@@ -225,56 +249,82 @@ internal fun resolveCompactWidgetCodeFontSizeDp(code: String): Float = when {
     else -> 16f
 }
 
-internal fun buildWidgetItemRemoteViews(
+internal fun buildTwoColumnWidgetItemRemoteViews(
     context: Context,
-    row: WidgetDisplayRow
+    pairRow: WidgetTwoColumnRow
 ): RemoteViews {
-    val layoutRes = when (row.position) {
-        WidgetRowPosition.SINGLE -> R.layout.widget_pickup_item
-        WidgetRowPosition.GROUP_TOP -> R.layout.widget_pickup_item_group_top
-        WidgetRowPosition.GROUP_MIDDLE -> R.layout.widget_pickup_item_group_middle
-        WidgetRowPosition.GROUP_BOTTOM -> R.layout.widget_pickup_item_group_bottom
-    }
-    val views = RemoteViews(context.packageName, layoutRes)
+    val views = RemoteViews(context.packageName, R.layout.widget_pickup_item_two_col)
 
-    // Apple iOS 26 Inset Grouped 风格（与主界面 1:1 同源）：同快递房无缝合并 + 8 色纵向色标 + 发丝分割线
-    if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
-        views.setImageViewResource(R.id.widget_item_station_bar, widgetStationSpineDrawable(row.colorBucket))
-        views.setTextViewText(R.id.widget_item_station, boldWidgetText(row.stationHeaderText))
-        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 12.5f)
-        views.setTextViewText(R.id.widget_item_group_count, boldWidgetText("${row.groupCount} 件"))
-        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 11f)
+    bindTwoColumnCardSlot(
+        views = views,
+        row = pairRow.left,
+        cardId = R.id.widget_left_card,
+        stationBarId = R.id.widget_left_station_bar,
+        stationTextId = R.id.widget_left_station,
+        codeTextId = R.id.widget_left_code,
+        productTextId = R.id.widget_left_product,
+        doneBtnId = R.id.widget_left_btn_done
+    )
+
+    val rightRow = pairRow.right
+    if (rightRow != null) {
+        views.setViewVisibility(R.id.widget_right_card, View.VISIBLE)
+        bindTwoColumnCardSlot(
+            views = views,
+            row = rightRow,
+            cardId = R.id.widget_right_card,
+            stationBarId = R.id.widget_right_station_bar,
+            stationTextId = R.id.widget_right_station,
+            codeTextId = R.id.widget_right_code,
+            productTextId = R.id.widget_right_product,
+            doneBtnId = R.id.widget_right_btn_done
+        )
+    } else {
+        views.setViewVisibility(R.id.widget_right_card, View.INVISIBLE)
     }
 
-    val codeFontSizeDp = resolveStandardWidgetCodeFontSizeDp(row.code)
-    views.setTextViewText(R.id.widget_item_code, boldWidgetText(row.code))
-    views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
-    views.setTextViewText(R.id.widget_item_btn_done, boldWidgetText("已取"))
-    views.setTextViewTextSize(R.id.widget_item_btn_done, TypedValue.COMPLEX_UNIT_DIP, 11f)
+    return views
+}
+
+private fun bindTwoColumnCardSlot(
+    views: RemoteViews,
+    row: WidgetDisplayRow,
+    cardId: Int,
+    stationBarId: Int,
+    stationTextId: Int,
+    codeTextId: Int,
+    productTextId: Int,
+    doneBtnId: Int
+) {
+    views.setImageViewResource(stationBarId, widgetStationSpineDrawable(row.colorBucket))
+    views.setTextViewText(stationTextId, boldWidgetText(row.stationHeaderText))
+    views.setTextViewTextSize(stationTextId, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+
+    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.code)
+    views.setTextViewText(codeTextId, boldWidgetText(row.code))
+    views.setTextViewTextSize(codeTextId, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
+    views.setTextViewText(doneBtnId, boldWidgetText("已取"))
+    views.setTextViewTextSize(doneBtnId, TypedValue.COMPLEX_UNIT_DIP, 10.5f)
 
     if (row.productName.isNotBlank()) {
-        views.setTextViewText(R.id.widget_item_product, row.productName.trim())
-        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
-        views.setViewVisibility(R.id.widget_item_product, View.VISIBLE)
+        views.setTextViewText(productTextId, row.productName.trim())
+        views.setTextViewTextSize(productTextId, TypedValue.COMPLEX_UNIT_DIP, 11f)
+        views.setViewVisibility(productTextId, View.VISIBLE)
     } else {
-        views.setViewVisibility(R.id.widget_item_product, View.GONE)
+        views.setViewVisibility(productTextId, View.GONE)
     }
 
-    // 点击整行打开主应用
     val openFillIn = Intent().apply {
         putExtra(PickupWidgetProvider.EXTRA_ITEM_ID, row.id)
         putExtra(PickupWidgetProvider.EXTRA_MARK_DONE, false)
     }
-    views.setOnClickFillInIntent(R.id.widget_item_root, openFillIn)
+    views.setOnClickFillInIntent(cardId, openFillIn)
 
-    // 点击右侧「已取」按钮直接在桌面完成取件
     val doneFillIn = Intent().apply {
         putExtra(PickupWidgetProvider.EXTRA_ITEM_ID, row.id)
         putExtra(PickupWidgetProvider.EXTRA_MARK_DONE, true)
     }
-    views.setOnClickFillInIntent(R.id.widget_item_btn_done, doneFillIn)
-
-    return views
+    views.setOnClickFillInIntent(doneBtnId, doneFillIn)
 }
 
 internal fun buildCompactWidgetItemRemoteViews(
@@ -289,7 +339,7 @@ internal fun buildCompactWidgetItemRemoteViews(
     }
     val views = RemoteViews(context.packageName, layoutRes)
 
-    // 4×2 同快递房合并卡片：仅在 SINGLE / GROUP_TOP 展示精简快递房抬头与件数，同房后续条直接跟进
+    // 3×2 / 3×3 单列同快递房合并卡片：仅在 SINGLE / GROUP_TOP 展示快递房抬头与件数，右侧统一圆形 ✓ 核销按钮
     if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
         views.setImageViewResource(R.id.widget_item_station_bar, widgetStationSpineDrawable(row.colorBucket))
         views.setTextViewText(R.id.widget_item_station, boldWidgetText(row.stationHeaderText))
@@ -329,17 +379,18 @@ internal fun buildCompactWidgetItemRemoteViews(
 
 class PickupWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
-        val isCompact = intent.getBooleanExtra(EXTRA_WIDGET_COMPACT, false)
-        return PickupRemoteViewsFactory(applicationContext, isCompact = isCompact)
+        val isTwoColumn = intent.getBooleanExtra(EXTRA_WIDGET_TWO_COLUMN, true)
+        return PickupRemoteViewsFactory(applicationContext, isTwoColumn = isTwoColumn)
     }
 }
 
 private class PickupRemoteViewsFactory(
     private val context: Context,
-    private val isCompact: Boolean = false
+    private val isTwoColumn: Boolean = true
 ) : RemoteViewsService.RemoteViewsFactory {
 
-    private var rows: List<WidgetDisplayRow> = emptyList()
+    private var singleRows: List<WidgetDisplayRow> = emptyList()
+    private var twoColRows: List<WidgetTwoColumnRow> = emptyList()
 
     override fun onCreate() {
         loadData()
@@ -350,32 +401,44 @@ private class PickupRemoteViewsFactory(
     }
 
     private fun loadData() {
-        rows = runBlocking(Dispatchers.IO) {
+        val loaded = runBlocking(Dispatchers.IO) {
             loadWidgetSnapshot(context).rows
+        }
+        if (isTwoColumn) {
+            twoColRows = buildTwoColumnWidgetRows(loaded)
+            singleRows = emptyList()
+        } else {
+            singleRows = loaded
+            twoColRows = emptyList()
         }
     }
 
     override fun onDestroy() {
-        rows = emptyList()
+        singleRows = emptyList()
+        twoColRows = emptyList()
     }
 
-    override fun getCount(): Int = rows.size
+    override fun getCount(): Int = if (isTwoColumn) twoColRows.size else singleRows.size
 
     override fun getViewAt(position: Int): RemoteViews? {
-        val row = rows.getOrNull(position) ?: return null
-        return if (isCompact) {
-            buildCompactWidgetItemRemoteViews(context, row)
+        return if (isTwoColumn) {
+            val pairRow = twoColRows.getOrNull(position) ?: return null
+            buildTwoColumnWidgetItemRemoteViews(context, pairRow)
         } else {
-            buildWidgetItemRemoteViews(context, row)
+            val row = singleRows.getOrNull(position) ?: return null
+            buildCompactWidgetItemRemoteViews(context, row)
         }
     }
 
     override fun getLoadingView(): RemoteViews? = null
 
-    override fun getViewTypeCount(): Int = WidgetRowPosition.entries.size
+    override fun getViewTypeCount(): Int = if (isTwoColumn) 1 else WidgetRowPosition.entries.size
 
-    override fun getItemId(position: Int): Long =
-        rows.getOrNull(position)?.stableCollectionId ?: position.toLong()
+    override fun getItemId(position: Int): Long = if (isTwoColumn) {
+        twoColRows.getOrNull(position)?.stableCollectionId ?: position.toLong()
+    } else {
+        singleRows.getOrNull(position)?.stableCollectionId ?: position.toLong()
+    }
 
     override fun hasStableIds(): Boolean = true
 }

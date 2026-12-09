@@ -6,8 +6,8 @@
     android:baselineAligned="false"
     android:gravity="center"
     android:orientation="horizontal"
-    android:paddingHorizontal="10dp"
-    android:paddingVertical="6dp">
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="5dp">
 
     <FrameLayout
         android:layout_width="0dp"
@@ -15,8 +15,8 @@
         android:layout_weight="1">
 
         <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:background="@drawable/widget_preview_icon_clip_bar"
             android:clipToOutline="true"
@@ -32,8 +32,8 @@
         android:layout_weight="1">
 
         <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:background="@drawable/widget_preview_icon_clip_bar"
             android:clipToOutline="true"
@@ -49,8 +49,8 @@
         android:layout_weight="1">
 
         <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:background="@drawable/widget_preview_icon_clip_bar"
             android:clipToOutline="true"
@@ -66,8 +66,8 @@
         android:layout_weight="1">
 
         <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:background="@drawable/widget_preview_icon_clip_bar"
             android:clipToOutline="true"
@@ -83,8 +83,8 @@
         android:layout_weight="1">
 
         <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:background="@drawable/widget_preview_icon_clip_bar"
             android:clipToOutline="true"

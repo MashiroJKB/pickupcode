@@ -1,6 +1,7 @@
 package io.github.mashirojkb.pickupcode
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
@@ -22,7 +23,10 @@ import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
 import io.github.mashirojkb.pickupcode.ui.components.computeCheckmarkStrokeFraction
 import io.github.mashirojkb.pickupcode.ui.components.computeRollingDigitDirection
 import io.github.mashirojkb.pickupcode.ui.components.resolveBrandCornerBadge
+import io.github.mashirojkb.pickupcode.util.AppIconStyle
 import io.github.mashirojkb.pickupcode.util.PickupShareHelper
+import io.github.mashirojkb.pickupcode.util.buildIconAliasSwitchPlan
+import io.github.mashirojkb.pickupcode.util.resolveAppIconStyleFromStates
 import io.github.mashirojkb.pickupcode.ui.components.computeLensRectPx
 import io.github.mashirojkb.pickupcode.ui.components.computeLiquidSwitchThumbGeometry
 import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
@@ -41,10 +45,10 @@ import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHostState
 import io.github.mashirojkb.pickupcode.ui.home.filterPickedUpHistoryItems
 import io.github.mashirojkb.pickupcode.ui.home.hasOriginalSmsMessage
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
-import io.github.mashirojkb.pickupcode.widget.SplitSidebarGridSpec
 import io.github.mashirojkb.pickupcode.widget.WidgetRowPosition
 import io.github.mashirojkb.pickupcode.widget.WidgetSnapshot
 import io.github.mashirojkb.pickupcode.widget.buildGroupedWidgetRows
+import io.github.mashirojkb.pickupcode.widget.buildTwoColumnWidgetRows
 import io.github.mashirojkb.pickupcode.widget.resolveCompactWidgetCodeFontSizeDp
 import io.github.mashirojkb.pickupcode.widget.resolveStandardWidgetCodeFontSizeDp
 import io.github.mashirojkb.pickupcode.widget.resolveWidgetStationColorBucket
@@ -627,46 +631,8 @@ class IdentityCodeConfigTest {
     }
 
     @Test
-    fun `validates 4x2 split-view compact sidebar max two columns and adaptive code font sizes`() {
-        // 1. 4×2 左栏严格最多 2 列（2×1 / 2×2 / 2×3），绝不挤占右侧取件码宽度且纵向零裁切
-        assertEquals(
-            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 28f, horizontalGapDp = 6f, verticalGapDp = 0f),
-            PickupWidgetProvider.resolveCompactSidebarGrid(1)
-        )
-        assertEquals(
-            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 28f, horizontalGapDp = 6f, verticalGapDp = 0f),
-            PickupWidgetProvider.resolveCompactSidebarGrid(2)
-        )
-        assertEquals(
-            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 26f, horizontalGapDp = 6f, verticalGapDp = 6f),
-            PickupWidgetProvider.resolveCompactSidebarGrid(3)
-        )
-        assertEquals(
-            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 26f, horizontalGapDp = 6f, verticalGapDp = 6f),
-            PickupWidgetProvider.resolveCompactSidebarGrid(4)
-        )
-        assertEquals(
-            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 22f, horizontalGapDp = 6f, verticalGapDp = 4.5f),
-            PickupWidgetProvider.resolveCompactSidebarGrid(5)
-        )
-        assertEquals(
-            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 22f, horizontalGapDp = 6f, verticalGapDp = 4.5f),
-            PickupWidgetProvider.resolveCompactSidebarGrid(6)
-        )
-        assertEquals(
-            SplitSidebarGridSpec(columnsPerRow = 2, iconSizeDp = 17f, horizontalGapDp = 6f, verticalGapDp = 2.5f),
-            PickupWidgetProvider.resolveCompactSidebarGrid(7)
-        )
-        for (count in 1..7) {
-            val spec = PickupWidgetProvider.resolveCompactSidebarGrid(count)
-            assertTrue(spec.columnsPerRow <= 2)
-            assertTrue(spec.iconSizeDp * 2 + spec.horizontalGapDp <= 62f)
-            val rows = (count + 1) / 2
-            val gridHeight = spec.iconSizeDp * rows + spec.verticalGapDp * (rows - 1)
-            assertTrue(gridHeight <= 76f)
-        }
-
-        // 2. 4×4 与 4×2 长取件码自适应字号阶梯（均满足可读性要求）
+    fun `validates compact widget adaptive code font sizes and remark toggle`() {
+        // 1. 4×4 与 4×2/3×2 长取件码自适应字号阶梯（均满足可读性要求）
         assertEquals(18f, resolveStandardWidgetCodeFontSizeDp("J6-3-7038"), 0.001f)
         assertEquals(16.5f, resolveStandardWidgetCodeFontSizeDp("102-12-5122"), 0.001f)
         assertEquals(15f, resolveStandardWidgetCodeFontSizeDp("1024-123-51228"), 0.001f)
@@ -675,7 +641,7 @@ class IdentityCodeConfigTest {
         assertEquals(14.5f, resolveCompactWidgetCodeFontSizeDp("102-12-5122"), 0.001f)
         assertEquals(13f, resolveCompactWidgetCodeFontSizeDp("1024-123-51228"), 0.001f)
 
-        // 3. 显示与操作默认全部开启，且小组件隐藏备注开关生效并触发不同 stableCollectionId
+        // 2. 显示与操作默认全部开启，且小组件隐藏备注开关生效并触发不同 stableCollectionId
         val defaults = AppSettings()
         assertTrue(defaults.enableStationCollapse)
         assertTrue(defaults.enableStationMarkAll)
@@ -702,31 +668,49 @@ class IdentityCodeConfigTest {
     }
 
     @Test
-    fun `validates resizable 4x1 shortcut bar widget layout across 2x1 3x1 and 4x1 widths`() {
-        // 1. 标准 4×1（296dp）保持 10dp 外边距与 42/40/38dp 阶梯
-        assertEquals(42f, PickupWidgetProvider.resolveShortcutBarLayout(1, 296).iconSizeDp, 0.001f)
-        assertEquals(42f, PickupWidgetProvider.resolveShortcutBarLayout(4, 296).iconSizeDp, 0.001f)
-        assertEquals(40f, PickupWidgetProvider.resolveShortcutBarLayout(5, 296).iconSizeDp, 0.001f)
-        assertEquals(38f, PickupWidgetProvider.resolveShortcutBarLayout(6, 296).iconSizeDp, 0.001f)
-        assertEquals(34f, PickupWidgetProvider.resolveShortcutBarLayout(7, 296).iconSizeDp, 0.001f)
-        assertEquals(10f, PickupWidgetProvider.resolveShortcutBarLayout(5, 296).horizontalPaddingDp, 0.001f)
+    fun `validates fixed 4x1 and 3x1 shortcut bar icon sizes and two-column widget pairing`() {
+        // 1. 固定 4×1 快捷栏（外边距 8dp）：54/52/46/40dp 饱满大图标阶梯
+        assertEquals(54f, PickupWidgetProvider.resolveShortcutBarLayout(1, isThreeCell = false).iconSizeDp, 0.001f)
+        assertEquals(54f, PickupWidgetProvider.resolveShortcutBarLayout(4, isThreeCell = false).iconSizeDp, 0.001f)
+        assertEquals(52f, PickupWidgetProvider.resolveShortcutBarLayout(5, isThreeCell = false).iconSizeDp, 0.001f)
+        assertEquals(46f, PickupWidgetProvider.resolveShortcutBarLayout(6, isThreeCell = false).iconSizeDp, 0.001f)
+        assertEquals(40f, PickupWidgetProvider.resolveShortcutBarLayout(7, isThreeCell = false).iconSizeDp, 0.001f)
+        assertEquals(8f, PickupWidgetProvider.resolveShortcutBarLayout(5, isThreeCell = false).horizontalPaddingDp, 0.001f)
 
-        // 2. 缩至 3×1（216dp）与 2×1（140dp、110dp）时，1..7 个图标均自动适配且总宽严守净宽不裁切
-        val widths = listOf(110, 140, 216, 296)
-        for (width in widths) {
-            for (count in 1..7) {
-                val spec = PickupWidgetProvider.resolveShortcutBarLayout(count, width)
-                val innerWidth = width - spec.horizontalPaddingDp * 2f
-                assertTrue(spec.iconSizeDp in 12f..42f)
-                assertTrue(spec.iconSizeDp * count <= innerWidth + 0.01f)
-            }
+        // 2. 固定 3×1 快捷栏（外边距 7dp）：52/46/38/32/27dp 独立大图标阶梯，且总宽严守 3 格净宽
+        assertEquals(52f, PickupWidgetProvider.resolveShortcutBarLayout(1, isThreeCell = true).iconSizeDp, 0.001f)
+        assertEquals(52f, PickupWidgetProvider.resolveShortcutBarLayout(3, isThreeCell = true).iconSizeDp, 0.001f)
+        assertEquals(46f, PickupWidgetProvider.resolveShortcutBarLayout(4, isThreeCell = true).iconSizeDp, 0.001f)
+        assertEquals(38f, PickupWidgetProvider.resolveShortcutBarLayout(5, isThreeCell = true).iconSizeDp, 0.001f)
+        assertEquals(32f, PickupWidgetProvider.resolveShortcutBarLayout(6, isThreeCell = true).iconSizeDp, 0.001f)
+        assertEquals(27f, PickupWidgetProvider.resolveShortcutBarLayout(7, isThreeCell = true).iconSizeDp, 0.001f)
+        assertEquals(7f, PickupWidgetProvider.resolveShortcutBarLayout(4, isThreeCell = true).horizontalPaddingDp, 0.001f)
+        for (count in 1..7) {
+            val spec3x1 = PickupWidgetProvider.resolveShortcutBarLayout(count, isThreeCell = true)
+            assertTrue(spec3x1.iconSizeDp * count <= 216f - spec3x1.horizontalPaddingDp * 2f)
+            val spec4x1 = PickupWidgetProvider.resolveShortcutBarLayout(count, isThreeCell = false)
+            assertTrue(spec4x1.iconSizeDp * count <= 296f - spec4x1.horizontalPaddingDp * 2f)
         }
-        // 2×1（140dp）下 2 枚图标保持饱满 42dp，外边距收缩为 6dp
-        val compact2x1 = PickupWidgetProvider.resolveShortcutBarLayout(2, 140)
-        assertEquals(42f, compact2x1.iconSizeDp, 0.001f)
-        assertEquals(6f, compact2x1.horizontalPaddingDp, 0.001f)
-        // 3×1（216dp）下外边距为 8dp
-        assertEquals(8f, PickupWidgetProvider.resolveShortcutBarLayout(4, 216).horizontalPaddingDp, 0.001f)
+
+        // 3. 宽度 4 双列独立卡片配对：奇数条末行右槽置空，stableCollectionId 互异且确定
+        val rows = buildGroupedWidgetRows(
+            groupedStations = listOf(
+                "1号京东" to listOf(
+                    PickupItemEntity(id = 1L, code = "J4-1-3108", stationNumber = 1, productName = "冰糖橙", rawMessage = "sample1"),
+                    PickupItemEntity(id = 2L, code = "J6-3-7038", stationNumber = 1, productName = "钢化膜", rawMessage = "sample2")
+                ),
+                "3号" to listOf(
+                    PickupItemEntity(id = 3L, code = "12-1-3011", stationNumber = 3, productName = "消毒液", rawMessage = "sample3")
+                )
+            )
+        )
+        val paired = buildTwoColumnWidgetRows(rows)
+        assertEquals(2, paired.size)
+        assertEquals("J4-1-3108", paired[0].left.code)
+        assertEquals("J6-3-7038", paired[0].right?.code)
+        assertEquals("12-1-3011", paired[1].left.code)
+        assertEquals(null, paired[1].right)
+        assertNotEquals(paired[0].stableCollectionId, paired[1].stableCollectionId)
     }
 
     @Test
@@ -811,5 +795,41 @@ class IdentityCodeConfigTest {
             parsedRawMessage = realSms.rawMessage
         )
         assertEquals("钢化膜", mergedAutoFill.productName)
+    }
+
+    @Test
+    fun `validates dynamic app icon alias resolution and enable-before-disable switch plan`() {
+        // 1. 首次安装全部 DEFAULT 状态默认解析为原研哉（HARA）
+        val initialDefault = mapOf(
+            AppIconStyle.HARA to PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+            AppIconStyle.MONDRIAN to PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        )
+        assertEquals(AppIconStyle.HARA, resolveAppIconStyleFromStates(initialDefault))
+
+        // 2. 切换至蒙德里安后准确解析为 MONDRIAN
+        val mondrianActive = mapOf(
+            AppIconStyle.HARA to PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            AppIconStyle.MONDRIAN to PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        )
+        assertEquals(AppIconStyle.MONDRIAN, resolveAppIconStyleFromStates(mondrianActive))
+
+        // 3. 切换计划严格保证「先 ENABLE 目标，再 DISABLE 其余」防止桌面图标真空消失
+        val toMondrian = buildIconAliasSwitchPlan(AppIconStyle.MONDRIAN)
+        assertEquals(
+            listOf(
+                AppIconStyle.MONDRIAN to PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                AppIconStyle.HARA to PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            ),
+            toMondrian
+        )
+
+        val toHara = buildIconAliasSwitchPlan(AppIconStyle.HARA)
+        assertEquals(
+            listOf(
+                AppIconStyle.HARA to PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                AppIconStyle.MONDRIAN to PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            ),
+            toHara
+        )
     }
 }

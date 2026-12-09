@@ -8,10 +8,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
 /**
- * 4×2 左右分栏紧凑桌面小组件 Provider（Apple HIG Medium Split-View）：
- * - 严格锁定 4×2 尺寸（targetCellWidth=4, targetCellHeight=2, minWidth=296dp, minHeight=110dp, resizeMode=none）；
- * - 复用 PickupWidgetProvider 的统一左右分栏与同快递房合并渲染管线（isCompact = true），
- *   左栏严格最多 2 列品牌快捷入口，右栏同快递房合并为 14dp 同心 Inset Grouped 卡片，与 4×4 及主应用实时双向同步。
+ * 4×2 纯净双列待取桌面小组件 Provider（保留原 ComponentName，覆盖升级无损继承）：
+ * - 严格锁定 4×2（resizeMode="none"），无快捷跳转图标；
+ * - 下方采用双列独立等宽卡片 + 圆形 ✓ 核销按钮。
  */
 class PickupWidgetCompactProvider : AppWidgetProvider() {
 
@@ -20,28 +19,7 @@ class PickupWidgetCompactProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        if (appWidgetIds.isEmpty()) return
-        val appContext = context.applicationContext
-        val pendingResult = goAsync()
-        PickupWidgetProvider.widgetRefreshScope.launch {
-            try {
-                PickupWidgetProvider.widgetUpdateMutex.withLock {
-                    val snapshot = loadWidgetSnapshot(appContext)
-                    for (appWidgetId in appWidgetIds) {
-                        PickupWidgetProvider.updateAppWidgetWithSnapshot(
-                            context = appContext,
-                            appWidgetManager = appWidgetManager,
-                            appWidgetId = appWidgetId,
-                            snapshot = snapshot,
-                            pendingCount = snapshot.totalPendingCount,
-                            isCompact = true
-                        )
-                    }
-                }
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        updateFixedListWidgets(context, appWidgetManager, appWidgetIds, WidgetDisplayMode.PURE_TWO_COL)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -51,24 +29,108 @@ class PickupWidgetCompactProvider : AppWidgetProvider() {
         newOptions: Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        val appContext = context.applicationContext
-        val pendingResult = goAsync()
-        PickupWidgetProvider.widgetRefreshScope.launch {
-            try {
-                PickupWidgetProvider.widgetUpdateMutex.withLock {
-                    val snapshot = loadWidgetSnapshot(appContext)
+        updateFixedListWidgets(context, appWidgetManager, intArrayOf(appWidgetId), WidgetDisplayMode.PURE_TWO_COL)
+    }
+}
+
+/**
+ * 4×3 纯净双列待取桌面小组件 Provider（无跳转图标，严格锁定 4×3）。
+ */
+class PickupWidget4x3Provider : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        updateFixedListWidgets(context, appWidgetManager, appWidgetIds, WidgetDisplayMode.PURE_TWO_COL)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateFixedListWidgets(context, appWidgetManager, intArrayOf(appWidgetId), WidgetDisplayMode.PURE_TWO_COL)
+    }
+}
+
+/**
+ * 3×3 纯净单列待取桌面小组件 Provider（无跳转图标，严格锁定 3×3）。
+ */
+class PickupWidget3x3Provider : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        updateFixedListWidgets(context, appWidgetManager, appWidgetIds, WidgetDisplayMode.PURE_SINGLE_COL)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateFixedListWidgets(context, appWidgetManager, intArrayOf(appWidgetId), WidgetDisplayMode.PURE_SINGLE_COL)
+    }
+}
+
+/**
+ * 3×2 纯净单列待取桌面小组件 Provider（无跳转图标，严格锁定 3×2）。
+ */
+class PickupWidget3x2Provider : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        updateFixedListWidgets(context, appWidgetManager, appWidgetIds, WidgetDisplayMode.PURE_SINGLE_COL)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateFixedListWidgets(context, appWidgetManager, intArrayOf(appWidgetId), WidgetDisplayMode.PURE_SINGLE_COL)
+    }
+}
+
+private fun AppWidgetProvider.updateFixedListWidgets(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetIds: IntArray,
+    mode: WidgetDisplayMode
+) {
+    if (appWidgetIds.isEmpty()) return
+    val appContext = context.applicationContext
+    val pendingResult = goAsync()
+    PickupWidgetProvider.widgetRefreshScope.launch {
+        try {
+            PickupWidgetProvider.widgetUpdateMutex.withLock {
+                val snapshot = loadWidgetSnapshot(appContext)
+                for (appWidgetId in appWidgetIds) {
                     PickupWidgetProvider.updateAppWidgetWithSnapshot(
                         context = appContext,
                         appWidgetManager = appWidgetManager,
                         appWidgetId = appWidgetId,
                         snapshot = snapshot,
                         pendingCount = snapshot.totalPendingCount,
-                        isCompact = true
+                        mode = mode
                     )
                 }
-            } finally {
-                pendingResult.finish()
             }
+        } finally {
+            pendingResult.finish()
         }
     }
 }
