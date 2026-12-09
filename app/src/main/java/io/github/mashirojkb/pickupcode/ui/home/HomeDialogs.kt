@@ -13,6 +13,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -126,6 +127,7 @@ import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.AppleAnimatedCheckCircle
+import io.github.mashirojkb.pickupcode.ui.components.RollingCounterText
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
@@ -842,8 +844,18 @@ fun RawMessageDetailDialog(
                     value = productRemarkInput,
                     onValueChange = { productRemarkInput = it.take(30) },
                     placeholder = { Text("输入商品备注（选填）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingIcon = if (productRemarkInput.isNotEmpty()) {
-                        {
+                    trailingIcon = {
+                        AnimatedVisibility(
+                            visible = productRemarkInput.isNotEmpty(),
+                            enter = fadeIn(tween(durationMillis = 120)) + scaleIn(
+                                initialScale = 0.85f,
+                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                            ),
+                            exit = fadeOut(tween(durationMillis = 80)) + scaleOut(
+                                targetScale = 0.85f,
+                                animationSpec = tween(durationMillis = 90)
+                            )
+                        ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -862,8 +874,6 @@ fun RawMessageDetailDialog(
                                 )
                             }
                         }
-                    } else {
-                        null
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(AppleCorners.InnerCard),
@@ -872,6 +882,17 @@ fun RawMessageDetailDialog(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+
+            val detailSaveBg by animateColorAsState(
+                targetValue = if (canConfirm) primaryColor else groupedSurface,
+                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                label = "detail_save_bg"
+            )
+            val detailSaveFg by animateColorAsState(
+                targetValue = if (canConfirm) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                label = "detail_save_fg"
+            )
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -919,19 +940,26 @@ fun RawMessageDetailDialog(
                         }
                     },
                     enabled = canConfirm,
-                    containerColor = if (canConfirm) primaryColor else groupedSurface,
+                    containerColor = detailSaveBg,
                     borderColor = Color.Transparent,
                     horizontalPadding = 14.dp,
                     height = 42.dp,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(
-                        text = if (hasPendingChanges) "保存" else "完成",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (canConfirm) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                        softWrap = false,
-                        maxLines = 1
-                    )
+                    AnimatedContent(
+                        targetState = hasPendingChanges,
+                        transitionSpec = { materialFadeThrough(durationMillis = 160, initialScale = 0.94f) },
+                        contentAlignment = Alignment.Center,
+                        label = "detail_save_label"
+                    ) { pending ->
+                        Text(
+                            text = if (pending) "保存" else "完成",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = detailSaveFg,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -1171,8 +1199,15 @@ fun AddOrPastePickupDialog(
             AnimatedContent(
                 targetState = tabIndex,
                 transitionSpec = {
-                    (fadeIn(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing))) togetherWith
-                        (fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)))
+                    val forward = targetState > initialState
+                    (slideInHorizontally(
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                        initialOffsetX = { fullWidth -> if (forward) fullWidth / 8 else -fullWidth / 8 }
+                    ) + fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> if (forward) -fullWidth / 8 else fullWidth / 8 }
+                        ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)))
                 },
                 label = "add_dialog_tab_transition"
             ) { currentTab ->
@@ -1241,6 +1276,16 @@ fun AddOrPastePickupDialog(
                         }
 
                         val canSaveManual = manualCode.isNotBlank()
+                        val saveManualBg by animateColorAsState(
+                            targetValue = if (canSaveManual) primaryColor else groupedSurface,
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                            label = "save_manual_bg"
+                        )
+                        val saveManualFg by animateColorAsState(
+                            targetValue = if (canSaveManual) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                            label = "save_manual_fg"
+                        )
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
@@ -1265,7 +1310,7 @@ fun AddOrPastePickupDialog(
                             LiquidGlassCapsuleButton(
                                 onClick = { dismiss { onManualAdd(manualCode, manualStation, manualProduct) } },
                                 enabled = canSaveManual,
-                                containerColor = if (canSaveManual) primaryColor else groupedSurface,
+                                containerColor = saveManualBg,
                                 borderColor = Color.Transparent,
                                 height = 42.dp,
                                 modifier = Modifier.weight(1f)
@@ -1273,7 +1318,7 @@ fun AddOrPastePickupDialog(
                                 Text(
                                     text = "保存取件码",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (canSaveManual) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                    color = saveManualFg,
                                     softWrap = false,
                                     maxLines = 1
                                 )
@@ -1307,6 +1352,16 @@ fun AddOrPastePickupDialog(
                         }
 
                         val canParseSms = rawSmsInput.isNotBlank()
+                        val parseSmsBg by animateColorAsState(
+                            targetValue = if (canParseSms) primaryColor else groupedSurface,
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                            label = "parse_sms_bg"
+                        )
+                        val parseSmsFg by animateColorAsState(
+                            targetValue = if (canParseSms) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                            label = "parse_sms_fg"
+                        )
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
@@ -1331,7 +1386,7 @@ fun AddOrPastePickupDialog(
                             LiquidGlassCapsuleButton(
                                 onClick = { dismiss { onPasteParse(rawSmsInput, initialStationNumber) } },
                                 enabled = canParseSms,
-                                containerColor = if (canParseSms) primaryColor else groupedSurface,
+                                containerColor = parseSmsBg,
                                 borderColor = Color.Transparent,
                                 height = 42.dp,
                                 modifier = Modifier.weight(1f)
@@ -1339,7 +1394,7 @@ fun AddOrPastePickupDialog(
                                 Text(
                                     text = "智能解析入库",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (canParseSms) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                    color = parseSmsFg,
                                     softWrap = false,
                                     maxLines = 1
                                 )
@@ -1980,7 +2035,7 @@ private fun OnboardingStepIndicatorRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(AppleCorners.PillShape)
-                .clickable { onSelectStep(SmsOnboardingStep.RESTRICTED_SETTINGS) }
+                .appleBounceClick(pressedScale = 0.94f) { onSelectStep(SmsOnboardingStep.RESTRICTED_SETTINGS) }
                 .padding(horizontal = 4.dp, vertical = 2.dp)
         ) {
             Box(
@@ -1990,33 +2045,46 @@ private fun OnboardingStepIndicatorRow(
                     .clip(CircleShape)
                     .background(step1CircleColor)
             ) {
-                if (isStepTwo) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(13.dp)
-                    )
-                } else {
-                    Text(
-                        text = "1",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        softWrap = false,
-                        maxLines = 1
-                    )
+                AnimatedContent(
+                    targetState = isStepTwo,
+                    transitionSpec = { materialFadeThrough(durationMillis = 180, initialScale = 0.80f) },
+                    contentAlignment = Alignment.Center,
+                    label = "step1_circle_icon"
+                ) { done ->
+                    if (done) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "1",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = if (isStepTwo) "已解除限制" else "解除设置限制",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (isStepTwo) FontWeight.SemiBold else FontWeight.Bold
-                ),
-                color = step1LabelColor,
-                softWrap = false,
-                maxLines = 1
-            )
+            AnimatedContent(
+                targetState = isStepTwo,
+                transitionSpec = { materialFadeThrough(durationMillis = 180, initialScale = 0.94f) },
+                label = "step1_label_text"
+            ) { done ->
+                Text(
+                    text = if (done) "已解除限制" else "解除设置限制",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (done) FontWeight.SemiBold else FontWeight.Bold
+                    ),
+                    color = step1LabelColor,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
         }
 
         Box(
@@ -2032,7 +2100,7 @@ private fun OnboardingStepIndicatorRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(AppleCorners.PillShape)
-                .clickable { onSelectStep(SmsOnboardingStep.SMS_PERMISSION) }
+                .appleBounceClick(pressedScale = 0.94f) { onSelectStep(SmsOnboardingStep.SMS_PERMISSION) }
                 .padding(horizontal = 4.dp, vertical = 2.dp)
         ) {
             Box(
@@ -2150,6 +2218,7 @@ fun SharePickupMethodDialog(
     selectedCount: Int,
     hasAnyProductRemark: Boolean = true,
     isGeneratingImage: Boolean,
+    shouldDismiss: Boolean = false,
     onDismiss: () -> Unit,
     onShareAsImage: (includeRemarks: Boolean) -> Unit
 ) {
@@ -2159,11 +2228,21 @@ fun SharePickupMethodDialog(
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     // 勾选表示「不分享商品备注」（默认勾选以保护隐私；取消勾选则附带商品备注）
     var excludeProductRemark by remember { mutableStateOf(true) }
+    val idleControlAlpha by animateFloatAsState(
+        targetValue = if (isGeneratingImage) 0.45f else 1f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "share_idle_control_alpha"
+    )
 
     SpringGlassDialog(
         onDismissRequest = onDismiss,
         dismissEnabled = !isGeneratingImage
     ) {
+        LaunchedEffect(shouldDismiss) {
+            if (shouldDismiss) {
+                dismiss()
+            }
+        }
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2197,10 +2276,12 @@ fun SharePickupMethodDialog(
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
-                DialogCloseCircleButton(
-                    enabled = !isGeneratingImage,
-                    onClick = { dismiss() }
-                )
+                Box(modifier = Modifier.graphicsLayer { alpha = idleControlAlpha }) {
+                    DialogCloseCircleButton(
+                        enabled = !isGeneratingImage,
+                        onClick = { dismiss() }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -2227,7 +2308,12 @@ fun SharePickupMethodDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !isGeneratingImage) {
+                            .graphicsLayer { alpha = idleControlAlpha }
+                            .appleBounceClick(
+                                enabled = !isGeneratingImage,
+                                pressedScale = 0.985f,
+                                highlightAlpha = 0.05f
+                            ) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 excludeProductRemark = !excludeProductRemark
                             }
@@ -2267,7 +2353,9 @@ fun SharePickupMethodDialog(
                 containerColor = groupedSurface,
                 borderColor = Color.Transparent,
                 height = 42.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = idleControlAlpha }
             ) {
                 Text(
                     text = "取消",
@@ -2351,11 +2439,22 @@ fun StationCountSetupDialog(
     onConfirmCount: (Int) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     var countText by remember { mutableStateOf("8") }
     val parsedCount = countText.trim().toIntOrNull()
     val isValidCount = parsedCount != null && parsedCount in 1..20
+    val confirmBtnBg by animateColorAsState(
+        targetValue = if (isValidCount) primaryColor else groupedSurface,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "station_count_confirm_bg"
+    )
+    val confirmBtnFg by animateColorAsState(
+        targetValue = if (isValidCount) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "station_count_confirm_fg"
+    )
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -2409,7 +2508,10 @@ fun StationCountSetupDialog(
                             .weight(1f)
                             .background(color = presetBg, shape = AppleCorners.PillShape)
                             .clip(AppleCorners.PillShape)
-                            .clickable { countText = preset.toString() }
+                            .appleBounceClick(pressedScale = 0.93f, highlightAlpha = 0.12f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                countText = preset.toString()
+                            }
                             .padding(vertical = 8.dp)
                     ) {
                         Text(
@@ -2467,7 +2569,7 @@ fun StationCountSetupDialog(
                         parsedCount?.let { count -> dismiss { onConfirmCount(count) } }
                     },
                     enabled = isValidCount,
-                    containerColor = if (isValidCount) primaryColor else groupedSurface,
+                    containerColor = confirmBtnBg,
                     borderColor = Color.Transparent,
                     height = 42.dp,
                     modifier = Modifier.weight(1f)
@@ -2475,7 +2577,7 @@ fun StationCountSetupDialog(
                     Text(
                         text = "确认配置",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (isValidCount) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        color = confirmBtnFg,
                         softWrap = false,
                         maxLines = 1
                     )
@@ -2538,19 +2640,31 @@ fun PickedUpHistoryDialog(
                         modifier = Modifier.semantics { heading() }
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (searchQuery.isNotBlank()) {
-                            "匹配 ${filteredItems.size} / 共 ${pickedUpItems.size} 件"
+                    AnimatedContent(
+                        targetState = searchQuery.isNotBlank(),
+                        transitionSpec = { materialFadeThrough(durationMillis = 180, initialScale = 0.96f) },
+                        label = "history_subtitle_transition"
+                    ) { searching ->
+                        if (searching) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RollingCounterText(
+                                    count = filteredItems.size,
+                                    prefix = "匹配 ",
+                                    suffix = " / 共 ${pickedUpItems.size} 件",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         } else {
-                            "共 ${pickedUpItems.size} 件 · 永久保存"
-                        },
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                            RollingCounterText(
+                                count = pickedUpItems.size,
+                                prefix = "共 ",
+                                suffix = " 件 · 永久保存",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -2559,7 +2673,17 @@ fun PickedUpHistoryDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (pickedUpItems.isNotEmpty()) {
+                    AnimatedVisibility(
+                        visible = pickedUpItems.isNotEmpty(),
+                        enter = fadeIn(tween(durationMillis = 150)) + scaleIn(
+                            initialScale = 0.88f,
+                            animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)
+                        ),
+                        exit = fadeOut(tween(durationMillis = 100)) + scaleOut(
+                            targetScale = 0.88f,
+                            animationSpec = tween(durationMillis = 110)
+                        )
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -2616,82 +2740,102 @@ fun PickedUpHistoryDialog(
             }
 
             // 与首页完全一致的 Apple iOS 26 胶囊搜索栏
-            if (pickedUpItems.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .background(groupedSurface, AppleCorners.PillShape)
-                        .clip(AppleCorners.PillShape)
-                        .padding(start = 14.dp, end = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier.weight(1f)
+            AnimatedVisibility(
+                visible = pickedUpItems.isNotEmpty(),
+                enter = expandVertically(
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                ) + fadeIn(tween(durationMillis = 160)),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                ) + fadeOut(tween(durationMillis = 110))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .background(groupedSurface, AppleCorners.PillShape)
+                            .clip(AppleCorners.PillShape)
+                            .padding(start = 14.dp, end = 6.dp)
                     ) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = "搜索取件码、商品备注或快递房",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "搜索取件码、商品备注或快递房",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it.take(36) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                cursorBrush = SolidColor(primaryColor),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it.take(36) },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Medium
+                        AnimatedVisibility(
+                            visible = searchQuery.isNotEmpty(),
+                            enter = fadeIn(tween(durationMillis = 120)) + scaleIn(
+                                initialScale = 0.85f,
+                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                             ),
-                            cursorBrush = SolidColor(primaryColor),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                }
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (searchQuery.isNotEmpty()) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
-                                    searchQuery = ""
-                                }
+                            exit = fadeOut(tween(durationMillis = 80)) + scaleOut(
+                                targetScale = 0.85f,
+                                animationSpec = tween(durationMillis = 90)
+                            )
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(22.dp)
-                                    .background(
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.18f else 0.10f),
-                                        CircleShape
-                                    )
+                                    .size(34.dp)
                                     .clip(CircleShape)
+                                    .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
+                                        searchQuery = ""
+                                    }
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "清除搜索词",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.18f else 0.10f),
+                                            CircleShape
+                                        )
+                                        .clip(CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "清除搜索词",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -2700,80 +2844,99 @@ fun PickedUpHistoryDialog(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            if (pickedUpItems.isEmpty()) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(groupedSurface, AppleCorners.InnerCardShape)
-                        .clip(AppleCorners.InnerCardShape)
-                        .padding(vertical = 36.dp)
-                ) {
-                    Text(
-                        text = "暂无历史包裹记录",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                }
-            } else if (filteredItems.isEmpty()) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(groupedSurface, AppleCorners.InnerCardShape)
-                        .clip(AppleCorners.InnerCardShape)
-                        .padding(vertical = 32.dp)
-                ) {
-                    Text(
-                        text = "未找到匹配的历史包裹",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                }
-            } else {
-                // Apple iOS 26 Inset Grouped 无缝列表：单层同心圆角容器 + 左侧纵向快递房色标 + 发丝分割线
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 390.dp)
-                        .background(groupedSurface, AppleCorners.InnerCardShape)
-                        .clip(AppleCorners.InnerCardShape)
-                ) {
-                    itemsIndexed(
-                        items = filteredItems,
-                        key = { _, item -> item.id }
-                    ) { itemIndex, item ->
-                        val rule = rulesByNum[item.stationNumber]
-                        val accent = stationAccentColor(item.stationNumber, isDark)
-                        val stationName = if (item.stationNumber > 0) {
-                            rule?.displayName ?: "${item.stationNumber}号快递房"
-                        } else {
-                            "待分类快递房"
+            val historyDisplayState = when {
+                pickedUpItems.isEmpty() -> 0
+                filteredItems.isEmpty() -> 1
+                else -> 2
+            }
+            AnimatedContent(
+                targetState = historyDisplayState,
+                transitionSpec = {
+                    materialFadeThrough(durationMillis = 200, initialScale = 0.97f) using
+                        SizeTransform(clip = true) { _, _ ->
+                            spring(dampingRatio = 0.88f, stiffness = 420f)
                         }
-                        val timestamp = item.createdAt
-                        val timeText = remember(timestamp, currentYear) {
-                            val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
-                            if (cal.get(Calendar.YEAR) == currentYear) {
-                                sameYearFormat.format(Date(timestamp))
+                },
+                label = "history_body_state_transition"
+            ) { stateCode ->
+                if (stateCode == 0) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(groupedSurface, AppleCorners.InnerCardShape)
+                            .clip(AppleCorners.InnerCardShape)
+                            .padding(vertical = 36.dp)
+                    ) {
+                        Text(
+                            text = "暂无历史包裹记录",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                } else if (stateCode == 1) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(groupedSurface, AppleCorners.InnerCardShape)
+                            .clip(AppleCorners.InnerCardShape)
+                            .padding(vertical = 32.dp)
+                    ) {
+                        Text(
+                            text = "未找到匹配的历史包裹",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    // Apple iOS 26 Inset Grouped 无缝列表：单层同心圆角容器 + 左侧纵向快递房色标 + 发丝分割线
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 390.dp)
+                            .background(groupedSurface, AppleCorners.InnerCardShape)
+                            .clip(AppleCorners.InnerCardShape)
+                    ) {
+                        itemsIndexed(
+                            items = filteredItems,
+                            key = { _, item -> item.id }
+                        ) { itemIndex, item ->
+                            val rule = rulesByNum[item.stationNumber]
+                            val accent = stationAccentColor(item.stationNumber, isDark)
+                            val stationName = if (item.stationNumber > 0) {
+                                rule?.displayName ?: "${item.stationNumber}号快递房"
                             } else {
-                                fullDateFormat.format(Date(timestamp))
+                                "待分类快递房"
                             }
-                        }
-                        val codeFontSize = when {
-                            item.code.length >= 14 -> 16.sp
-                            item.code.length >= 11 -> 18.sp
-                            else -> 20.sp
-                        }
+                            val timestamp = item.createdAt
+                            val timeText = remember(timestamp, currentYear) {
+                                val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
+                                if (cal.get(Calendar.YEAR) == currentYear) {
+                                    sameYearFormat.format(Date(timestamp))
+                                } else {
+                                    fullDateFormat.format(Date(timestamp))
+                                }
+                            }
+                            val codeFontSize = when {
+                                item.code.length >= 14 -> 16.sp
+                                item.code.length >= 11 -> 18.sp
+                                else -> 20.sp
+                            }
 
-                        Column(
-                            modifier = Modifier
-                                .animateItem()
-                                .fillMaxWidth()
-                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .animateItem(
+                                        fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                        placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                                        fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                                    )
+                                    .fillMaxWidth()
+                            ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2926,6 +3089,7 @@ fun PickedUpHistoryDialog(
                         }
                     }
                 }
+            }
             }
         }
     }

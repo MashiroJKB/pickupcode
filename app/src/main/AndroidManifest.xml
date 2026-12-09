@@ -84,6 +84,7 @@
                 <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_TAOBAO" />
                 <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_PINDUODUO" />
                 <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_JD" />
+                <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_JD_ORDER" />
                 <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_DOUYIN" />
                 <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_ITEM_CLICK" />
             </intent-filter>

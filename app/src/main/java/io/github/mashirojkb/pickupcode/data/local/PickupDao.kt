@@ -18,6 +18,21 @@ interface PickupDao {
     )
     fun observeAllItems(): Flow<List<PickupItemEntity>>
 
+    @Query("SELECT * FROM pickup_items WHERE id = :id LIMIT 1")
+    suspend fun findById(id: Long): PickupItemEntity?
+
+    @Query(
+        """
+        SELECT * FROM pickup_items
+        WHERE raw_message = :rawMessage
+          AND created_at = :createdAt
+        """
+    )
+    suspend fun findByRawMessageAndCreatedAt(
+        rawMessage: String,
+        createdAt: Long
+    ): List<PickupItemEntity>
+
     @Query(
         """
         SELECT * FROM pickup_items
@@ -53,20 +68,6 @@ interface PickupDao {
     @Query(
         """
         UPDATE pickup_items
-        SET code = :code,
-            updated_at = :updatedAt
-        WHERE id = :id
-        """
-    )
-    suspend fun updateCode(
-        id: Long,
-        code: String,
-        updatedAt: Long = System.currentTimeMillis()
-    )
-
-    @Query(
-        """
-        UPDATE pickup_items
         SET product_name = :productName,
             is_custom_remark = :isCustomRemark,
             updated_at = :updatedAt
@@ -77,22 +78,6 @@ interface PickupDao {
         id: Long,
         productName: String,
         isCustomRemark: Boolean = true,
-        updatedAt: Long = System.currentTimeMillis()
-    )
-
-    @Query(
-        """
-        UPDATE pickup_items
-        SET station_number = :stationNumber,
-            station_raw_name = :stationRawName,
-            updated_at = :updatedAt
-        WHERE id = :id
-        """
-    )
-    suspend fun updateStationNumber(
-        id: Long,
-        stationNumber: Int,
-        stationRawName: String = PickupItemEntity.STATION_MANUAL_LOCK_TAG,
         updatedAt: Long = System.currentTimeMillis()
     )
 

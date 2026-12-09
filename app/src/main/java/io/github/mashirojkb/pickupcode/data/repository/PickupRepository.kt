@@ -75,6 +75,15 @@ class PickupRepository(
         ingestMutex.withLock {
             var affectedCount = 0
             val windowStart = minOf(messageTimestamp, System.currentTimeMillis()) - RETENTION_SEVEN_DAYS_MILLIS
+            val normalizedRawMessage = effectiveParsedList.firstOrNull()?.rawMessage.orEmpty()
+            val sameSmsRows = if (normalizedRawMessage.isNotEmpty()) {
+                pickupDao.findByRawMessageAndCreatedAt(
+                    rawMessage = normalizedRawMessage,
+                    createdAt = messageTimestamp
+                )
+            } else {
+                emptyList()
+            }
 
             for (parsed in effectiveParsedList) {
                 val recentCandidates = pickupDao.findRecentByCode(
@@ -107,6 +116,11 @@ class PickupRepository(
                         affectedCount++
                     }
                 } else {
+                    // 若同一条原始短信（同正文且同时间戳）的所有取件码记录均已入库（例如用户手动修改了其中某条取件码），
+                    // 不再将修改前的旧码重复复活入库
+                    if (sameSmsRows.size >= effectiveParsedList.size) {
+                        continue
+                    }
                     pickupDao.insert(
                         PickupItemEntity(
                             code = parsed.code,
@@ -138,54 +152,14 @@ class PickupRepository(
         parsedProductName: String,
         parsedRawMessage: String,
         forcePreferredStation: Boolean = false
-    ): PickupItemEntity {
-        val isManualStationLocked = existing.stationRawName == PickupItemEntity.STATION_MANUAL_LOCK_TAG ||
-            (existing.source == PickupItemEntity.SOURCE_MANUAL && existing.senderOrPackage == "user")
-
-        val finalStationNumber = when {
-            forcePreferredStation -> parsedStationNumber
-            isManualStationLocked -> existing.stationNumber
-            existing.stationNumber > 0 -> existing.stationNumber
-            parsedStationNumber > 0 -> parsedStationNumber
-            else -> 0
-        }
-
-        val finalStationRawName = when {
-            forcePreferredStation -> PickupItemEntity.STATION_MANUAL_LOCK_TAG
-            isManualStationLocked -> existing.stationRawName
-            else -> existing.stationRawName.ifBlank { parsedStationRawName }
-        }
-
-        val finalProductName = when {
-            existing.isCustomRemark && existing.productName.isNotBlank() -> existing.productName
-            existing.productName.isNotBlank() -> existing.productName
-            else -> parsedProductName
-        }
-
-        val finalRawMessage = when {
-            existing.rawMessage.contains(parsedRawMessage) -> existing.rawMessage
-            parsedRawMessage.contains(existing.rawMessage) -> parsedRawMessage
-            else -> existing.rawMessage
-        }
-
-        val hasChanged = finalStationNumber != existing.stationNumber ||
-            finalStationRawName != existing.stationRawName ||
-            finalProductName != existing.productName ||
-            finalRawMessage != existing.rawMessage
-
-        return if (hasChanged) {
-            existing.copy(
-                stationNumber = finalStationNumber,
-                stationRawName = finalStationRawName,
-                productName = finalProductName,
-                expressCompany = "",
-                rawMessage = finalRawMessage,
-                updatedAt = System.currentTimeMillis()
-            )
-        } else {
-            existing
-        }
-    }
+    ): PickupItemEntity = mergeExistingRecordWithParsed(
+        existing = existing,
+        parsedStationNumber = parsedStationNumber,
+        parsedStationRawName = parsedStationRawName,
+        parsedProductName = parsedProductName,
+        parsedRawMessage = parsedRawMessage,
+        forcePreferredStation = forcePreferredStation
+    )
 
     /**
      * 扫描系统收件箱最近 7 天的历史短信（历史已取件记录永久保存，不再过期清理）
@@ -447,16 +421,13 @@ class PickupRepository(
                     text = item.rawMessage,
                     stationRules = settings.stationRules
                 )
-                val newStation = when {
-                    matchedNum in activeNumbers -> matchedNum
-                    item.stationNumber in activeNumbers -> item.stationNumber
-                    else -> 0
-                }
-                if (newStation != item.stationNumber) {
+                val newStation = if (matchedNum in activeNumbers) matchedNum else 0
+                val newRawName = if (newStation > 0) matchedRaw else ""
+                if (newStation != item.stationNumber || newRawName != item.stationRawName) {
                     pickupDao.update(
                         item.copy(
                             stationNumber = newStation,
-                            stationRawName = matchedRaw,
+                            stationRawName = newRawName,
                             updatedAt = System.currentTimeMillis()
                         )
                     )
@@ -470,13 +441,15 @@ class PickupRepository(
      */
     suspend fun confirmPickedUpBatch(ids: List<Long>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
-        val now = System.currentTimeMillis()
-        pickupDao.updatePickedUpStatusBatch(
-            ids = ids,
-            isPickedUp = true,
-            pickedUpAt = now,
-            updatedAt = now
-        )
+        ingestMutex.withLock {
+            val now = System.currentTimeMillis()
+            pickupDao.updatePickedUpStatusBatch(
+                ids = ids,
+                isPickedUp = true,
+                pickedUpAt = now,
+                updatedAt = now
+            )
+        }
     }
 
     /**
@@ -484,47 +457,82 @@ class PickupRepository(
      */
     suspend fun undoPickedUpBatch(ids: List<Long>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
-        val now = System.currentTimeMillis()
-        pickupDao.updatePickedUpStatusBatch(
-            ids = ids,
-            isPickedUp = false,
-            pickedUpAt = null,
-            updatedAt = now
-        )
+        ingestMutex.withLock {
+            val now = System.currentTimeMillis()
+            pickupDao.updatePickedUpStatusBatch(
+                ids = ids,
+                isPickedUp = false,
+                pickedUpAt = null,
+                updatedAt = now
+            )
+        }
     }
 
     /**
-     * 手动备注或修改商品名称
+     * 手动备注或修改商品名称（清空备注也保持 isCustomRemark = true，防止下次扫描短信重新回填）
      */
-    suspend fun updatePickupCode(itemId: Long, code: String) = withContext(Dispatchers.IO) {
-        val cleanCode = code.trim().uppercase()
-        if (cleanCode.isEmpty()) return@withContext
-        pickupDao.updateCode(
-            id = itemId,
-            code = cleanCode,
-            updatedAt = System.currentTimeMillis()
-        )
-    }
-
     suspend fun updateProductRemark(itemId: Long, productName: String) = withContext(Dispatchers.IO) {
         val cleaned = productName.trim()
-        pickupDao.updateProductName(
-            id = itemId,
-            productName = cleaned,
-            isCustomRemark = cleaned.isNotEmpty(),
-            updatedAt = System.currentTimeMillis()
-        )
+        ingestMutex.withLock {
+            pickupDao.updateProductName(
+                id = itemId,
+                productName = cleaned,
+                isCustomRemark = true,
+                updatedAt = System.currentTimeMillis()
+            )
+        }
     }
 
     /**
-     * 手动指定快递房编号
+     * 在详情/编辑弹窗中原子更新取件码、归属快递房与商品备注（持 ingestMutex 并发保护 + 同快递房重码校验）
      */
-    suspend fun updateStationNumber(itemId: Long, stationNumber: Int) = withContext(Dispatchers.IO) {
-        pickupDao.updateStationNumber(
-            id = itemId,
-            stationNumber = stationNumber.coerceIn(0, 100),
-            updatedAt = System.currentTimeMillis()
-        )
+    suspend fun saveItemDetailChanges(
+        itemId: Long,
+        code: String,
+        codeChanged: Boolean,
+        stationNumber: Int,
+        stationChanged: Boolean,
+        productRemark: String,
+        remarkChanged: Boolean
+    ): DetailUpdateOutcome = withContext(Dispatchers.IO) {
+        val cleanCode = code.trim().uppercase()
+        val safeStation = stationNumber.coerceIn(0, 100)
+        val cleanRemark = productRemark.trim()
+        val now = System.currentTimeMillis()
+
+        ingestMutex.withLock {
+            val current = pickupDao.findById(itemId) ?: return@withContext DetailUpdateOutcome.NOT_FOUND
+            val targetCode = if (codeChanged && cleanCode.isNotEmpty()) cleanCode else current.code
+            val targetStation = if (stationChanged) safeStation else current.stationNumber
+
+            if (!current.isPickedUp && (codeChanged || stationChanged)) {
+                val recentCandidates = pickupDao.findRecentByCode(
+                    code = targetCode,
+                    sinceTimestamp = now - RETENTION_SEVEN_DAYS_MILLIS
+                )
+                val conflict = recentCandidates.any { other ->
+                    other.id != itemId &&
+                        !other.isPickedUp &&
+                        other.stationNumber == targetStation
+                }
+                if (conflict) {
+                    return@withContext DetailUpdateOutcome.DUPLICATE_CONFLICT
+                }
+            }
+
+            val updated = current.copy(
+                code = targetCode,
+                stationNumber = targetStation,
+                stationRawName = if (stationChanged) PickupItemEntity.STATION_MANUAL_LOCK_TAG else current.stationRawName,
+                productName = if (remarkChanged) cleanRemark else current.productName,
+                isCustomRemark = if (remarkChanged) true else current.isCustomRemark,
+                updatedAt = now
+            )
+            if (updated != current) {
+                pickupDao.update(updated)
+            }
+            DetailUpdateOutcome.UPDATED
+        }
     }
 
     /**
@@ -582,16 +590,28 @@ class PickupRepository(
     }
 
     suspend fun deleteItem(id: Long) = withContext(Dispatchers.IO) {
-        pickupDao.deleteById(id)
+        ingestMutex.withLock {
+            pickupDao.deleteById(id)
+        }
     }
 
     suspend fun deleteItemsBatch(ids: List<Long>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
-        pickupDao.deleteByIds(ids)
+        ingestMutex.withLock {
+            pickupDao.deleteByIds(ids)
+        }
     }
 
     suspend fun clearAllPickedUpHistory(): Int = withContext(Dispatchers.IO) {
-        pickupDao.deleteAllPickedUp()
+        ingestMutex.withLock {
+            pickupDao.deleteAllPickedUp()
+        }
+    }
+
+    enum class DetailUpdateOutcome {
+        UPDATED,
+        DUPLICATE_CONFLICT,
+        NOT_FOUND
     }
 
     companion object {
@@ -599,6 +619,62 @@ class PickupRepository(
         const val RETENTION_SEVEN_DAYS_MILLIS = 7L * 24L * 60L * 60L * 1000L
         private const val PICKED_UP_REUSE_GRACE_MILLIS = 60_000L
         private const val MAX_MMS_TEXT_PART_BYTES = 8 * 1024
+
+        internal fun mergeExistingRecordWithParsed(
+            existing: PickupItemEntity,
+            parsedStationNumber: Int,
+            parsedStationRawName: String,
+            parsedProductName: String,
+            parsedRawMessage: String,
+            forcePreferredStation: Boolean = false
+        ): PickupItemEntity {
+            val isManualStationLocked = existing.stationRawName == PickupItemEntity.STATION_MANUAL_LOCK_TAG ||
+                (existing.source == PickupItemEntity.SOURCE_MANUAL && existing.senderOrPackage == "user")
+
+            val finalStationNumber = when {
+                forcePreferredStation -> parsedStationNumber
+                isManualStationLocked -> existing.stationNumber
+                existing.stationNumber > 0 -> existing.stationNumber
+                parsedStationNumber > 0 -> parsedStationNumber
+                else -> 0
+            }
+
+            val finalStationRawName = when {
+                forcePreferredStation -> PickupItemEntity.STATION_MANUAL_LOCK_TAG
+                isManualStationLocked -> existing.stationRawName
+                else -> existing.stationRawName.ifBlank { parsedStationRawName }
+            }
+
+            val finalProductName = when {
+                existing.isCustomRemark -> existing.productName
+                existing.productName.isNotBlank() -> existing.productName
+                else -> parsedProductName
+            }
+
+            val finalRawMessage = when {
+                existing.rawMessage.contains(parsedRawMessage) -> existing.rawMessage
+                parsedRawMessage.contains(existing.rawMessage) -> parsedRawMessage
+                else -> existing.rawMessage
+            }
+
+            val hasChanged = finalStationNumber != existing.stationNumber ||
+                finalStationRawName != existing.stationRawName ||
+                finalProductName != existing.productName ||
+                finalRawMessage != existing.rawMessage
+
+            return if (hasChanged) {
+                existing.copy(
+                    stationNumber = finalStationNumber,
+                    stationRawName = finalStationRawName,
+                    productName = finalProductName,
+                    expressCompany = "",
+                    rawMessage = finalRawMessage,
+                    updatedAt = System.currentTimeMillis()
+                )
+            } else {
+                existing
+            }
+        }
 
         /**
          * 去重匹配策略：

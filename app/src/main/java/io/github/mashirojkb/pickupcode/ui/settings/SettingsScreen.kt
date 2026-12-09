@@ -13,7 +13,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -22,14 +24,17 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -87,11 +92,11 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -146,6 +151,7 @@ import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
 import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
 import io.github.mashirojkb.pickupcode.ui.components.computeReorderSettleTarget
+import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
@@ -163,6 +169,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -225,9 +232,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.5.3" }
+            info.versionName.orEmpty().ifBlank { "3.5.4" }
         } catch (_: Exception) {
-            "3.5.3"
+            "3.5.4"
         }
     }
 
@@ -245,6 +252,7 @@ fun SettingsScreen(
     var localRules by remember { mutableStateOf(settings.stationRules) }
     var draggingStationNumber by remember { mutableStateOf<Int?>(null) }
     var settlingStationNumber by remember { mutableStateOf<Int?>(null) }
+    var stationSettleJob by remember { mutableStateOf<Job?>(null) }
     val stationIntervals = remember { mutableMapOf<Int, ReorderItemInterval>() }
     val stationOffsets = remember { mutableMapOf<Int, Animatable<Float, AnimationVector1D>>() }
     val isStationReorderActive = draggingStationNumber != null || settlingStationNumber != null
@@ -253,7 +261,7 @@ fun SettingsScreen(
     fun stationOffsetAnimFor(num: Int): Animatable<Float, AnimationVector1D> =
         stationOffsets.getOrPut(num) { Animatable(0f) }
 
-    LaunchedEffect(settings.stationRules) {
+    LaunchedEffect(settings.stationRules, draggingStationNumber, settlingStationNumber) {
         if (draggingStationNumber == null && settlingStationNumber == null) {
             localRules = settings.stationRules
             val validNums = settings.stationRules.asSequence().map { it.stationNumber }.toSet()
@@ -267,6 +275,7 @@ fun SettingsScreen(
     var localHomeSections by remember { mutableStateOf(settings.homeSectionOrder) }
     var draggingHomeSection by remember { mutableStateOf<HomeSectionType?>(null) }
     var settlingHomeSection by remember { mutableStateOf<HomeSectionType?>(null) }
+    var homeSectionSettleJob by remember { mutableStateOf<Job?>(null) }
     val homeSectionIntervals = remember { mutableMapOf<HomeSectionType, ReorderItemInterval>() }
     val homeSectionOffsets = remember { mutableMapOf<HomeSectionType, Animatable<Float, AnimationVector1D>>() }
     val isHomeSectionReorderActive = draggingHomeSection != null || settlingHomeSection != null
@@ -275,7 +284,7 @@ fun SettingsScreen(
     fun homeSectionOffsetAnimFor(type: HomeSectionType): Animatable<Float, AnimationVector1D> =
         homeSectionOffsets.getOrPut(type) { Animatable(0f) }
 
-    LaunchedEffect(settings.homeSectionOrder) {
+    LaunchedEffect(settings.homeSectionOrder, draggingHomeSection, settlingHomeSection) {
         if (draggingHomeSection == null && settlingHomeSection == null) {
             localHomeSections = settings.homeSectionOrder
             homeSectionOffsets.values.forEach { it.snapTo(0f) }
@@ -286,6 +295,7 @@ fun SettingsScreen(
     var localIdentityOrder by remember { mutableStateOf(settings.identityCodeOrder) }
     var draggingIdentityType by remember { mutableStateOf<IdentityCodeType?>(null) }
     var settlingIdentityType by remember { mutableStateOf<IdentityCodeType?>(null) }
+    var identitySettleJob by remember { mutableStateOf<Job?>(null) }
     val identityIntervals = remember { mutableMapOf<IdentityCodeType, ReorderItemInterval>() }
     val identityOffsets = remember { mutableMapOf<IdentityCodeType, Animatable<Float, AnimationVector1D>>() }
     val isIdentityReorderActive = draggingIdentityType != null || settlingIdentityType != null
@@ -294,7 +304,7 @@ fun SettingsScreen(
     fun identityOffsetAnimFor(type: IdentityCodeType): Animatable<Float, AnimationVector1D> =
         identityOffsets.getOrPut(type) { Animatable(0f) }
 
-    LaunchedEffect(settings.identityCodeOrder) {
+    LaunchedEffect(settings.identityCodeOrder, draggingIdentityType, settlingIdentityType) {
         if (draggingIdentityType == null && settlingIdentityType == null) {
             localIdentityOrder = settings.identityCodeOrder
             identityOffsets.values.forEach { it.snapTo(0f) }
@@ -729,13 +739,16 @@ fun SettingsScreen(
                                             draggingOffset = currentClampedOffset
                                         )
                                         draggingIdentityType = null
-                                        coroutineScope.launch {
+                                        identitySettleJob?.cancel()
+                                        identitySettleJob = coroutineScope.launch {
                                             rowOffsetAnim.animateTo(
                                                 targetValue = settleOffset,
                                                 animationSpec = REORDER_SETTLE_SPRING,
                                                 initialVelocity = releaseVelocityY
                                             )
+                                            if (settlingIdentityType != type) return@launch
                                             if (targetIndex != startIndex &&
+                                                localIdentityOrder == startList &&
                                                 startIndex in localIdentityOrder.indices &&
                                                 targetIndex in localIdentityOrder.indices
                                             ) {
@@ -766,6 +779,7 @@ fun SettingsScreen(
                                 checked = checked,
                                 useOriginalBrandIcons = settings.useOriginalBrandIcons,
                                 isDragging = isDragging,
+                                isElevated = isElevated,
                                 dragBorderColor = dragBorderColor,
                                 showDivider = index < localIdentityOrder.lastIndex && !isDragging,
                                 longPressDragModifier = longPressDragModifier,
@@ -844,6 +858,11 @@ fun SettingsScreen(
                                 ),
                                 label = "home_section_drag_scale"
                             )
+                            val dragBgColor by animateColorAsState(
+                                targetValue = if (isDragging) draggedRowBg else Color.Transparent,
+                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                                label = "home_section_drag_bg"
+                            )
                             val dragBorderColor by animateColorAsState(
                                 targetValue = if (isDragging) {
                                     sectionAccent.copy(alpha = if (isDark) 0.50f else 0.36f)
@@ -852,6 +871,11 @@ fun SettingsScreen(
                                 },
                                 animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
                                 label = "home_section_drag_border"
+                            )
+                            val sectionDividerAlpha by animateFloatAsState(
+                                targetValue = if (index < localHomeSections.lastIndex && !isDragging) 1f else 0f,
+                                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+                                label = "home_section_divider_alpha"
                             )
 
                             Column(
@@ -872,9 +896,9 @@ fun SettingsScreen(
                                         scaleY = dragScale
                                     }
                                     .then(
-                                        if (isDragging) {
+                                        if (isElevated) {
                                             Modifier
-                                                .background(draggedRowBg, AppleCorners.InnerCardShape)
+                                                .background(dragBgColor, AppleCorners.InnerCardShape)
                                                 .border(1.dp, dragBorderColor, AppleCorners.InnerCardShape)
                                                 .clip(AppleCorners.InnerCardShape)
                                         } else {
@@ -974,13 +998,16 @@ fun SettingsScreen(
                                                     draggingOffset = currentClampedOffset
                                                 )
                                                 draggingHomeSection = null
-                                                coroutineScope.launch {
+                                                homeSectionSettleJob?.cancel()
+                                                homeSectionSettleJob = coroutineScope.launch {
                                                     rowOffsetAnim.animateTo(
                                                         targetValue = settleOffset,
                                                         animationSpec = REORDER_SETTLE_SPRING,
                                                         initialVelocity = releaseVelocityY
                                                     )
+                                                    if (settlingHomeSection != sectionType) return@launch
                                                     if (targetIndex != startIndex &&
+                                                        localHomeSections == startList &&
                                                         startIndex in localHomeSections.indices &&
                                                         targetIndex in localHomeSections.indices
                                                     ) {
@@ -1034,8 +1061,10 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                if (index < localHomeSections.lastIndex && !isDragging) {
-                                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                if (index < localHomeSections.lastIndex) {
+                                    Box(modifier = Modifier.graphicsLayer { alpha = sectionDividerAlpha }) {
+                                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                    }
                                 }
                             }
                         }
@@ -1243,74 +1272,106 @@ fun SettingsScreen(
 
                     AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
 
-                    if (localRules.isEmpty()) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 20.dp)
-                        ) {
-                            Text(
-                                text = "暂无快递房规则，可点击上方添加或重置",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            localRules.forEachIndexed { index, rule ->
-                                key(rule.stationNumber) {
-                                    val rowOffsetAnim = remember(rule.stationNumber) { stationOffsetAnimFor(rule.stationNumber) }
-                                    val isDragging = draggingStationNumber == rule.stationNumber
-                                    val isElevated = isDragging || settlingStationNumber == rule.stationNumber
-                                    val accent = stationAccentColor(rule.stationNumber, isDark)
-                                    val dragScale by animateFloatAsState(
-                                        targetValue = if (isDragging) 1.022f else 1f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.78f,
-                                            stiffness = 460f
-                                        ),
-                                        label = "station_drag_scale"
-                                    )
-                                    val dragBorderColor by animateColorAsState(
-                                        targetValue = if (isDragging) {
-                                            accent.copy(alpha = if (isDark) 0.50f else 0.36f)
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
-                                        label = "station_drag_border"
-                                    )
-
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .zIndex(if (isElevated) 2f else 0f)
-                                            .onGloballyPositioned { coords ->
-                                                if (!isStationReorderActive && coords.size.height > 0) {
-                                                    stationIntervals[rule.stationNumber] = ReorderItemInterval(
-                                                        start = coords.positionInParent().y,
-                                                        size = coords.size.height.toFloat()
-                                                    )
-                                                }
-                                            }
-                                            .graphicsLayer {
-                                                translationY = rowOffsetAnim.value
-                                                scaleX = dragScale
-                                                scaleY = dragScale
-                                            }
-                                            .then(
-                                                if (isDragging) {
-                                                    Modifier
-                                                        .background(draggedRowBg, AppleCorners.InnerCardShape)
-                                                        .border(1.dp, dragBorderColor, AppleCorners.InnerCardShape)
-                                                        .clip(AppleCorners.InnerCardShape)
-                                                } else {
-                                                    Modifier
-                                                }
+                    AnimatedContent(
+                        targetState = localRules.isEmpty(),
+                        transitionSpec = {
+                            materialFadeThrough(durationMillis = 190, initialScale = 0.97f) using
+                                SizeTransform(clip = false) { _, _ ->
+                                    spring(dampingRatio = 0.88f, stiffness = 420f)
+                                }
+                        },
+                        label = "station_rules_empty_transition"
+                    ) { isRulesEmpty ->
+                        if (isRulesEmpty) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 20.dp)
+                            ) {
+                                Text(
+                                    text = "暂无快递房规则，可点击上方添加或重置",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (!isStationReorderActive) {
+                                            Modifier.animateContentSize(
+                                                animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
                                             )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            ) {
+                                localRules.forEachIndexed { index, rule ->
+                                    key(rule.stationNumber) {
+                                        val rowOffsetAnim = remember(rule.stationNumber) { stationOffsetAnimFor(rule.stationNumber) }
+                                        val isDragging = draggingStationNumber == rule.stationNumber
+                                        val isElevated = isDragging || settlingStationNumber == rule.stationNumber
+                                        val accent = stationAccentColor(rule.stationNumber, isDark)
+                                        val dragScale by animateFloatAsState(
+                                            targetValue = if (isDragging) 1.022f else 1f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.78f,
+                                                stiffness = 460f
+                                            ),
+                                            label = "station_drag_scale"
+                                        )
+                                        val dragBgColor by animateColorAsState(
+                                            targetValue = if (isDragging) draggedRowBg else Color.Transparent,
+                                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                                            label = "station_drag_bg"
+                                        )
+                                        val dragBorderColor by animateColorAsState(
+                                            targetValue = if (isDragging) {
+                                                accent.copy(alpha = if (isDark) 0.50f else 0.36f)
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                                            label = "station_drag_border"
+                                        )
+                                        val ruleDividerAlpha by animateFloatAsState(
+                                            targetValue = if (index < localRules.lastIndex && !isDragging) 1f else 0f,
+                                            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+                                            label = "station_rule_divider_alpha"
+                                        )
+
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .zIndex(if (isElevated) 2f else 0f)
+                                                .onGloballyPositioned { coords ->
+                                                    if (!isStationReorderActive && coords.size.height > 0) {
+                                                        stationIntervals[rule.stationNumber] = ReorderItemInterval(
+                                                            start = coords.positionInParent().y,
+                                                            size = coords.size.height.toFloat()
+                                                        )
+                                                    }
+                                                }
+                                                .graphicsLayer {
+                                                    translationY = rowOffsetAnim.value
+                                                    scaleX = dragScale
+                                                    scaleY = dragScale
+                                                }
+                                                .then(
+                                                    if (isElevated) {
+                                                        Modifier
+                                                            .background(dragBgColor, AppleCorners.InnerCardShape)
+                                                            .border(1.dp, dragBorderColor, AppleCorners.InnerCardShape)
+                                                            .clip(AppleCorners.InnerCardShape)
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
                                             .then(
                                                 if (localRules.size > 1) {
                                                     Modifier.pointerInput(rule.stationNumber) {
@@ -1406,13 +1467,18 @@ fun SettingsScreen(
                                                                     draggingOffset = currentClampedOffset
                                                                 )
                                                                 draggingStationNumber = null
-                                                                coroutineScope.launch {
+                                                                stationSettleJob?.cancel()
+                                                                stationSettleJob = coroutineScope.launch {
                                                                     rowOffsetAnim.animateTo(
                                                                         targetValue = settleOffset,
                                                                         animationSpec = REORDER_SETTLE_SPRING,
                                                                         initialVelocity = releaseVelocityY
                                                                     )
+                                                                    if (settlingStationNumber != rule.stationNumber) return@launch
+                                                                    val startNums = startList.map { it.stationNumber }
+                                                                    val currentNums = localRules.map { it.stationNumber }
                                                                     if (targetIndex != startIndex &&
+                                                                        currentNums == startNums &&
                                                                         startIndex in localRules.indices &&
                                                                         targetIndex in localRules.indices
                                                                     ) {
@@ -1500,6 +1566,8 @@ fun SettingsScreen(
                                                         .clip(CircleShape)
                                                         .appleBounceClick(pressedScale = 0.90f) {
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            stationSettleJob?.cancel()
+                                                            stationSettleJob = null
                                                             draggingStationNumber = null
                                                             settlingStationNumber = null
                                                             onDeleteStation(rule.stationNumber)
@@ -1514,13 +1582,16 @@ fun SettingsScreen(
                                                 }
                                             }
                                         }
-                                        if (index < localRules.lastIndex && !isDragging) {
-                                            AppleInsetDivider(startIndent = 30.dp, endIndent = 16.dp)
+                                        if (index < localRules.lastIndex) {
+                                            Box(modifier = Modifier.graphicsLayer { alpha = ruleDividerAlpha }) {
+                                                AppleInsetDivider(startIndent = 30.dp, endIndent = 16.dp)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
                     }
                 }
 
@@ -1642,12 +1713,12 @@ fun SettingsScreen(
             onRemoveKeyword = { kw ->
                 onRemoveStationKeyword(activeEditingRule.stationNumber, kw)
             },
-            onSaveRuleInfo = { newName, newBadgeNum, pendingKw ->
+            onSaveRuleInfo = { newName, newBadgeNum, updatedKeywords, pendingKw ->
                 onUpdateStationRuleInfo(
                     activeEditingRule.stationNumber,
                     newName,
                     newBadgeNum,
-                    activeEditingRule.keywords,
+                    updatedKeywords,
                     pendingKw
                 )
             }
@@ -1944,6 +2015,7 @@ private fun IdentitySwitchRow(
     checked: Boolean,
     useOriginalBrandIcons: Boolean,
     isDragging: Boolean,
+    isElevated: Boolean,
     dragBorderColor: Color,
     showDivider: Boolean,
     longPressDragModifier: Modifier,
@@ -1952,14 +2024,24 @@ private fun IdentitySwitchRow(
 ) {
     val isDark = isSystemInDarkTheme()
     val draggedRowBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFFFFFF)
+    val dragBgColor by animateColorAsState(
+        targetValue = if (isDragging) draggedRowBg else Color.Transparent,
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+        label = "identity_drag_bg"
+    )
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (showDivider) 1f else 0f,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "identity_divider_alpha"
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (isDragging) {
+                if (isElevated) {
                     Modifier
-                        .background(draggedRowBg, AppleCorners.InnerCardShape)
+                        .background(dragBgColor, AppleCorners.InnerCardShape)
                         .border(1.dp, dragBorderColor, AppleCorners.InnerCardShape)
                         .clip(AppleCorners.InnerCardShape)
                 } else {
@@ -2006,7 +2088,7 @@ private fun IdentitySwitchRow(
                 )
             }
         }
-        if (showDivider) {
+        Box(modifier = Modifier.graphicsLayer { alpha = dividerAlpha }) {
             AppleInsetDivider(startIndent = 58.dp, endIndent = 16.dp)
         }
     }
@@ -2019,12 +2101,14 @@ private fun EditStationRuleDialog(
     onDismiss: () -> Unit,
     onAddKeyword: (String) -> Unit,
     onRemoveKeyword: (String) -> Unit,
-    onSaveRuleInfo: (newName: String, badgeNumber: Int?, pendingNewKeyword: String) -> Unit
+    onSaveRuleInfo: (newName: String, badgeNumber: Int?, keywords: List<String>, pendingNewKeyword: String) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     var displayName by remember(rule.stationNumber) { mutableStateOf(rule.displayName) }
     var newKeyword by remember(rule.stationNumber) { mutableStateOf("") }
+    var editedKeywords by remember(rule.stationNumber) { mutableStateOf(rule.keywords) }
 
     val accent = stationAccentColor(rule.stationNumber, isDark)
 
@@ -2068,15 +2152,46 @@ private fun EditStationRuleDialog(
                 label = { Text("新增匹配关键词", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 trailingIcon = {
-                    if (newKeyword.isNotBlank()) {
-                        TextButton(
-                            onClick = {
-                                onAddKeyword(newKeyword.trim())
-                                newKeyword = ""
-                            },
-                            shape = AppleCorners.PillShape
+                    AnimatedVisibility(
+                        visible = newKeyword.isNotBlank(),
+                        enter = fadeIn(tween(durationMillis = 120)) + scaleIn(
+                            initialScale = 0.85f,
+                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                        ),
+                        exit = fadeOut(tween(durationMillis = 80)) + scaleOut(
+                            targetScale = 0.85f,
+                            animationSpec = tween(durationMillis = 90)
+                        )
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .background(
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                    shape = AppleCorners.PillShape
+                                )
+                                .clip(AppleCorners.PillShape)
+                                .appleBounceClick(pressedScale = 0.92f) {
+                                    val trimmed = newKeyword.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (editedKeywords.none { it.equals(trimmed, ignoreCase = true) }) {
+                                            editedKeywords = editedKeywords + trimmed
+                                        }
+                                        onAddKeyword(trimmed)
+                                        newKeyword = ""
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
-                            Text("添加", fontWeight = FontWeight.Bold, softWrap = false, maxLines = 1)
+                            Text(
+                                text = "添加",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                                softWrap = false,
+                                maxLines = 1
+                            )
                         }
                     }
                 },
@@ -2101,52 +2216,72 @@ private fun EditStationRuleDialog(
                     .heightIn(min = 56.dp, max = 160.dp)
                     .background(color = groupedSurface, shape = AppleCorners.InnerCardShape)
                     .clip(AppleCorners.InnerCardShape)
+                    .animateContentSize(
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                    )
                     .padding(12.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                if (rule.keywords.isEmpty()) {
-                    Text(
-                        text = "暂无匹配关键词",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        rule.keywords.forEach { kw ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .background(
-                                        color = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
-                                        shape = AppleCorners.PillShape
-                                    )
-                                    .clip(AppleCorners.PillShape)
-                                    .padding(start = 11.dp, end = 7.dp, top = 5.dp, bottom = 5.dp)
-                            ) {
-                                Text(
-                                    text = kw,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "删除关键词 $kw",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .size(15.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onRemoveKeyword(kw) }
-                                )
+                AnimatedContent(
+                    targetState = editedKeywords.isEmpty(),
+                    transitionSpec = { materialFadeThrough(durationMillis = 180, initialScale = 0.96f) },
+                    label = "edit_rule_keywords_empty_transition"
+                ) { isEmpty ->
+                    if (isEmpty) {
+                        Text(
+                            text = "暂无匹配关键词",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            editedKeywords.forEach { kw ->
+                                key(kw) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .background(
+                                                color = if (isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
+                                                shape = AppleCorners.PillShape
+                                            )
+                                            .clip(AppleCorners.PillShape)
+                                            .padding(start = 11.dp, end = 5.dp, top = 4.dp, bottom = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = kw,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .appleBounceClick(pressedScale = 0.85f) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    editedKeywords = editedKeywords.filterNot { it == kw }
+                                                    onRemoveKeyword(kw)
+                                                }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "删除关键词 $kw",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2177,7 +2312,7 @@ private fun EditStationRuleDialog(
                 LiquidGlassCapsuleButton(
                     onClick = {
                         val finalName = displayName.trim().ifEmpty { rule.displayName }
-                        dismiss { onSaveRuleInfo(finalName, null, newKeyword.trim()) }
+                        dismiss { onSaveRuleInfo(finalName, null, editedKeywords, newKeyword.trim()) }
                     },
                     containerColor = MaterialTheme.colorScheme.primary,
                     borderColor = Color.Transparent,
@@ -2460,10 +2595,20 @@ private fun ImportStationRulesDialog(
                         maxLines = 1
                     )
                 }
+                val importBtnBg by animateColorAsState(
+                    targetValue = if (canImport) primaryColor else groupedSurface,
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                    label = "import_rules_btn_bg"
+                )
+                val importBtnFg by animateColorAsState(
+                    targetValue = if (canImport) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                    label = "import_rules_btn_fg"
+                )
                 LiquidGlassCapsuleButton(
                     onClick = { dismiss { onImport(inputToken) } },
                     enabled = canImport,
-                    containerColor = if (canImport) primaryColor else groupedSurface,
+                    containerColor = importBtnBg,
                     borderColor = Color.Transparent,
                     height = 42.dp,
                     modifier = Modifier.weight(1f)
@@ -2471,7 +2616,7 @@ private fun ImportStationRulesDialog(
                     Text(
                         text = "导入规则",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (canImport) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        color = importBtnFg,
                         softWrap = false,
                         maxLines = 1
                     )
@@ -2630,28 +2775,44 @@ private fun RuleMatchTestDialog(
                     Box(
                         modifier = Modifier
                             .background(statusBadgeColor.copy(alpha = if (isDark) 0.20f else 0.14f), AppleCorners.PillShape)
+                            .animateContentSize(
+                                animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                            )
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
-                        Text(
-                            text = statusBadgeText,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.5.sp
-                            ),
-                            color = statusBadgeColor,
-                            softWrap = false,
-                            maxLines = 1
-                        )
+                        AnimatedContent(
+                            targetState = statusBadgeText,
+                            transitionSpec = { materialFadeThrough(durationMillis = 160, initialScale = 0.94f) },
+                            contentAlignment = Alignment.Center,
+                            label = "sim_test_badge_text"
+                        ) { labelText ->
+                            Text(
+                                text = labelText,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = statusBadgeColor,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Text(
-                    text = diagnostic.reasonText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                AnimatedContent(
+                    targetState = diagnostic.reasonText,
+                    transitionSpec = { materialFadeThrough(durationMillis = 160, initialScale = 0.98f) },
+                    label = "sim_test_reason_text"
+                ) { reason ->
+                    Text(
+                        text = reason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 AnimatedVisibility(
                     visible = diagnostic.status == ParseDiagnoseStatus.MATCHED,
@@ -2730,24 +2891,40 @@ private fun RuleMatchTestDialog(
                             }
                         }
 
-                        if (diagnostic.productName.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "识别商品备注：${diagnostic.productName}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        AnimatedVisibility(
+                            visible = diagnostic.productName.isNotBlank(),
+                            enter = expandVertically(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                                fadeIn(tween(durationMillis = 150)),
+                            exit = shrinkVertically(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)) +
+                                fadeOut(tween(durationMillis = 100))
+                        ) {
+                            Column {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "识别商品备注：${diagnostic.productName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
-                        if (diagnostic.suggestedKeywords.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "建议可添加到规则的关键词：${diagnostic.suggestedKeywords.joinToString("、")}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = statusAmber
-                            )
+                        AnimatedVisibility(
+                            visible = diagnostic.suggestedKeywords.isNotEmpty(),
+                            enter = expandVertically(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) +
+                                fadeIn(tween(durationMillis = 150)),
+                            exit = shrinkVertically(animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)) +
+                                fadeOut(tween(durationMillis = 100))
+                        ) {
+                            Column {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "建议可添加到规则的关键词：${diagnostic.suggestedKeywords.joinToString("、")}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = statusAmber
+                                )
+                            }
                         }
                     }
                 }
@@ -2756,24 +2933,40 @@ private fun RuleMatchTestDialog(
             Spacer(modifier = Modifier.height(16.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (sampleText.isNotEmpty()) {
-                    LiquidGlassCapsuleButton(
-                        onClick = { sampleText = "" },
-                        containerColor = groupedSurface,
-                        borderColor = Color.Transparent,
-                        height = 42.dp,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "清空",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            softWrap = false,
-                            maxLines = 1
+                AnimatedVisibility(
+                    visible = sampleText.isNotEmpty(),
+                    enter = expandHorizontally(
+                        expandFrom = Alignment.Start,
+                        clip = true,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                    ) + fadeIn(tween(durationMillis = 150, delayMillis = 40)),
+                    exit = fadeOut(tween(durationMillis = 80)) +
+                        shrinkHorizontally(
+                            shrinkTowards = Alignment.Start,
+                            clip = true,
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
                         )
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LiquidGlassCapsuleButton(
+                            onClick = { sampleText = "" },
+                            containerColor = groupedSurface,
+                            borderColor = Color.Transparent,
+                            height = 42.dp,
+                            modifier = Modifier.width(96.dp)
+                        ) {
+                            Text(
+                                text = "清空",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
                     }
                 }
                 LiquidGlassCapsuleButton(
@@ -2908,25 +3101,52 @@ private fun SupportPosterDialog(
                     }
                     .padding(horizontal = 16.dp)
             ) {
-                Icon(
-                    imageVector = if (saveSucceeded) Icons.Rounded.Check else Icons.Rounded.Download,
-                    contentDescription = null,
-                    tint = saveBtnFg,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = when {
-                        isSaving -> "正在保存..."
-                        saveSucceeded -> "已保存 · 可打开支付宝扫码"
-                        else -> "保存图片到相册"
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = saveBtnFg,
-                    softWrap = false,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                val posterSaveState = when {
+                    isSaving -> 1
+                    saveSucceeded -> 2
+                    else -> 0
+                }
+                AnimatedContent(
+                    targetState = posterSaveState,
+                    transitionSpec = { materialFadeThrough(durationMillis = 180, initialScale = 0.95f) },
+                    contentAlignment = Alignment.Center,
+                    label = "support_poster_save_state"
+                ) { state ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        when (state) {
+                            1 -> CircularProgressIndicator(
+                                color = saveBtnFg,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            2 -> Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = saveBtnFg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = saveBtnFg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = when (state) {
+                                1 -> "正在保存..."
+                                2 -> "已保存 · 可打开支付宝扫码"
+                                else -> "保存图片到相册"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = saveBtnFg,
+                            softWrap = false,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }

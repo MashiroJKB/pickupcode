@@ -11,12 +11,17 @@ import android.graphics.Paint
 import android.graphics.Path as AndroidPath
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -33,6 +39,7 @@ import androidx.core.content.ContextCompat
 import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.ui.theme.buildAndroidAppleContinuousRectPath
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
+import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 
 internal enum class BrandCornerBadge {
     NONE,
@@ -76,98 +83,105 @@ private fun brandDrawableRes(type: IdentityCodeType): Int = when (type) {
     IdentityCodeType.DOUYIN -> R.drawable.ic_brand_douyin
 }
 
-private fun DrawScope.drawComposeBrandCornerBadge(badge: BrandCornerBadge) {
-    if (badge == BrandCornerBadge.NONE) return
+private fun DrawScope.drawComposeBrandCornerBadge(
+    badge: BrandCornerBadge,
+    progress: Float
+) {
+    if (badge == BrandCornerBadge.NONE || progress <= 0.005f) return
     val s = minOf(size.width, size.height)
     if (s <= 0f) return
+    val clampedAlpha = progress.coerceIn(0f, 1f)
+    val badgeScale = 0.45f + 0.55f * progress.coerceAtLeast(0f)
     val radius = s * 0.205f
     val inset = s * 0.032f
     val cx = size.width - radius - inset
     val cy = size.height - radius - inset
 
-    drawCircle(
-        color = Color.Black.copy(alpha = 0.16f),
-        radius = radius + s * 0.016f,
-        center = Offset(cx, cy + s * 0.008f)
-    )
-    drawCircle(
-        color = Color.White,
-        radius = radius,
-        center = Offset(cx, cy)
-    )
+    scale(scale = badgeScale, pivot = Offset(cx, cy)) {
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.16f * clampedAlpha),
+            radius = radius + s * 0.016f,
+            center = Offset(cx, cy + s * 0.008f)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = clampedAlpha),
+            radius = radius,
+            center = Offset(cx, cy)
+        )
 
-    val glyphColor = Color(0xFF1C1C1E)
-    val g = radius * 1.06f
-    val left = cx - g * 0.5f
-    val top = cy - g * 0.5f
+        val glyphColor = Color(0xFF1C1C1E).copy(alpha = clampedAlpha)
+        val g = radius * 1.06f
+        val left = cx - g * 0.5f
+        val top = cy - g * 0.5f
 
-    when (badge) {
-        BrandCornerBadge.QR_CODE -> {
-            val boxSize = g * 0.38f
-            val strokeW = (g * 0.135f).coerceAtLeast(1f)
-            val corner = CornerRadius(g * 0.07f, g * 0.07f)
-            drawRoundRect(
-                color = glyphColor,
-                topLeft = Offset(left, top),
-                size = Size(boxSize, boxSize),
-                cornerRadius = corner,
-                style = Stroke(width = strokeW)
-            )
-            drawRoundRect(
-                color = glyphColor,
-                topLeft = Offset(left + g - boxSize, top),
-                size = Size(boxSize, boxSize),
-                cornerRadius = corner,
-                style = Stroke(width = strokeW)
-            )
-            drawRoundRect(
-                color = glyphColor,
-                topLeft = Offset(left, top + g - boxSize),
-                size = Size(boxSize, boxSize),
-                cornerRadius = corner,
-                style = Stroke(width = strokeW)
-            )
-            val dotSize = g * 0.17f
-            val brLeft = left + g - boxSize
-            val brTop = top + g - boxSize
-            drawRoundRect(
-                color = glyphColor,
-                topLeft = Offset(brLeft, brTop),
-                size = Size(dotSize, dotSize),
-                cornerRadius = CornerRadius(dotSize * 0.25f, dotSize * 0.25f)
-            )
-            drawRoundRect(
-                color = glyphColor,
-                topLeft = Offset(brLeft + boxSize - dotSize, brTop + boxSize - dotSize),
-                size = Size(dotSize, dotSize),
-                cornerRadius = CornerRadius(dotSize * 0.25f, dotSize * 0.25f)
-            )
-        }
-
-        BrandCornerBadge.ORDER_LIST -> {
-            val lineStroke = (g * 0.155f).coerceAtLeast(1.1f)
-            val dotRadius = lineStroke * 0.52f
-            val dotX = left + dotRadius + g * 0.02f
-            val lineStartX = left + g * 0.34f
-            val lineEndX = left + g * 0.96f
-            val ys = listOf(top + g * 0.20f, cy, top + g * 0.80f)
-            for (y in ys) {
-                drawCircle(
+        when (badge) {
+            BrandCornerBadge.QR_CODE -> {
+                val boxSize = g * 0.38f
+                val strokeW = (g * 0.135f).coerceAtLeast(1f)
+                val corner = CornerRadius(g * 0.07f, g * 0.07f)
+                drawRoundRect(
                     color = glyphColor,
-                    radius = dotRadius,
-                    center = Offset(dotX, y)
+                    topLeft = Offset(left, top),
+                    size = Size(boxSize, boxSize),
+                    cornerRadius = corner,
+                    style = Stroke(width = strokeW)
                 )
-                drawLine(
+                drawRoundRect(
                     color = glyphColor,
-                    start = Offset(lineStartX, y),
-                    end = Offset(lineEndX, y),
-                    strokeWidth = lineStroke,
-                    cap = StrokeCap.Round
+                    topLeft = Offset(left + g - boxSize, top),
+                    size = Size(boxSize, boxSize),
+                    cornerRadius = corner,
+                    style = Stroke(width = strokeW)
+                )
+                drawRoundRect(
+                    color = glyphColor,
+                    topLeft = Offset(left, top + g - boxSize),
+                    size = Size(boxSize, boxSize),
+                    cornerRadius = corner,
+                    style = Stroke(width = strokeW)
+                )
+                val dotSize = g * 0.17f
+                val brLeft = left + g - boxSize
+                val brTop = top + g - boxSize
+                drawRoundRect(
+                    color = glyphColor,
+                    topLeft = Offset(brLeft, brTop),
+                    size = Size(dotSize, dotSize),
+                    cornerRadius = CornerRadius(dotSize * 0.25f, dotSize * 0.25f)
+                )
+                drawRoundRect(
+                    color = glyphColor,
+                    topLeft = Offset(brLeft + boxSize - dotSize, brTop + boxSize - dotSize),
+                    size = Size(dotSize, dotSize),
+                    cornerRadius = CornerRadius(dotSize * 0.25f, dotSize * 0.25f)
                 )
             }
-        }
 
-        BrandCornerBadge.NONE -> Unit
+            BrandCornerBadge.ORDER_LIST -> {
+                val lineStroke = (g * 0.155f).coerceAtLeast(1.1f)
+                val dotRadius = lineStroke * 0.52f
+                val dotX = left + dotRadius + g * 0.02f
+                val lineStartX = left + g * 0.34f
+                val lineEndX = left + g * 0.96f
+                val ys = listOf(top + g * 0.20f, cy, top + g * 0.80f)
+                for (y in ys) {
+                    drawCircle(
+                        color = glyphColor,
+                        radius = dotRadius,
+                        center = Offset(dotX, y)
+                    )
+                    drawLine(
+                        color = glyphColor,
+                        start = Offset(lineStartX, y),
+                        end = Offset(lineEndX, y),
+                        strokeWidth = lineStroke,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            BrandCornerBadge.NONE -> Unit
+        }
     }
 }
 
@@ -270,6 +284,19 @@ fun AppBrandIcon(
     modifier: Modifier = Modifier
 ) {
     val badge = resolveBrandCornerBadge(type, useOriginalBrandIcons)
+    val reducedMotion = rememberReducedMotionEnabled()
+    var lastVisibleBadge by remember(type) { mutableStateOf(badge) }
+    if (badge != BrandCornerBadge.NONE) {
+        lastVisibleBadge = badge
+    }
+    val showBadge = badge != BrandCornerBadge.NONE
+    val animatedBadgeProgress by animateFloatAsState(
+        targetValue = if (showBadge) 1f else 0f,
+        animationSpec = if (showBadge) CONTROL_POP_SPRING else CONTROL_SETTLE_SPRING,
+        label = "brand_corner_badge_progress"
+    )
+    val effectiveProgress = if (reducedMotion) (if (showBadge) 1f else 0f) else animatedBadgeProgress
+
     Box(
         modifier = modifier
             .size(size)
@@ -281,9 +308,9 @@ fun AppBrandIcon(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
-        if (badge != BrandCornerBadge.NONE) {
+        if (lastVisibleBadge != BrandCornerBadge.NONE && effectiveProgress > 0.005f) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                drawComposeBrandCornerBadge(badge)
+                drawComposeBrandCornerBadge(lastVisibleBadge, effectiveProgress)
             }
         }
     }

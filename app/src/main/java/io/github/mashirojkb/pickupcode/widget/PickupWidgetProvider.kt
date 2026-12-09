@@ -123,99 +123,42 @@ class PickupWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    private fun handleShortcutLaunchBroadcast(
+        context: Context,
+        type: IdentityCodeType
+    ) {
+        var hadFallbackToast = false
+        TaobaoDeepLinkLauncher.launchIdentityCode(
+            context = context,
+            type = type,
+            onFeedbackMessage = { msg ->
+                hadFallbackToast = true
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        )
+        if (!hadFallbackToast) {
+            val appContext = context.applicationContext
+            val pendingResult = goAsync()
+            widgetRefreshScope.launch {
+                try {
+                    notifyWidgetDataChangedSync(appContext)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
-            ACTION_LAUNCH_CAINIAO_APP -> {
-                var hadFallbackToast = false
-                TaobaoDeepLinkLauncher.launchIdentityCode(
-                    context = context,
-                    type = IdentityCodeType.CAINIAO_APP,
-                    onFeedbackMessage = { msg ->
-                        hadFallbackToast = true
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                )
-                if (!hadFallbackToast) notifyWidgetDataChanged(context)
-            }
-
-            ACTION_LAUNCH_CAINIAO -> {
-                var hadFallbackToast = false
-                TaobaoDeepLinkLauncher.launchIdentityCode(
-                    context = context,
-                    type = IdentityCodeType.CAINIAO,
-                    onFeedbackMessage = { msg ->
-                        hadFallbackToast = true
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                )
-                if (!hadFallbackToast) notifyWidgetDataChanged(context)
-            }
-
-            ACTION_LAUNCH_TAOBAO -> {
-                var hadFallbackToast = false
-                TaobaoDeepLinkLauncher.launchIdentityCode(
-                    context = context,
-                    type = IdentityCodeType.TAOBAO,
-                    onFeedbackMessage = { msg ->
-                        hadFallbackToast = true
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                )
-                if (!hadFallbackToast) notifyWidgetDataChanged(context)
-            }
-
-            ACTION_LAUNCH_PINDUODUO -> {
-                var hadFallbackToast = false
-                TaobaoDeepLinkLauncher.launchIdentityCode(
-                    context = context,
-                    type = IdentityCodeType.PINDUODUO,
-                    onFeedbackMessage = { msg ->
-                        hadFallbackToast = true
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                )
-                if (!hadFallbackToast) notifyWidgetDataChanged(context)
-            }
-
-            ACTION_LAUNCH_JD -> {
-                var hadFallbackToast = false
-                TaobaoDeepLinkLauncher.launchIdentityCode(
-                    context = context,
-                    type = IdentityCodeType.JD,
-                    onFeedbackMessage = { msg ->
-                        hadFallbackToast = true
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                )
-                if (!hadFallbackToast) notifyWidgetDataChanged(context)
-            }
-
-            ACTION_LAUNCH_JD_ORDER -> {
-                var hadFallbackToast = false
-                TaobaoDeepLinkLauncher.launchIdentityCode(
-                    context = context,
-                    type = IdentityCodeType.JD_ORDER,
-                    onFeedbackMessage = { msg ->
-                        hadFallbackToast = true
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                )
-                if (!hadFallbackToast) notifyWidgetDataChanged(context)
-            }
-
-            ACTION_LAUNCH_DOUYIN -> {
-                var hadFallbackToast = false
-                TaobaoDeepLinkLauncher.launchIdentityCode(
-                    context = context,
-                    type = IdentityCodeType.DOUYIN,
-                    onFeedbackMessage = { msg ->
-                        hadFallbackToast = true
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                    }
-                )
-                if (!hadFallbackToast) notifyWidgetDataChanged(context)
-            }
+            ACTION_LAUNCH_CAINIAO_APP -> handleShortcutLaunchBroadcast(context, IdentityCodeType.CAINIAO_APP)
+            ACTION_LAUNCH_CAINIAO -> handleShortcutLaunchBroadcast(context, IdentityCodeType.CAINIAO)
+            ACTION_LAUNCH_TAOBAO -> handleShortcutLaunchBroadcast(context, IdentityCodeType.TAOBAO)
+            ACTION_LAUNCH_PINDUODUO -> handleShortcutLaunchBroadcast(context, IdentityCodeType.PINDUODUO)
+            ACTION_LAUNCH_JD -> handleShortcutLaunchBroadcast(context, IdentityCodeType.JD)
+            ACTION_LAUNCH_JD_ORDER -> handleShortcutLaunchBroadcast(context, IdentityCodeType.JD_ORDER)
+            ACTION_LAUNCH_DOUYIN -> handleShortcutLaunchBroadcast(context, IdentityCodeType.DOUYIN)
 
             ACTION_ITEM_CLICK -> {
                 val itemId = intent.getLongExtra(EXTRA_ITEM_ID, -1L)
