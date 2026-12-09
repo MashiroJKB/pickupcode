@@ -739,7 +739,9 @@ fun PickupMainApp(
                                                 showTaobaoIdentityBanner = settings.showTaobaoIdentityBanner,
                                                 showPinduoduoIdentityBanner = settings.showPinduoduoIdentityBanner,
                                                 showJdIdentityBanner = settings.showJdIdentityBanner,
+                                                showJdOrderIdentityBanner = settings.showJdOrderIdentityBanner,
                                                 showDouyinIdentityBanner = settings.showDouyinIdentityBanner,
+                                                useOriginalBrandIcons = settings.useOriginalBrandIcons,
                                                 identityCodeOrder = settings.identityCodeOrder,
                                                 hasSmsPermission = hasSmsPermission,
                                                 onEnterShareMode = {
@@ -809,11 +811,13 @@ fun PickupMainApp(
                                                 onToggleTaobaoBanner = viewModel::setShowTaobaoIdentityBanner,
                                                 onTogglePinduoduoBanner = viewModel::setShowPinduoduoIdentityBanner,
                                                 onToggleJdBanner = viewModel::setShowJdIdentityBanner,
+                                                onToggleJdOrderBanner = viewModel::setShowJdOrderIdentityBanner,
                                                 onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
                                                 onSelectPickupSortMode = viewModel::setPickupSortMode,
                                                 onToggleStationCollapse = viewModel::setEnableStationCollapse,
                                                 onToggleStationMarkAll = viewModel::setEnableStationMarkAll,
                                                 onToggleWidgetProductRemark = viewModel::setShowWidgetProductRemark,
+                                                onToggleUseOriginalBrandIcons = viewModel::setUseOriginalBrandIcons,
                                                 onReorderIdentityCodes = viewModel::reorderIdentityCodes,
                                                 onReorderHomeSections = viewModel::reorderHomeSections,
                                                 onAddStation = viewModel::addStationRule,
@@ -872,19 +876,22 @@ fun PickupMainApp(
         DialogOverlayHost(hostState = dialogOverlayHost)
     }
 
-    // 1. 原始短信全文与归类弹窗（支持复制取件码、待分类归类并记住关键词）
+    // 1. 取件码详情与编辑弹窗（支持查看原始短信、编辑取件码、归属快递房、编辑商品备注与删除）
     activeDetailItem?.let { currentItem ->
         val latestItem = items.firstOrNull { it.id == currentItem.id } ?: currentItem
         RawMessageDetailDialog(
             item = latestItem,
             stationRules = settings.stationRules,
             onDismiss = { activeDetailItem = null },
-            onEditProduct = { activeEditProductItem = it },
-            onChangeStation = { newStation, keywordToRemember ->
-                viewModel.updateStationNumberAndRememberKeyword(
+            onSaveChanges = { newCode, codeChanged, newStation, stationChanged, newRemark, remarkChanged ->
+                viewModel.saveItemDetailChanges(
                     itemId = latestItem.id,
+                    code = newCode,
+                    codeChanged = codeChanged,
                     stationNumber = newStation,
-                    keywordToRemember = keywordToRemember
+                    stationChanged = stationChanged,
+                    productRemark = newRemark,
+                    remarkChanged = remarkChanged
                 )
             },
             onCopyCode = { item ->
@@ -908,7 +915,7 @@ fun PickupMainApp(
         )
     }
 
-    // 3. 长按取件码弹出「已取」「复制」「删除」快捷弹窗
+    // 3. 长按取件码弹出「已取」「复制」「编辑」「删除」快捷弹窗
     activeLongPressItem?.let { currentItem ->
         val latestItem = items.firstOrNull { it.id == currentItem.id } ?: currentItem
         LongPressQuickActionDialog(
@@ -920,6 +927,7 @@ fun PickupMainApp(
                     viewModel.showToast("已复制取件码 ${item.code}")
                 }
             },
+            onEdit = { activeDetailItem = it },
             onDelete = viewModel::deleteItem
         )
     }

@@ -29,11 +29,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 internal data class WidgetBrandIconCache(
+    val useOriginalBrandIcons: Boolean,
     val cainiaoApp: Bitmap,
     val cainiao: Bitmap,
     val taobao: Bitmap,
     val pinduoduo: Bitmap,
     val jd: Bitmap,
+    val jdOrder: Bitmap,
     val douyin: Bitmap
 ) {
     fun isValid(): Boolean =
@@ -42,6 +44,7 @@ internal data class WidgetBrandIconCache(
             !taobao.isRecycled &&
             !pinduoduo.isRecycled &&
             !jd.isRecycled &&
+            !jdOrder.isRecycled &&
             !douyin.isRecycled
 }
 
@@ -188,6 +191,19 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 if (!hadFallbackToast) notifyWidgetDataChanged(context)
             }
 
+            ACTION_LAUNCH_JD_ORDER -> {
+                var hadFallbackToast = false
+                TaobaoDeepLinkLauncher.launchIdentityCode(
+                    context = context,
+                    type = IdentityCodeType.JD_ORDER,
+                    onFeedbackMessage = { msg ->
+                        hadFallbackToast = true
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                )
+                if (!hadFallbackToast) notifyWidgetDataChanged(context)
+            }
+
             ACTION_LAUNCH_DOUYIN -> {
                 var hadFallbackToast = false
                 TaobaoDeepLinkLauncher.launchIdentityCode(
@@ -236,6 +252,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
         const val ACTION_LAUNCH_TAOBAO = "io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_TAOBAO"
         const val ACTION_LAUNCH_PINDUODUO = "io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_PINDUODUO"
         const val ACTION_LAUNCH_JD = "io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_JD"
+        const val ACTION_LAUNCH_JD_ORDER = "io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_JD_ORDER"
         const val ACTION_LAUNCH_DOUYIN = "io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_DOUYIN"
         const val ACTION_ITEM_CLICK = "io.github.mashirojkb.pickupcode.widget.ACTION_ITEM_CLICK"
         const val EXTRA_ITEM_ID = "extra_item_id"
@@ -248,24 +265,29 @@ class PickupWidgetProvider : AppWidgetProvider() {
         @Volatile
         private var cachedIcons: WidgetBrandIconCache? = null
 
-        internal fun getCachedBrandIcons(context: Context): WidgetBrandIconCache {
+        internal fun getCachedBrandIcons(
+            context: Context,
+            useOriginalBrandIcons: Boolean = false
+        ): WidgetBrandIconCache {
             val existing = cachedIcons
-            if (existing != null && existing.isValid()) {
+            if (existing != null && existing.isValid() && existing.useOriginalBrandIcons == useOriginalBrandIcons) {
                 return existing
             }
             return synchronized(iconCacheLock) {
                 val doubleChecked = cachedIcons
-                if (doubleChecked != null && doubleChecked.isValid()) {
+                if (doubleChecked != null && doubleChecked.isValid() && doubleChecked.useOriginalBrandIcons == useOriginalBrandIcons) {
                     doubleChecked
                 } else {
                     val appContext = context.applicationContext
                     WidgetBrandIconCache(
-                        cainiaoApp = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO_APP, 144),
-                        cainiao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO, 144),
-                        taobao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.TAOBAO, 144),
-                        pinduoduo = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.PINDUODUO, 144),
-                        jd = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD, 144),
-                        douyin = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.DOUYIN, 144)
+                        useOriginalBrandIcons = useOriginalBrandIcons,
+                        cainiaoApp = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO_APP, 144, useOriginalBrandIcons),
+                        cainiao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO, 144, useOriginalBrandIcons),
+                        taobao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.TAOBAO, 144, useOriginalBrandIcons),
+                        pinduoduo = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.PINDUODUO, 144, useOriginalBrandIcons),
+                        jd = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD, 144, useOriginalBrandIcons),
+                        jdOrder = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD_ORDER, 144, useOriginalBrandIcons),
+                        douyin = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.DOUYIN, 144, useOriginalBrandIcons)
                     ).also { cachedIcons = it }
                 }
             }
@@ -323,6 +345,16 @@ class PickupWidgetProvider : AppWidgetProvider() {
                     fallbackBroadcastAction = ACTION_LAUNCH_JD,
                     requestCode = 304
                 )
+            IdentityCodeType.JD_ORDER -> brandIcons.jdOrder to
+                createDirectLaunchOrFallbackPendingIntent(
+                    context = context,
+                    primaryUri = TaobaoDeepLinkLauncher.JD_ORDER_DEEPLINK,
+                    fallbackUri = null,
+                    targetPackage = TaobaoDeepLinkLauncher.JD_PACKAGE,
+                    allowImplicitFallback = true,
+                    fallbackBroadcastAction = ACTION_LAUNCH_JD_ORDER,
+                    requestCode = 306
+                )
             IdentityCodeType.DOUYIN -> brandIcons.douyin to
                 createDirectLaunchOrFallbackPendingIntent(
                     context = context,
@@ -357,7 +389,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
             pendingCount: Int,
             isCompact: Boolean = false
         ) {
-            val brandIcons = getCachedBrandIcons(context)
+            val brandIcons = getCachedBrandIcons(context, snapshot.useOriginalBrandIcons)
             val views = if (isCompact) {
                 buildCompactWidgetRemoteViews(
                     context = context,
@@ -389,7 +421,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
             snapshot: WidgetSnapshot,
             options: Bundle? = null
         ) {
-            val brandIcons = getCachedBrandIcons(context)
+            val brandIcons = getCachedBrandIcons(context, snapshot.useOriginalBrandIcons)
             val resolvedOptions = options ?: appWidgetManager.getAppWidgetOptions(appWidgetId)
             val widgetWidthDp = resolvedOptions?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
             val views = buildShortcutWidgetRemoteViews(
@@ -419,7 +451,8 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 R.id.widget_shortcut_slot_2 to R.id.widget_shortcut_icon_2,
                 R.id.widget_shortcut_slot_3 to R.id.widget_shortcut_icon_3,
                 R.id.widget_shortcut_slot_4 to R.id.widget_shortcut_icon_4,
-                R.id.widget_shortcut_slot_5 to R.id.widget_shortcut_icon_5
+                R.id.widget_shortcut_slot_5 to R.id.widget_shortcut_icon_5,
+                R.id.widget_shortcut_slot_6 to R.id.widget_shortcut_icon_6
             )
 
             val layoutSpec = resolveShortcutBarLayout(
@@ -511,6 +544,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 R.id.widget_btn_taobao,
                 R.id.widget_btn_pdd,
                 R.id.widget_btn_jd,
+                R.id.widget_btn_jd_order,
                 R.id.widget_btn_douyin
             )
             for (slotIndex in shortcutSlotIds.indices) {
@@ -620,7 +654,8 @@ class PickupWidgetProvider : AppWidgetProvider() {
             val rowConfigs = listOf(
                 R.id.widget_shortcut_row1 to listOf(R.id.widget_slot_0, R.id.widget_slot_1),
                 R.id.widget_shortcut_row2 to listOf(R.id.widget_slot_2, R.id.widget_slot_3),
-                R.id.widget_shortcut_row3 to listOf(R.id.widget_slot_4, R.id.widget_slot_5)
+                R.id.widget_shortcut_row3 to listOf(R.id.widget_slot_4, R.id.widget_slot_5),
+                R.id.widget_shortcut_row4 to listOf(R.id.widget_slot_6, R.id.widget_slot_7)
             )
             if (orderedEnabledTypes.isEmpty()) {
                 views.setViewVisibility(R.id.widget_shortcut_grid, View.GONE)
@@ -718,7 +753,8 @@ class PickupWidgetProvider : AppWidgetProvider() {
          */
         internal fun resolveWidgetShortcutLayout(enabledCount: Int): Triple<Float, Float, Float> =
             when {
-                enabledCount >= 6 -> Triple(25f, 4f, 6f)
+                enabledCount >= 7 -> Triple(22f, 3f, 5f)
+                enabledCount == 6 -> Triple(25f, 4f, 6f)
                 enabledCount == 5 -> Triple(28f, 6f, 6f)
                 enabledCount == 4 -> Triple(32f, 9f, 8f)
                 else -> Triple(36f, 12f, 8f)
@@ -729,6 +765,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
          * - 1~2 枚：2×1（28dp，横距 6dp）
          * - 3~4 枚：2×2（26dp，横距 6dp / 纵距 6dp）
          * - 5~6 枚：2×3（22dp，横距 6dp / 纵距 4.5dp，总高 75dp 零裁切）
+         * - 7 枚：2×4（17dp，横距 6dp / 纵距 2.5dp，总高 75.5dp 零裁切）
          */
         internal fun resolveCompactSidebarGrid(enabledCount: Int): SplitSidebarGridSpec =
             when {
@@ -744,19 +781,25 @@ class PickupWidgetProvider : AppWidgetProvider() {
                     horizontalGapDp = 6f,
                     verticalGapDp = 6f
                 )
-                else -> SplitSidebarGridSpec(
+                enabledCount <= 6 -> SplitSidebarGridSpec(
                     columnsPerRow = 2,
                     iconSizeDp = 22f,
                     horizontalGapDp = 6f,
                     verticalGapDp = 4.5f
                 )
+                else -> SplitSidebarGridSpec(
+                    columnsPerRow = 2,
+                    iconSizeDp = 17f,
+                    horizontalGapDp = 6f,
+                    verticalGapDp = 2.5f
+                )
             }
 
         /**
          * 4×1 快捷跳转栏（支持横向缩放至 2×1 / 3×1）自适应图标尺寸与外边距（dp）：
-         * - 4×1（>=255dp）：左右内边距 10dp，1~4 枚 42dp / 5 枚 40dp / 6 枚 38dp
+         * - 4×1（>=255dp）：左右内边距 10dp，1~4 枚 42dp / 5 枚 40dp / 6 枚 38dp / 7 枚 34dp
          * - 3×1（185~254dp）：左右内边距 8dp，按可用净宽自动微缩避免拥挤
-         * - 2×1（<185dp）：左右内边距 6dp，2 枚保持 42dp、3~6 枚按净宽自适应零裁切
+         * - 2×1（<185dp）：左右内边距 6dp，2 枚保持 42dp、3~7 枚按净宽自适应零裁切
          */
         internal fun resolveShortcutBarLayout(
             enabledCount: Int,
@@ -770,14 +813,15 @@ class PickupWidgetProvider : AppWidgetProvider() {
             }
             val count = enabledCount.coerceAtLeast(1)
             val baseCap = when {
-                count >= 6 -> 38f
+                count >= 7 -> 34f
+                count == 6 -> 38f
                 count == 5 -> 40f
                 else -> 42f
             }
             val innerWidth = (safeWidth - horizontalPaddingDp * 2f).coerceAtLeast(48f)
             val minGapDp = if (count >= 5) 4f else 6f
             val maxFitPerIcon = (innerWidth - minGapDp * (count - 1)) / count
-            val hardSlotMax = (innerWidth / count).coerceAtLeast(16f)
+            val hardSlotMax = (innerWidth / count).coerceAtLeast(12f)
             val iconSizeDp = minOf(baseCap, maxFitPerIcon)
                 .coerceAtLeast(minOf(18f, hardSlotMax))
                 .coerceAtMost(42f)

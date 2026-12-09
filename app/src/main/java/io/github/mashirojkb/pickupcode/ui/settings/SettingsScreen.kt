@@ -66,6 +66,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -180,11 +181,13 @@ fun SettingsScreen(
     onToggleTaobaoBanner: (Boolean) -> Unit,
     onTogglePinduoduoBanner: (Boolean) -> Unit,
     onToggleJdBanner: (Boolean) -> Unit,
+    onToggleJdOrderBanner: (Boolean) -> Unit = {},
     onToggleDouyinBanner: (Boolean) -> Unit,
     onSelectPickupSortMode: (PickupSortMode) -> Unit,
     onToggleStationCollapse: (Boolean) -> Unit = {},
     onToggleStationMarkAll: (Boolean) -> Unit = {},
     onToggleWidgetProductRemark: (Boolean) -> Unit = {},
+    onToggleUseOriginalBrandIcons: (Boolean) -> Unit = {},
     onReorderIdentityCodes: (List<IdentityCodeType>) -> Unit = {},
     onReorderHomeSections: (List<HomeSectionType>) -> Unit,
     onAddStation: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
@@ -222,9 +225,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.5.2" }
+            info.versionName.orEmpty().ifBlank { "3.5.3" }
         } catch (_: Exception) {
-            "3.5.2"
+            "3.5.3"
         }
     }
 
@@ -541,6 +544,56 @@ fun SettingsScreen(
                             }
                         )
                     }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleUseOriginalBrandIcons(!settings.useOriginalBrandIcons)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            AppleSettingsIconBadge(
+                                icon = Icons.Rounded.Apps,
+                                containerColor = if (isDark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "共用原图标",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = "隐藏菜鸟与京东图标右下角的区分角标",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        LiquidSwitch(
+                            checked = settings.useOriginalBrandIcons,
+                            onCheckedChange = { enabled ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleUseOriginalBrandIcons(enabled)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -711,6 +764,7 @@ fun SettingsScreen(
                             IdentitySwitchRow(
                                 type = type,
                                 checked = checked,
+                                useOriginalBrandIcons = settings.useOriginalBrandIcons,
                                 isDragging = isDragging,
                                 dragBorderColor = dragBorderColor,
                                 showDivider = index < localIdentityOrder.lastIndex && !isDragging,
@@ -723,6 +777,7 @@ fun SettingsScreen(
                                         IdentityCodeType.TAOBAO -> onToggleTaobaoBanner(enabled)
                                         IdentityCodeType.PINDUODUO -> onTogglePinduoduoBanner(enabled)
                                         IdentityCodeType.JD -> onToggleJdBanner(enabled)
+                                        IdentityCodeType.JD_ORDER -> onToggleJdOrderBanner(enabled)
                                         IdentityCodeType.DOUYIN -> onToggleDouyinBanner(enabled)
                                     }
                                 },
@@ -1887,6 +1942,7 @@ private fun PermissionStatusCard(
 private fun IdentitySwitchRow(
     type: IdentityCodeType,
     checked: Boolean,
+    useOriginalBrandIcons: Boolean,
     isDragging: Boolean,
     dragBorderColor: Color,
     showDivider: Boolean,
@@ -1929,7 +1985,8 @@ private fun IdentitySwitchRow(
             ) {
                 AppBrandIcon(
                     type = type,
-                    size = 30.dp
+                    size = 30.dp,
+                    useOriginalBrandIcons = useOriginalBrandIcons
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(

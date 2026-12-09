@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.Search
@@ -122,11 +123,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
-import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.AppleAnimatedCheckCircle
-import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.folmeSpringSpec
@@ -539,13 +538,95 @@ private fun DialogSquircleIconBadge(
  * 1. 原始短信全文与归类编辑弹窗（点击取件码条右侧三个竖点按钮触发）
  * 支持一键复制取件码，以及待分类/重新归类时顺手记住驿站关键词。
  */
+/**
+ * 判断取件码记录是否存在真实原始短信（手动输入取件码及历史旧版手动占位文案均不展示原始短信栏）
+ */
+internal fun hasOriginalSmsMessage(item: PickupItemEntity): Boolean {
+    val raw = item.rawMessage.trim()
+    if (raw.isEmpty()) return false
+    val isLegacyManualPlaceholder =
+        item.source == PickupItemEntity.SOURCE_MANUAL &&
+            item.senderOrPackage == "user" &&
+            raw.startsWith("【手动录入】")
+    return !isLegacyManualPlaceholder
+}
+
+/**
+ * 归属/选择快递房胶囊芯片：
+ * 始终保留前置色点占位（未选中为快递房主题色，选中平滑过渡为高对比前景色），
+ * 彻底消除选中切换时圆点消失导致宽度突缩与横向列表动画冲突。
+ */
+@Composable
+private fun StationSelectorChip(
+    label: String,
+    accentColor: Color,
+    selected: Boolean,
+    groupedSurface: Color,
+    onClick: () -> Unit
+) {
+    val selectedForeground = accessibleOnAccentColor(accentColor)
+    val chipBg by animateColorAsState(
+        targetValue = if (selected) accentColor else groupedSurface,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "station_selector_chip_bg"
+    )
+    val chipTextColor by animateColorAsState(
+        targetValue = if (selected) selectedForeground else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "station_selector_chip_fg"
+    )
+    val dotColor by animateColorAsState(
+        targetValue = if (selected) selectedForeground.copy(alpha = 0.88f) else accentColor,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "station_selector_chip_dot"
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .background(color = chipBg, shape = AppleCorners.PillShape)
+            .clip(AppleCorners.PillShape)
+            .appleBounceClick(
+                pressedScale = 0.94f,
+                highlightAlpha = 0.12f,
+                onClick = onClick
+            )
+            .padding(horizontal = 11.dp, vertical = 7.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = chipTextColor,
+            softWrap = false,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * 1. 取件码详情与编辑弹窗（支持查看原始短信、编辑取件码、改派归属快递房、编辑商品备注与删除）
+ */
 @Composable
 fun RawMessageDetailDialog(
     item: PickupItemEntity,
     stationRules: List<StationRule>,
     onDismiss: () -> Unit,
-    onEditProduct: (PickupItemEntity) -> Unit,
-    onChangeStation: (stationNumber: Int, keywordToRemember: String?) -> Unit,
+    onSaveChanges: (
+        code: String,
+        codeChanged: Boolean,
+        stationNumber: Int,
+        stationChanged: Boolean,
+        productRemark: String,
+        remarkChanged: Boolean
+    ) -> Unit,
     onCopyCode: (PickupItemEntity) -> Unit,
     onDelete: (PickupItemEntity) -> Unit
 ) {
@@ -556,28 +637,26 @@ fun RawMessageDetailDialog(
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
     val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val stationRowState = rememberLazyListState()
+    var codeInput by remember(item.id) { mutableStateOf(item.code) }
     var selectedStationNumber by remember(item.id) { mutableIntStateOf(item.stationNumber) }
-    val suggestedKeywords = remember(item.id, item.rawMessage) {
-        PickupMessageParser.suggestStationKeywords(item.rawMessage)
-    }
-    var rememberKeyword by remember(item.id) {
-        mutableStateOf(item.stationNumber == 0 && suggestedKeywords.isNotEmpty())
-    }
-    var keywordInput by remember(item.id) {
-        mutableStateOf(suggestedKeywords.firstOrNull().orEmpty())
+    var productRemarkInput by remember(item.id) { mutableStateOf(item.productName) }
+    val hasOriginalSms = remember(item.id, item.source, item.senderOrPackage, item.rawMessage) {
+        hasOriginalSmsMessage(item)
     }
 
-    val showRememberKeywordPanel = selectedStationNumber > 0 &&
-        item.rawMessage.isNotBlank() &&
-        (item.stationNumber == 0 || selectedStationNumber != item.stationNumber)
-    val hasPendingStationChange = selectedStationNumber != item.stationNumber ||
-        (showRememberKeywordPanel && rememberKeyword && keywordInput.trim().isNotEmpty())
+    val cleanCode = codeInput.trim().uppercase()
+    val codeChanged = cleanCode.isNotEmpty() && cleanCode != item.code
+    val stationChanged = selectedStationNumber != item.stationNumber
+    val trimmedRemark = productRemarkInput.trim()
+    val remarkChanged = trimmedRemark != item.productName.trim()
+    val hasPendingChanges = codeChanged || stationChanged || remarkChanged
+    val canConfirm = cleanCode.isNotEmpty()
 
-    LaunchedEffect(item.id, selectedStationNumber, stationRules) {
-        val targetIndex = if (selectedStationNumber == 0) {
+    LaunchedEffect(item.id) {
+        val targetIndex = if (item.stationNumber == 0) {
             stationRules.size
         } else {
-            stationRules.indexOfFirst { it.stationNumber == selectedStationNumber }
+            stationRules.indexOfFirst { it.stationNumber == item.stationNumber }
         }
         if (targetIndex >= 0) {
             stationRowState.scrollToItem(targetIndex)
@@ -597,7 +676,7 @@ fun RawMessageDetailDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = item.code,
+                            text = cleanCode.ifEmpty { item.code },
                             style = PickupCodeMonospaceStyle.copy(fontSize = 20.sp),
                             color = MaterialTheme.colorScheme.onSurface,
                             softWrap = false,
@@ -615,7 +694,7 @@ fun RawMessageDetailDialog(
                                 .clip(AppleCorners.PillShape)
                                 .appleBounceClick(pressedScale = 0.92f) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCopyCode(item)
+                                    onCopyCode(item.copy(code = cleanCode.ifEmpty { item.code }))
                                 }
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
@@ -656,263 +735,146 @@ fun RawMessageDetailDialog(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = "原始短信全文",
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                softWrap = false,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 175.dp)
-                    .background(color = groupedSurface, shape = AppleCorners.InnerCardShape)
-                    .clip(AppleCorners.InnerCardShape)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
-                    .padding(14.dp)
             ) {
-                Text(
-                    text = item.rawMessage,
-                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "归属快递房",
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                softWrap = false,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(
-                state = stationRowState,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(
-                    items = stationRules,
-                    key = { "detail_station_${it.stationNumber}" }
-                ) { rule ->
-                    val num = rule.stationNumber
-                    val selected = selectedStationNumber == num
-                    val numAccent = stationAccentColor(num, isDark)
-                    val chipBg by animateColorAsState(
-                        targetValue = if (selected) numAccent else groupedSurface,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                        label = "detail_station_chip_bg"
+                if (hasOriginalSms) {
+                    Text(
+                        text = "原始短信全文",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = false,
+                        maxLines = 1
                     )
-                    val chipTextColor by animateColorAsState(
-                        targetValue = if (selected) accessibleOnAccentColor(numAccent) else MaterialTheme.colorScheme.onSurface,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                        label = "detail_station_chip_fg"
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
                         modifier = Modifier
-                            .background(color = chipBg, shape = AppleCorners.PillShape)
-                            .clip(AppleCorners.PillShape)
-                            .clickable {
+                            .fillMaxWidth()
+                            .heightIn(max = 150.dp)
+                            .background(color = groupedSurface, shape = AppleCorners.InnerCardShape)
+                            .clip(AppleCorners.InnerCardShape)
+                            .verticalScroll(rememberScrollState())
+                            .padding(14.dp)
+                    ) {
+                        Text(
+                            text = item.rawMessage,
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                Text(
+                    text = "取件码",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = codeInput,
+                    onValueChange = { codeInput = it.take(20) },
+                    placeholder = { Text("输入取件码", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "归属快递房",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyRow(
+                    state = stationRowState,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(
+                        items = stationRules,
+                        key = { "detail_station_${it.stationNumber}" }
+                    ) { rule ->
+                        val num = rule.stationNumber
+                        StationSelectorChip(
+                            label = rule.displayName,
+                            accentColor = stationAccentColor(num, isDark),
+                            selected = selectedStationNumber == num,
+                            groupedSurface = groupedSurface,
+                            onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedStationNumber = num
                             }
-                            .padding(horizontal = 11.dp, vertical = 7.dp)
-                    ) {
-                        if (!selected) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(numAccent)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = rule.displayName,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = chipTextColor,
-                            softWrap = false,
-                            maxLines = 1
                         )
                     }
-                }
-                item(key = "detail_station_0") {
-                    val selected = selectedStationNumber == 0
-                    val unclassifiedAccent = stationAccentColor(0, isDark)
-                    val chipBg by animateColorAsState(
-                        targetValue = if (selected) unclassifiedAccent else groupedSurface,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                        label = "detail_station_0_bg"
-                    )
-                    val chipTextColor by animateColorAsState(
-                        targetValue = if (selected) accessibleOnAccentColor(unclassifiedAccent) else MaterialTheme.colorScheme.onSurface,
-                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                        label = "detail_station_0_fg"
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .background(color = chipBg, shape = AppleCorners.PillShape)
-                            .clip(AppleCorners.PillShape)
-                            .clickable {
+                    item(key = "detail_station_0") {
+                        StationSelectorChip(
+                            label = "待分类快递房",
+                            accentColor = stationAccentColor(0, isDark),
+                            selected = selectedStationNumber == 0,
+                            groupedSurface = groupedSurface,
+                            onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedStationNumber = 0
                             }
-                            .padding(horizontal = 11.dp, vertical = 7.dp)
-                    ) {
-                        if (!selected) {
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "商品备注",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = productRemarkInput,
+                    onValueChange = { productRemarkInput = it.take(30) },
+                    placeholder = { Text("输入商品备注（选填）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = if (productRemarkInput.isNotEmpty()) {
+                        {
                             Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(6.dp)
+                                    .size(26.dp)
                                     .clip(CircleShape)
-                                    .background(unclassifiedAccent)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = "待分类快递房",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = chipTextColor,
-                            softWrap = false,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            // 待分类归类 / 改派快递房时支持顺手记住驿站关键词，后续同类短信自动归位
-            AnimatedVisibility(
-                visible = showRememberKeywordPanel,
-                enter = expandVertically(
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                ) + fadeIn(animationSpec = tween(durationMillis = 160)),
-                exit = shrinkVertically(
-                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                ) + fadeOut(animationSpec = tween(durationMillis = 120))
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp)
-                        .background(groupedSurface, AppleCorners.InnerCardShape)
-                        .clip(AppleCorners.InnerCardShape)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "同时记住关键词",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                softWrap = false,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "下次同类短信自动归入此快递房",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        LiquidSwitch(
-                            checked = rememberKeyword,
-                            onCheckedChange = { checked ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                rememberKeyword = checked
-                            }
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = rememberKeyword,
-                        enter = expandVertically(
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                        ) + fadeIn(animationSpec = tween(durationMillis = 140)),
-                        exit = shrinkVertically(
-                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-                        ) + fadeOut(animationSpec = tween(durationMillis = 100))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 10.dp)
-                        ) {
-                            if (suggestedKeywords.isNotEmpty()) {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    items(suggestedKeywords, key = { "suggest_kw_$it" }) { candidate ->
-                                        val isChosen = keywordInput.trim().equals(candidate, ignoreCase = true)
-                                        val chipBg by animateColorAsState(
-                                            targetValue = if (isChosen) primaryColor else if (isDark) Color(0xFF3A3A3C) else Color.White,
-                                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                                            label = "suggest_kw_chip_bg"
-                                        )
-                                        val chipText by animateColorAsState(
-                                            targetValue = if (isChosen) Color.White else MaterialTheme.colorScheme.onSurface,
-                                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                                            label = "suggest_kw_chip_fg"
-                                        )
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .background(
-                                                    color = chipBg,
-                                                    shape = AppleCorners.PillShape
-                                                )
-                                                .clip(AppleCorners.PillShape)
-                                                .appleBounceClick(pressedScale = 0.93f) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    keywordInput = candidate
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                                        ) {
-                                            Text(
-                                                text = candidate,
-                                                style = MaterialTheme.typography.labelMedium.copy(
-                                                    fontWeight = FontWeight.SemiBold
-                                                ),
-                                                color = chipText,
-                                                softWrap = false,
-                                                maxLines = 1
-                                            )
-                                        }
+                                    .background(groupedSurface)
+                                    .appleBounceClick(pressedScale = 0.88f) {
+                                        productRemarkInput = ""
                                     }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "清空商品备注",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
                             }
-                            OutlinedTextField(
-                                value = keywordInput,
-                                onValueChange = { keywordInput = it.take(20) },
-                                placeholder = { Text("输入要记住的快递房关键词", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(AppleCorners.InnerCard),
-                                modifier = Modifier.fillMaxWidth()
-                            )
                         }
-                    }
-                }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -920,8 +882,8 @@ fun RawMessageDetailDialog(
                     onClick = { dismiss { onDelete(item) } },
                     containerColor = deleteRed.copy(alpha = if (isDark) 0.18f else 0.10f),
                     borderColor = Color.Transparent,
-                    horizontalPadding = 12.dp,
-                    height = 40.dp
+                    horizontalPadding = 14.dp,
+                    height = 42.dp
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
@@ -929,13 +891,10 @@ fun RawMessageDetailDialog(
                         tint = deleteRed,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "删除",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = deleteRed,
                         softWrap = false,
                         maxLines = 1
@@ -943,51 +902,33 @@ fun RawMessageDetailDialog(
                 }
 
                 LiquidGlassCapsuleButton(
-                    onClick = { dismiss { onEditProduct(item) } },
-                    containerColor = groupedSurface,
-                    borderColor = Color.Transparent,
-                    horizontalPadding = 12.dp,
-                    height = 40.dp,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "商品备注",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                }
-
-                LiquidGlassCapsuleButton(
                     onClick = {
-                        if (hasPendingStationChange) {
-                            val kw = if (showRememberKeywordPanel && rememberKeyword) {
-                                keywordInput.trim().takeIf { it.isNotEmpty() }
-                            } else {
-                                null
+                        if (hasPendingChanges) {
+                            dismiss {
+                                onSaveChanges(
+                                    cleanCode,
+                                    codeChanged,
+                                    selectedStationNumber,
+                                    stationChanged,
+                                    trimmedRemark,
+                                    remarkChanged
+                                )
                             }
-                            dismiss { onChangeStation(selectedStationNumber, kw) }
                         } else {
                             dismiss()
                         }
                     },
-                    containerColor = primaryColor,
+                    enabled = canConfirm,
+                    containerColor = if (canConfirm) primaryColor else groupedSurface,
                     borderColor = Color.Transparent,
                     horizontalPadding = 14.dp,
-                    height = 40.dp,
+                    height = 42.dp,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = if (hasPendingStationChange) "保存归类" else "完成",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = Color.White,
+                        text = if (hasPendingChanges) "保存" else "完成",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (canConfirm) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                         softWrap = false,
                         maxLines = 1
                     )
@@ -1270,86 +1211,22 @@ fun AddOrPastePickupDialog(
                                     key = { "station_chip_${it.stationNumber}" }
                                 ) { rule ->
                                     val num = rule.stationNumber
-                                    val selected = manualStation == num
-                                    val accent = stationAccentColor(num, isDark)
-                                    val chipBg by animateColorAsState(
-                                        targetValue = if (selected) accent else groupedSurface,
-                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                        label = "manual_station_chip_bg"
+                                    StationSelectorChip(
+                                        label = rule.displayName,
+                                        accentColor = stationAccentColor(num, isDark),
+                                        selected = manualStation == num,
+                                        groupedSurface = groupedSurface,
+                                        onClick = { manualStation = num }
                                     )
-                                    val chipFg by animateColorAsState(
-                                        targetValue = if (selected) accessibleOnAccentColor(accent) else MaterialTheme.colorScheme.onSurface,
-                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                        label = "manual_station_chip_fg"
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .background(color = chipBg, shape = AppleCorners.PillShape)
-                                            .clip(AppleCorners.PillShape)
-                                            .clickable { manualStation = num }
-                                            .padding(horizontal = 11.dp, vertical = 7.dp)
-                                    ) {
-                                        if (!selected) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accent)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                        }
-                                        Text(
-                                            text = rule.displayName,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = chipFg,
-                                            softWrap = false,
-                                            maxLines = 1
-                                        )
-                                    }
                                 }
                                 item(key = "station_chip_0") {
-                                    val selected = manualStation == 0
-                                    val accent = stationAccentColor(0, isDark)
-                                    val chipBg by animateColorAsState(
-                                        targetValue = if (selected) accent else groupedSurface,
-                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                        label = "manual_station_0_bg"
+                                    StationSelectorChip(
+                                        label = "待分类快递房",
+                                        accentColor = stationAccentColor(0, isDark),
+                                        selected = manualStation == 0,
+                                        groupedSurface = groupedSurface,
+                                        onClick = { manualStation = 0 }
                                     )
-                                    val chipFg by animateColorAsState(
-                                        targetValue = if (selected) accessibleOnAccentColor(accent) else MaterialTheme.colorScheme.onSurface,
-                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                        label = "manual_station_0_fg"
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .background(color = chipBg, shape = AppleCorners.PillShape)
-                                            .clip(AppleCorners.PillShape)
-                                            .clickable { manualStation = 0 }
-                                            .padding(horizontal = 11.dp, vertical = 7.dp)
-                                    ) {
-                                        if (!selected) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accent)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                        }
-                                        Text(
-                                            text = "待分类快递房",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = chipFg,
-                                            softWrap = false,
-                                            maxLines = 1
-                                        )
-                                    }
                                 }
                             }
                             Spacer(modifier = Modifier.height(10.dp))
@@ -1476,7 +1353,7 @@ fun AddOrPastePickupDialog(
 }
 
 /**
- * 4. 长按取件码快捷操作弹窗（弹出「已取」「复制」「删除」三项快捷按钮）
+ * 4. 长按取件码快捷操作弹窗（弹出「已取」「复制」「编辑」「删除」四项快捷按钮）
  */
 @Composable
 fun LongPressQuickActionDialog(
@@ -1484,9 +1361,11 @@ fun LongPressQuickActionDialog(
     onDismiss: () -> Unit,
     onConfirmPickedUp: (PickupItemEntity) -> Unit,
     onCopyCode: (PickupItemEntity) -> Unit,
+    onEdit: (PickupItemEntity) -> Unit,
     onDelete: (PickupItemEntity) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     val checkGreen = if (isDark) AppleGreenButtonDark else AppleGreenLight
     val checkFg = accessibleOnAccentColor(checkGreen)
     val copyBlue = if (isDark) AppleBlueDark else AppleBlueLight
@@ -1518,16 +1397,16 @@ fun LongPressQuickActionDialog(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // 遵循 Apple HIG Buttons › Style & Role：3 枚等宽等高胶囊按钮，仅主操作「已取」实心突出
+            // 遵循 Apple HIG Buttons › Style & Role：4 枚等宽等高胶囊按钮，仅主操作「已取」实心突出
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 LiquidGlassCapsuleButton(
                     onClick = { dismiss { onConfirmPickedUp(item) } },
                     containerColor = checkGreen,
                     borderColor = Color.Transparent,
-                    horizontalPadding = 8.dp,
+                    horizontalPadding = 4.dp,
                     height = 44.dp,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -1535,12 +1414,15 @@ fun LongPressQuickActionDialog(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
                         tint = checkFg,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = "已取",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
                         color = checkFg,
                         softWrap = false,
                         maxLines = 1
@@ -1551,7 +1433,7 @@ fun LongPressQuickActionDialog(
                     onClick = { dismiss { onCopyCode(item) } },
                     containerColor = copyBlue.copy(alpha = if (isDark) 0.18f else 0.11f),
                     borderColor = Color.Transparent,
-                    horizontalPadding = 8.dp,
+                    horizontalPadding = 4.dp,
                     height = 44.dp,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -1559,13 +1441,43 @@ fun LongPressQuickActionDialog(
                         imageVector = Icons.Rounded.ContentCopy,
                         contentDescription = null,
                         tint = copyBlue,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = "复制",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = copyBlue,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+
+                LiquidGlassCapsuleButton(
+                    onClick = { dismiss { onEdit(item) } },
+                    containerColor = groupedSurface,
+                    borderColor = Color.Transparent,
+                    horizontalPadding = 4.dp,
+                    height = 44.dp,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "编辑",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
                         softWrap = false,
                         maxLines = 1
                     )
@@ -1575,7 +1487,7 @@ fun LongPressQuickActionDialog(
                     onClick = { dismiss { onDelete(item) } },
                     containerColor = deleteRed.copy(alpha = if (isDark) 0.18f else 0.10f),
                     borderColor = Color.Transparent,
-                    horizontalPadding = 8.dp,
+                    horizontalPadding = 4.dp,
                     height = 44.dp,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -1583,12 +1495,15 @@ fun LongPressQuickActionDialog(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = null,
                         tint = deleteRed,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = "删除",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = deleteRed,
                         softWrap = false,
                         maxLines = 1

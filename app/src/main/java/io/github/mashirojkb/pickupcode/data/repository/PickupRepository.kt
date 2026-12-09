@@ -496,6 +496,16 @@ class PickupRepository(
     /**
      * 手动备注或修改商品名称
      */
+    suspend fun updatePickupCode(itemId: Long, code: String) = withContext(Dispatchers.IO) {
+        val cleanCode = code.trim().uppercase()
+        if (cleanCode.isEmpty()) return@withContext
+        pickupDao.updateCode(
+            id = itemId,
+            code = cleanCode,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
     suspend fun updateProductRemark(itemId: Long, productName: String) = withContext(Dispatchers.IO) {
         val cleaned = productName.trim()
         pickupDao.updateProductName(
@@ -528,13 +538,6 @@ class PickupRepository(
         val cleanCode = code.trim().uppercase()
         if (cleanCode.isEmpty()) return@withContext false
         val safeStation = stationNumber.coerceIn(0, 100)
-        val settings = settingsDataStore.settingsFlow.first()
-        val stationLabel = if (safeStation > 0) {
-            settings.stationRules.firstOrNull { it.stationNumber == safeStation }?.displayName
-                ?: "${safeStation}号快递房"
-        } else {
-            "待分类快递房"
-        }
         val cleanProduct = productName.trim()
         val now = System.currentTimeMillis()
         ingestMutex.withLock {
@@ -566,9 +569,7 @@ class PickupRepository(
                     expressCompany = "",
                     productName = cleanProduct,
                     isCustomRemark = cleanProduct.isNotEmpty(),
-                    rawMessage = "【手动录入】取件码 $cleanCode，地点：$stationLabel${
-                        if (cleanProduct.isNotEmpty()) "，商品：$cleanProduct" else ""
-                    }",
+                    rawMessage = "",
                     source = PickupItemEntity.SOURCE_MANUAL,
                     senderOrPackage = "user",
                     isPickedUp = false,

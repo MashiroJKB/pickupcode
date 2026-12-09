@@ -112,7 +112,9 @@ enum class HomeSectionType(
  * - showTaobaoIdentityBanner: 是否开启「淘宝身份码」Banner（默认开启）
  * - showPinduoduoIdentityBanner: 是否开启「拼多多取件码」Banner（默认开启）
  * - showJdIdentityBanner: 是否开启「京东身份码」Banner（默认开启）
+ * - showJdOrderIdentityBanner: 是否开启「京东订单」Banner（默认关闭）
  * - showDouyinIdentityBanner: 是否开启「抖音订单」Banner（默认开启）
+ * - useOriginalBrandIcons: 是否关闭菜鸟/京东图标右下角区分角标并共用原图标（默认关闭，即默认显示角标）
  * - homeSectionOrder: 首页「身份码/取件码」「取件码区域」「历史包裹」模块展示顺序
  */
 data class AppSettings(
@@ -122,12 +124,14 @@ data class AppSettings(
     val showTaobaoIdentityBanner: Boolean = true,
     val showPinduoduoIdentityBanner: Boolean = true,
     val showJdIdentityBanner: Boolean = true,
+    val showJdOrderIdentityBanner: Boolean = false,
     val showDouyinIdentityBanner: Boolean = true,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     val enableStationCollapse: Boolean = true,
     val enableStationMarkAll: Boolean = true,
     val showWidgetProductRemark: Boolean = true,
+    val useOriginalBrandIcons: Boolean = false,
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
 ) {
@@ -137,6 +141,7 @@ data class AppSettings(
         IdentityCodeType.TAOBAO -> showTaobaoIdentityBanner
         IdentityCodeType.PINDUODUO -> showPinduoduoIdentityBanner
         IdentityCodeType.JD -> showJdIdentityBanner
+        IdentityCodeType.JD_ORDER -> showJdOrderIdentityBanner
         IdentityCodeType.DOUYIN -> showDouyinIdentityBanner
     }
 
@@ -155,12 +160,14 @@ class SettingsDataStore(private val context: Context) {
         val showTaobao = prefs[KEY_SHOW_TAOBAO_IDENTITY] ?: true
         val showPinduoduo = prefs[KEY_SHOW_PINDUODUO_IDENTITY] ?: true
         val showJd = prefs[KEY_SHOW_JD_IDENTITY] ?: true
+        val showJdOrder = prefs[KEY_SHOW_JD_ORDER_IDENTITY] ?: false
         val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: true
         val identityCodeOrder = parseIdentityCodeOrder(prefs[KEY_IDENTITY_CODE_ORDER])
         val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
         val enableStationCollapse = prefs[KEY_ENABLE_STATION_COLLAPSE] ?: true
         val enableStationMarkAll = prefs[KEY_ENABLE_STATION_MARK_ALL] ?: true
         val showWidgetProductRemark = prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] ?: true
+        val useOriginalBrandIcons = prefs[KEY_USE_ORIGINAL_BRAND_ICONS] ?: false
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
@@ -175,12 +182,14 @@ class SettingsDataStore(private val context: Context) {
             showTaobaoIdentityBanner = showTaobao,
             showPinduoduoIdentityBanner = showPinduoduo,
             showJdIdentityBanner = showJd,
+            showJdOrderIdentityBanner = showJdOrder,
             showDouyinIdentityBanner = showDouyin,
             identityCodeOrder = identityCodeOrder,
             pickupSortMode = pickupSortMode,
             enableStationCollapse = enableStationCollapse,
             enableStationMarkAll = enableStationMarkAll,
             showWidgetProductRemark = showWidgetProductRemark,
+            useOriginalBrandIcons = useOriginalBrandIcons,
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules
         )
@@ -234,6 +243,12 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setShowJdOrderIdentityBanner(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SHOW_JD_ORDER_IDENTITY] = enabled
+        }
+    }
+
     suspend fun setShowDouyinIdentityBanner(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SHOW_DOUYIN_IDENTITY] = enabled
@@ -273,6 +288,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setShowWidgetProductRemark(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] = enabled
+        }
+    }
+
+    suspend fun setUseOriginalBrandIcons(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_USE_ORIGINAL_BRAND_ICONS] = enabled
         }
     }
 
@@ -450,6 +471,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_TAOBAO_IDENTITY = booleanPreferencesKey("show_taobao_identity_banner")
         private val KEY_SHOW_PINDUODUO_IDENTITY = booleanPreferencesKey("show_pinduoduo_identity_banner")
         private val KEY_SHOW_JD_IDENTITY = booleanPreferencesKey("show_jd_identity_banner")
+        private val KEY_SHOW_JD_ORDER_IDENTITY = booleanPreferencesKey("show_jd_order_identity_banner")
         private val KEY_SHOW_DOUYIN_IDENTITY = booleanPreferencesKey("show_douyin_identity_banner")
         private val KEY_IDENTITY_CODE_ORDER = stringPreferencesKey("identity_code_order_v1")
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
@@ -457,6 +479,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_ENABLE_STATION_COLLAPSE = booleanPreferencesKey("enable_station_collapse")
         private val KEY_ENABLE_STATION_MARK_ALL = booleanPreferencesKey("enable_station_mark_all")
         private val KEY_SHOW_WIDGET_PRODUCT_REMARK = booleanPreferencesKey("show_widget_product_remark")
+        private val KEY_USE_ORIGINAL_BRAND_ICONS = booleanPreferencesKey("use_original_brand_icons")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
 
         internal fun normalizeIdentityCodeOrder(order: List<IdentityCodeType>): List<IdentityCodeType> {

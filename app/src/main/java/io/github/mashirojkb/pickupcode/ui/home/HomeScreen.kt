@@ -143,7 +143,9 @@ fun HomeScreen(
     showTaobaoIdentityBanner: Boolean,
     showPinduoduoIdentityBanner: Boolean,
     showJdIdentityBanner: Boolean,
+    showJdOrderIdentityBanner: Boolean = false,
     showDouyinIdentityBanner: Boolean,
+    useOriginalBrandIcons: Boolean = false,
     identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     hasSmsPermission: Boolean,
     onEnterShareMode: () -> Unit,
@@ -187,6 +189,7 @@ fun HomeScreen(
         showTaobaoIdentityBanner,
         showPinduoduoIdentityBanner,
         showJdIdentityBanner,
+        showJdOrderIdentityBanner,
         showDouyinIdentityBanner,
         identityCodeOrder
     ) {
@@ -197,6 +200,7 @@ fun HomeScreen(
                 IdentityCodeType.TAOBAO -> showTaobaoIdentityBanner
                 IdentityCodeType.PINDUODUO -> showPinduoduoIdentityBanner
                 IdentityCodeType.JD -> showJdIdentityBanner
+                IdentityCodeType.JD_ORDER -> showJdOrderIdentityBanner
                 IdentityCodeType.DOUYIN -> showDouyinIdentityBanner
             }
         }
@@ -408,6 +412,7 @@ fun HomeScreen(
                             item(key = "identity_code_section", contentType = "banner") {
                                 IdentityCodeBannersSection(
                                     enabledTypes = enabledIdentityTypes,
+                                    useOriginalBrandIcons = useOriginalBrandIcons,
                                     onFeedbackMessage = onFeedbackMessage
                                 )
                             }
