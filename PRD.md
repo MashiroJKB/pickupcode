@@ -7,7 +7,7 @@
 
 ## 1. 产品定位与核心原则
 
-**「取件码」** 是一款极简、高颜值的 Android 本地取件码管理工具。纯本地离线运行，每次打开自动扫描最近 7 天短信，智能拆分并过滤干扰短信，按快递房顺序与货架号自然排序整理，同时提供菜鸟/淘宝/拼多多/京东身份码快捷直达、批量勾选核销、图片分享清单与 4×4 桌面液态玻璃小组件。
+**「取件码」** 是一款极简、高颜值的 Android 本地取件码管理工具。纯本地离线运行，每次打开自动扫描最近 7 天短信，智能拆分并过滤干扰短信，按快递房顺序与货架号/到站时间排序整理，同时提供 7 路平台快捷入口直达、批量勾选核销、隐私脱敏图片分享清单、双风格纯矢量应用图标切换与 7 款固定尺寸桌面小组件。
 
 ### 1.1 绝对隐私与离线约束
 1. **严格零联网权限**：`AndroidManifest.xml` 中**绝不声明** `INTERNET`、`ACCESS_NETWORK_STATE` 或任何网络通信权限；不声明 `POST_NOTIFICATIONS` 或任何桌面图标角标权限；同样不声明任何相册/外部存储读写权限（仅使用 `FileProvider` 在分享图片时授权单次临时只读 URI，保存支持海报使用 Android 10+ `MediaStore` 分区存储）。
@@ -15,11 +15,11 @@
    - `android.permission.READ_SMS`
    - `android.permission.RECEIVE_SMS`
    - 声明 `<uses-feature android:name="android.hardware.telephony" android:required="false" />`。
-   - 声明 `<queries>` 包可见性：`com.cainiao.wireless`、`com.taobao.taobao`、`com.xunmeng.pinduoduo`、`com.jingdong.app.mall`（及 `openapp.jdmobile` scheme intent）。
+   - 声明 `<queries>` 包可见性：`com.cainiao.wireless`、`com.taobao.taobao`、`com.xunmeng.pinduoduo`、`com.jingdong.app.mall`、`com.ss.android.ugc.aweme` 及对应 DeepLink scheme（`tbopen` / `taobao` / `pinduoduo` / `openapp.jdmobile` / `snssdk1128`）。
 3. **禁止展示或识别快递品牌/代收点别名**：不识别、不存储、不显示任何快递品牌（如“中通快递”、“京东快递”）或代收点名称；数据库预留字段 `expressCompany` 始终置空 `""`。
 
 ### 1.2 明确排除项（禁止擅自添加）
-- **不要**包含「截图解析 / OCR / 照片选择器（Photo Picker） / ML Kit」等任何图片识别功能（维持极致轻量化与零多余三方重型依赖，Release 安装包体积约 `2.54 MiB`）。
+- **不要**包含「截图解析 / OCR / 照片选择器（Photo Picker） / ML Kit」等任何图片识别功能（维持极致轻量化与零多余三方重型依赖，Release 安装包体积约 `3.4 MB`）。
 - **不要**在取件码卡片、弹窗或分享图片中计算并展示「已到 N 天 / 滞留天数」标签。
 - **不要**保留「以文本分享」或「仅复制文本」的分享入口；分享弹窗仅保留**「以图片分享」**。
 - **不要**使用 `NotificationListenerService`（通知监听服务）；仅靠 `READ_SMS` + `SMS_RECEIVED` 广播 + `ContentObserver(content://sms)` 加上手动录入/粘贴短信。
@@ -58,75 +58,81 @@ app/src/main/
 ├── AndroidManifest.xml
 ├── res/
 │   ├── drawable/
-│   │   ├── ic_launcher_foreground.xml  # 108dp 等轴测线性快递盒前景矢量图标（跟随夜间模式切黑白）
-│   │   ├── widget_btn_done.xml         # 小组件右侧「已取」胶囊背景
-│   │   ├── widget_glass_bg.xml         # 小组件外框 24dp 液态玻璃渐变背景
-│   │   └── widget_row_bg.xml           # 小组件内行 14dp 卡片背景
-│   ├── drawable-nodpi/
-│   │   ├── ic_brand_cainiao_app.png    # 菜鸟APP应用图标（256×256 全出血方图）
-│   │   ├── ic_brand_cainiao.png        # 菜鸟身份码应用图标（480×480 原生全出血方图）
-│   │   ├── ic_brand_taobao.png         # 淘宝应用图标（480×480 原生全出血方图）
-│   │   ├── ic_brand_pinduoduo.png      # 拼多多应用图标（原生全出血方图）
-│   │   ├── ic_brand_jd.png             # 京东应用图标（480×480 全出血方图）
-│   │   └── img_support_alipay.jpg      # 设置页「支持」支付宝扫码领红包海报
+│   │   ├── ic_launcher_foreground.xml          # 单色主题图标（monochrome）矢量层
+│   │   ├── ic_launcher_foreground_hara.xml     # 默认图标前景：原研哉原生瓦楞牛皮纯矢量
+│   │   ├── ic_launcher_foreground_mondrian.xml # 可选图标前景：蒙德里安三原色构图纯矢量
+│   │   ├── ic_brand_cainiao_app.png            # 菜鸟应用图标（菜鸟APP / 菜鸟身份码共用 + 角标区分）
+│   │   ├── ic_brand_taobao.png                 # 淘宝应用图标
+│   │   ├── ic_brand_pinduoduo.png              # 拼多多应用图标
+│   │   ├── ic_brand_jd.png                     # 京东应用图标（京东身份码 / 京东订单共用 + 角标区分）
+│   │   ├── ic_brand_douyin.png                 # 抖音应用图标
+│   │   ├── img_support_alipay.jpg              # 设置页「支持」支付宝扫码领红包海报
+│   │   ├── widget_btn_done.xml                 # 小组件「已取」胶囊按钮背景
+│   │   ├── widget_glass_bg.xml                 # 小组件外框 24dp 液态玻璃渐变背景
+│   │   └── widget_row_bg*.xml                  # 小组件内卡单卡与合并组（single/top/middle/bottom）背景
 │   ├── layout/
-│   │   ├── widget_pickup_code.xml      # 桌面小组件整体布局
-│   │   └── widget_pickup_item.xml      # 桌面小组件单条待取件列表行布局
+│   │   ├── widget_pickup_code.xml              # 4×4 全能双列小组件主布局
+│   │   ├── widget_pickup_code_compact.xml      # 4×3 / 4×2 / 3×3 / 3×2 纯净列表小组件主布局
+│   │   ├── widget_pickup_item_two_col.xml      # 宽度 4 双列独立卡片列表行布局
+│   │   ├── widget_pickup_item_compact_*.xml    # 宽度 3 单列合并卡片列表行布局（single/top/middle/bottom）
+│   │   ├── widget_pickup_shortcut_bar*.xml     # 4×1 / 3×1 固定大图标快捷栏布局
+│   │   └── widget_pickup_*_preview.xml         # 全部 7 款小组件 1:1 扁平无 <include> 系统选择器预览图
 │   ├── mipmap-anydpi-v26/
-│   │   ├── ic_launcher.xml             # 自适应矢量桌面图标（含 monochrome 主题图标适配）
-│   │   └── ic_launcher_round.xml       # 圆形自适应矢量桌面图标
+│   │   ├── ic_launcher.xml & ic_launcher_round.xml                   # 默认自适应图标（原研哉）
+│   │   └── ic_launcher_mondrian.xml & ic_launcher_mondrian_round.xml # 可选自适应图标（蒙德里安）
 │   ├── values/colors.xml & themes.xml & strings.xml
 │   ├── values-night/colors.xml & themes.xml
 │   └── xml/
-│       ├── file_paths.xml              # cache-path: shared_images/ 供图片分享
-│       └── pickup_widget_info.xml      # 严格锁定 4×4（296×296dp, resizeMode=none）桌面小组件元数据
+│       ├── file_paths.xml                      # cache-path: shared_images/ 供图片分享
+│       └── pickup_widget*_info.xml             # 7 款固定尺寸（resizeMode=none）小组件元数据（4×4/4×3/4×2/3×3/3×2/4×1/3×1）
 └── java/io/github/mashirojkb/pickupcode/
-    ├── PickupApplication.kt            # 初始化 Room/Settings/Repository，注册 SmsContentObserver
-    ├── MainActivity.kt                 # 120Hz 刷新率设置、系统深浅色自适应、受限设置与短信权限流水线、全局 BackHandler、主页与设置页切换、弹窗调度
+    ├── PickupApplication.kt                    # 初始化 Room/Settings/Repository，注册 SmsContentObserver
+    ├── MainActivity.kt                         # 120Hz 刷新率设置、系统深浅色自适应、受限设置与短信权限流水线、全局 BackHandler、主页与设置页切换、弹窗调度
     ├── data/
     │   ├── local/
-    │   │   ├── PickupItemEntity.kt     # Room 表 `pickup_items`、圆圈数字符号映射、NaturalCodeComparator 自然排序
-    │   │   ├── PickupDao.kt            # 查询、批量更新、历史包裹查询
-    │   │   ├── PickupDatabase.kt       # `pickup_code_local.db` 单例
-    │   │   └── SettingsDataStore.kt    # DataStore 偏好设置、`StationRule`、默认 1~8 号规则、口令导入导出
+    │   │   ├── PickupItemEntity.kt             # Room 表 `pickup_items`、圆圈数字符号映射、NaturalCodeComparator 自然排序与排序模式
+    │   │   ├── PickupDao.kt                    # 查询、批量更新、历史包裹查询
+    │   │   ├── PickupDatabase.kt               # `pickup_code_local.db` 单例（严格保持 version = 1）
+    │   │   └── SettingsDataStore.kt            # DataStore 偏好设置、`StationRule`、默认 1~8 号规则、口令导入导出与排序偏好
     │   ├── parser/
-    │   │   └── PickupMessageParser.kt  # 前置拦截、干扰数字掩码、双策略多码拆分、站房匹配、商品备注提取
+    │   │   └── PickupMessageParser.kt          # 前置拦截、干扰数字掩码、双策略多码拆分、站房匹配、商品备注提取
     │   └── repository/
-    │       └── PickupRepository.kt     # 互斥锁防重入、跨来源合并、7天短信全量扫库、`reapplyStationRules`
+    │       └── PickupRepository.kt             # 互斥锁防重入、跨来源合并、7天短信全量扫库、`reapplyStationRules`
     ├── service/
-    │   └── SmsReceiver.kt              # 短信广播 `SMS_RECEIVED`（支持长短信按发件人拼接）+ `SmsContentObserver`
+    │   └── SmsReceiver.kt                      # 短信广播 `SMS_RECEIVED`（支持长短信按发件人拼接）+ `SmsContentObserver`
     ├── util/
-    │   ├── PickupShareHelper.kt        # 1080px 液态玻璃分组清单长图绘制与 FileProvider 分享
-    │   └── RestrictedSettingsHelper.kt # Android 15/16 受限设置状态检测与多 ROM 解除指引
+    │   ├── AppIconManager.kt                   # 双套桌面图标 alias 状态读取与安全切换（先 ENABLE 后 DISABLE + DONT_KILL_APP）
+    │   ├── PickupShareHelper.kt                # 1080px 浅/深色自适应分组清单长图绘制与 FileProvider 分享
+    │   └── RestrictedSettingsHelper.kt         # Android 15/16 受限设置状态检测与多 ROM 解除指引
     ├── ui/
-    │   ├── PickupViewModel.kt          # 主 UI 状态管理、勾选全选/清除、3秒撤销计时、轻提示、规则增删改排导入导出
+    │   ├── PickupViewModel.kt                  # 主 UI 状态管理、勾选全选/清除、系统 Toast 反馈、规则增删改排导入导出
     │   ├── components/
-    │   │   ├── AppBrandIcons.kt        # `AppleIconSquircleShape` 苹果连续圆角裁剪 & 小组件降采样图标 Bitmap 生成器
-    │   │   ├── TaobaoIdentityBanner.kt # 单卡片 / 2~3格「身份码/取件码」紧凑并排模式 & DeepLink 启动器
-    │   │   ├── StationGroupCard.kt     # 分组外卡、右上角快捷「+」、左滑视差「已取/删除」卡片
-    │   │   └── FloatingPillDock.kt     # 底部悬浮操作栏（单加号 / 对称三按钮 / 3秒撤销 / 分享确认）
+    │   │   ├── AppBrandIcons.kt                # `AppleIconSquircleShape`、菜鸟/京东角标区分、小组件 192px 高清 Bitmap 缓存
+    │   │   ├── TaobaoIdentityBanner.kt         # 7 路「身份码/取件码」入口渲染与统一 DeepLink 启动器
+    │   │   ├── StationGroupCard.kt             # 分组外卡、一键已取、折叠展开、快捷「+」、勾选与长按卡片
+    │   │   └── FloatingPillDock.kt             # 底部悬浮操作栏（单加号 / 对称三按钮 / 分享确认）
     │   ├── home/
-    │   │   ├── HomeScreen.kt           # 主页面、`HomeTopHeader` 三态平滑过渡、空状态卡片
-    │   │   └── HomeDialogs.kt          # `SpringGlassDialog` 与 6 大交互弹窗
+    │   │   ├── HomeScreen.kt                   # 主页面、`HomeTopHeader` 三态平滑过渡、空状态卡片
+    │   │   └── HomeDialogs.kt                  # `SpringGlassDialog` 与全部交互弹窗
     │   ├── settings/
-    │   │   └── SettingsScreen.kt       # 统计卡片、权限状态、1~8号识别规则拖拽/编辑/口令、身份码开关、7天已取弹窗
+    │   │   └── SettingsScreen.kt               # 排序方式、显示与操作（含应用图标切换）、7 路身份码拖拽排序、首页区块排序、识别规则、历史包裹、关于与支持
     │   └── theme/
-    │       ├── Color.kt                # Apple HIG 浅/深色调色板 & 7色循环快递房主题色
-    │       ├── LiquidGlass.kt          # 120Hz 高帧率预缓存 `liquidGlass`、`liquidGlassInnerCard`、`LiquidGlassBackdrop`
-    │       ├── Type.kt                 # 全系统字体排版 `PickupCodeMonospaceStyle` & `AppTypography`
-    │       └── Theme.kt                # `PickupCodeTheme(darkTheme)` Light/Dark ColorScheme
-    ├── util/
-    │   └── PickupShareHelper.kt        # 1080px 高清液态玻璃分享长图 Canvas 渲染与 `FileProvider` 系统分享拉起
+    │       ├── Color.kt                        # Apple HIG 浅/深色调色板 & 7色循环快递房主题色
+    │       ├── LiquidGlass.kt                  # 120Hz 高帧率预缓存 `liquidGlass`、`AppleContinuousCornerShape`、`LiquidGlassBackdrop`
+    │       ├── Type.kt                         # 全系统字体排版 `PickupCodeMonospaceStyle` & `AppTypography`
+    │       └── Theme.kt                        # `PickupCodeTheme(darkTheme)` Light/Dark ColorScheme
     └── widget/
-        ├── PickupWidgetProvider.kt     # 桌面小组件刷新、图标 Direct Activity PendingIntent、核销广播
-        └── PickupWidgetService.kt      # `RemoteViewsService` 绑定按规则排序的待取列表
+        ├── PickupWidgetProvider.kt             # 4×4 全能双列 Provider、7 路跳转与核销广播、全量 7 款小组件原子同步
+        ├── PickupWidgetCompactProvider.kt      # 4×3 / 4×2 / 3×3 / 3×2 纯净列表小组件 Providers
+        ├── PickupWidgetShortcutProvider.kt     # 4×1 / 3×1 固定大图标快捷栏 Providers
+        └── PickupWidgetService.kt              # `RemoteViewsService`、双列配对与单列分组行构造器
 ```
 
 ---
 
 ## 3. 视觉设计系统（120Hz Liquid Glass & Apple HIG）
 
-应用整体支持跟随系统深/浅色模式自动切换（Compose 入口读取 `isSystemInDarkTheme()` 切换 `PickupCodeTheme`，`themes.xml` 设 `forceDarkAllowed="false"` 与透明状态栏/导航栏）；桌面应用图标采用 `mipmap-anydpi-v26` 自适应矢量图标（`ic_launcher_foreground.xml` 居中极简快递纸箱线稿，浅色白底炭黑线、深色黑底纯白线）。
+应用整体支持跟随系统深/浅色模式自动切换（Compose 入口读取 `isSystemInDarkTheme()` 切换 `PickupCodeTheme`，`themes.xml` 设 `forceDarkAllowed="false"` 与透明状态栏/导航栏）；桌面应用图标采用 `mipmap-anydpi-v26` 纯原生 XML 自适应矢量图标，内置「原研哉（默认）」与「蒙德里安」两套风格，可在设置页动态切换。
 
 ### 3.1 调色板（`Color.kt` & `Theme.kt`）
 - **主功能色（Light / Dark）**：
@@ -162,12 +168,12 @@ app/src/main/
   - 全局卡片（`OuterCardShape`）、内嵌子卡（`InnerCardShape`）、按钮与标签（`SmallElementShape` / `MicroElementShape`）以及分享清单长图卡片均统一采用三段 `AppleContinuousCornerShape` / `buildAndroidAppleContinuousRectPath`，且 `liquidGlass` 与 `liquidGlassInnerCard` 在 `drawWithCache` `onDrawBehind` 中直接绘制抗锯齿填充与内缩全宽同心折射描边，再执行内容 `.clip(shape)`（`OutlinedTextField` 保留 `RoundedCornerShape` 以确保 Material 3 标签缺口描边无异常）。
   - 桌面小组件同样调用 `loadAppleRoundedIconBitmapForWidget` 对五枚全出血品牌图标按 `inSampleSize` 降采样后使用 `BitmapShader` + `ANTI_ALIAS_FLAG` 三段 Apple Squircle 路径渲染为高清无锯齿 `Bitmap`（`144px`）。
 
-### 3.2.1 自适应矢量桌面图标与自定义 Canvas 矢量精确规范
-1. **自适应矢量图标（`ic_launcher.xml` & `ic_launcher_round.xml`）**：均使用 `<adaptive-icon>` 同时配置 `<background android:drawable="@color/launcher_icon_bg" />`、`<foreground android:drawable="@drawable/ic_launcher_foreground" />` 与 `<monochrome android:drawable="@drawable/ic_launcher_foreground" />`。
-   - 颜色自动切换：`values/colors.xml` 设 `launcher_icon_bg = #FFFFFFFF`、`launcher_icon_fg = #FF1C1F23`、`app_window_bg = #FFEEF2F9`；`values-night/colors.xml` 设 `launcher_icon_bg = #FF000000`、`launcher_icon_fg = #FFFFFFFF`、`app_window_bg = #FF0B0D13`（`themes.xml` 设 `forceDarkAllowed = false`）。
-   - `ic_launcher_foreground.xml`（`108dp × 108dp`，`viewport 108×108`）：
-     - 快递盒外框与 Y 型折线（`strokeColor="@color/launcher_icon_fg"`, `strokeWidth="4.0"`, `butt/miter`）：`M54,27.5 L76.95,40.75 L76.95,67.25 L54,80.5 L31.05,67.25 L31.05,40.75 Z M31.05,40.75 L54,54 L76.95,40.75 M54,54 L54,80.5`
-     - 顶部斜跨至右前立面胶带条（`fillColor="@color/launcher_icon_fg"`）：`M40.325,35.396 L44.725,32.855 L67.675,46.105 L67.675,57.605 L63.275,60.146 L63.275,48.646 Z`
+### 3.2.1 双风格自适应矢量桌面图标与动态切换规范
+1. **双套原生 `VectorDrawable` 自适应图标**：
+   - 背景统一为纯白 `@color/launcher_icon_bg`（浅/深色均为 `#FFFFFFFF`），`<monochrome>` 统一指向极简线稿 `@drawable/ic_launcher_foreground` 以完美兼容 Android 13+ 主题单色图标。
+   - **原研哉（默认，`ic_launcher.xml` / `ic_launcher_round.xml`）**：前景指向 `ic_launcher_foreground_hara.xml`（低饱和原生瓦楞牛皮三面色块 `#E6BC8E` / `#CC8E55` / `#A36736` + 纯白/和纸暖白封带，全锐角极简纯矢量）。
+   - **蒙德里安（可选，`ic_launcher_mondrian.xml` / `ic_launcher_mondrian_round.xml`）**：前景指向 `ic_launcher_foreground_mondrian.xml`（铬黄 `#F4C430` / 朱红 `#D63B2F` / 群青 `#1E4E8C` + 连贯折面微灰封带 + 严格尖角炭黑网格 `#1A1A1A`）。
+   - **动态切换（`AppIconManager.kt`）**：`MainActivity` 常驻 `enabled="true"`（保障所有桌面小组件点击跳转永不失效），两套桌面入口分别挂载于 `.MainActivityHaraAlias`（默认启用）与 `.MainActivityMondrianAlias`；切换时严格遵循「先 `ENABLE` 目标 alias，再 `DISABLE` 其余 alias + `PackageManager.DONT_KILL_APP`」，并直接以 `PackageManager` 为唯一状态源。
 2. **自定义 Canvas 矢量图标坐标**：
    - 首页转发图标 `ForwardArrowIcon(15.dp)`：`tipX = 0.88w`、`tipY = 0.38h`；曲线主干从 `(0.12w, 0.84h)` 经控制点 `(0.14w, 0.44h)`、`(0.42w, tipY)` 至 `(tipX, tipY)`；箭头 `(0.58w, 0.14h) -> (tipX, tipY) -> (0.58w, 0.62h)`，圆角线宽 `1.9.dp`。
    - 设置页返回图标（`16.dp` 居中于 `36.dp` 圆圈）：以几何中心 `(0.5w, 0.5h)` 对称绘制 `<`：`(0.68w, 0.16h) -> (0.32w, 0.50h) -> (0.68w, 0.84h)`，圆角线宽 `2.3.dp`。
@@ -205,21 +211,23 @@ app/src/main/
 - `BackHandler` 优先级：处于设置页时按返回退出设置页；处于 `SHARE_SELECT` 时按返回退出分享模式；处于 `PICKUP_SELECT` 时按返回清空当前普通勾选。
 
 ### 4.2 身份码 / 取件码快捷入口（`IdentityCodeBannersSection`）
-设置页中有 6 个独立开关，固定按 **菜鸟APP → 菜鸟身份码 → 淘宝身份码 → 拼多多取件码 → 京东身份码 → 抖音订单** 顺序排列：默认开启除「菜鸟身份码」外的全部 5 项（菜鸟APP、淘宝身份码、拼多多取件码、京东身份码、抖音订单默认开启；菜鸟身份码默认关闭）。
+设置页中有 7 个独立开关，默认按 **菜鸟APP → 菜鸟身份码 → 淘宝身份码 → 拼多多取件码 → 京东身份码 → 京东订单 → 抖音订单** 顺序排列（支持长按拖动自定义排序，全端实时同步）；默认开启菜鸟APP、淘宝身份码、拼多多取件码、京东身份码与抖音订单，菜鸟身份码与京东订单默认关闭。菜鸟与京东入口共用原版应用图标并通过右下角极简角标区分，同时支持在「显示与操作」中开启「共用原图标」隐藏角标。
 1. **开启 0 个**：隐藏入口区块。
 2. **开启 1 个（完整单栏 Banner）**：
    - `liquidGlass(OuterCard, tintColor = brandPrimary)`，水平内边距 `18.dp`、垂直 `14.dp`，按压缩放 `0.97f`。
-   - 左侧 `AppBrandIcon(46.dp)` + 标题 + 浅底标签（菜鸟APP 显示 `快捷打开`，其余显示 `扫码出库`）+ 副标题 + 右侧品牌渐变 `打开 >` 按钮。
-3. **开启 2～5 个（无框对称图标模式 `CompactIdentityCodeBar`）**：
+   - 左侧 `AppBrandIcon(46.dp)` + 标题 + 浅底标签 + 副标题 + 右侧品牌渐变 `打开 >` 按钮。
+3. **开启 2～7 个（无框对称图标模式 `CompactIdentityCodeBar`）**：
    - 整个外框 `liquidGlass(OuterCard)`，左上角统一显示小标题 **`身份码/取件码`**（`titleMedium`）。
-   - 下方直接以 `Arrangement.SpaceEvenly` 等距对称排布 2～5 枚无外框的原生 Apple 连续圆角 `AppBrandIcon`（2～3 枚 `54.dp`、4 枚 `50.dp`、5 枚 `46.dp` 保持 360dp 屏幕宽敞留白），按压缩放 `0.91f`。
+   - 下方直接以 `Arrangement.SpaceEvenly` 等距对称排布无外框的原生 Apple 连续圆角 `AppBrandIcon`（随数量自动收敛图标尺寸保证 360dp 屏幕宽敞留白），按压缩放 `0.91f`。
 4. **Exact 启动 / DeepLink 跳转与容错逻辑**：
-   - 全部 DeepLink 跳转（应用内与桌面小组件共用 `TaobaoDeepLinkLauncher.buildDeepLinkIntent`）统一附加 `Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP`，确保淘宝 / 拼多多 / 京东已在后台运行时仍能正常触发路由页直达对应身份码/取件码界面（杜绝仅带 `NEW_TASK` 时系统 `START_TASK_TO_FRONT` 吞掉路由 Intent）。
-   - 菜鸟APP：通过 `PackageManager.getLaunchIntentForPackage("com.cainiao.wireless")` 直接唤起菜鸟客户端；未安装时提示 `"未检测到菜鸟客户端，请先安装后再试"`。
-   - 菜鸟身份码：优先 `tbopen://m.taobao.com/tbopen/index.html?h5Url=https://market.m.taobao.com/app/cn-yz/multi-activity/authCode.html`，失败尝试淘宝地址，指定包名 `com.taobao.taobao`。
-   - 淘宝身份码：优先 `taobao://m.taobao.com/tbopen/index.html?h5Url=https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code`，失败尝试菜鸟地址，指定包名 `com.taobao.taobao`。未安装时提示 `"未检测到淘宝客户端，请先安装后再试"`。
-   - 拼多多取件码：`pinduoduo://com.xunmeng.pinduoduo/mdkd/package`，指定包名 `com.xunmeng.pinduoduo`（异常再尝试不指定包名调起）。未安装时提示 `"未检测到拼多多客户端，请先安装后再试"`。
-   - 京东身份码：`openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22m%22%2C%22url%22%3A%22https%3A%2F%2Fconvenient-h5.jd.com%2FidentityCode%3Fchannel%3Dxueshengjirukou%22%7D`，指定包名 `com.jingdong.app.mall`（异常再尝试不指定包名调起）。未安装时提示 `"未检测到京东客户端，请先安装后再试"`。
+   - 全部 DeepLink 跳转（应用内与桌面小组件共用 `TaobaoDeepLinkLauncher.buildDeepLinkIntent`）统一附加 `Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP`，确保客户端已在后台运行时仍能正常触发路由页直达对应界面。
+   - 菜鸟APP：通过 `PackageManager.getLaunchIntentForPackage("com.cainiao.wireless")` 唤起菜鸟客户端。
+   - 菜鸟身份码：优先 `tbopen://m.taobao.com/tbopen/index.html?h5Url=https://market.m.taobao.com/app/cn-yz/multi-activity/authCode.html`，指定包名 `com.taobao.taobao`。
+   - 淘宝身份码：优先 `taobao://m.taobao.com/tbopen/index.html?h5Url=https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code`，指定包名 `com.taobao.taobao`。
+   - 拼多多取件码：`pinduoduo://com.xunmeng.pinduoduo/mdkd/package`，指定包名 `com.xunmeng.pinduoduo`（异常回退无包名调起）。
+   - 京东身份码：`openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22m%22%2C%22url%22%3A%22https%3A%2F%2Fconvenient-h5.jd.com%2FidentityCode%3Fchannel%3Dxueshengjirukou%22%7D`，指定包名 `com.jingdong.app.mall`（异常回退无包名调起）。
+   - 京东订单：`openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22orderlist%22%7D`，指定包名 `com.jingdong.app.mall`（异常回退无包名调起）。
+   - 抖音订单：`snssdk1128://ecom_order_list`，指定包名 `com.ss.android.ugc.aweme`（异常回退无包名调起）。
 
 ### 4.3 快递房分组卡片与快捷 `+` 添加（`StationGroupCard`）
 - **列表分组排序**：所有 `stationNumber == 0` 的待分类记录作为第一组；其余快递房严格遵循用户在设置页调整后的 `stationRules` 顺序排列。空列表时展示 `EmptyPickupStateCard`（有短信权限提示点击 `+` 添加，无权限引导授权短信）。
@@ -237,7 +245,7 @@ app/src/main/
   1. 左侧 `28.dp` 圆形勾选框（普通选中平滑过渡绿色 + `checkScale = 1.08f` 弹簧缩放与对勾弹性显隐；分享模式填充主题蓝；点击即切换选中状态）。
   2. 中部纵向 `Column`：上方为等宽特粗单行 `item.code`；下方 `4.dp` 为 `MicroElementShape` 可点击商品备注栏（未备注显示主题色「点击备注商品 + 编辑图标」，已备注显示商品名称 + 编辑图标）。
   3. 右侧 `36.dp` 圆形 `⋮` 竖点按钮（点击弹出 `RawMessageDetailDialog` 查看完整短信与修改归属快递房，手动指定的快递房通过 `[MANUAL_STATION]` 标记锁定，后续修改规则或重扫短信绝不误覆盖）。
-  - 长按卡片（`onLongClick`）弹出 `LongPressQuickActionDialog` 快捷选择「已取」或「删除」；在分享模式下点击卡片任意非菜单区域即可直接切换勾选状态。
+  - 长按卡片（`onLongClick`）弹出 `LongPressQuickActionDialog` 快捷选择「复制」「编辑」或「删除」（点「编辑」直接打开详情编辑弹窗）；在分享模式下点击卡片任意非菜单区域即可直接切换勾选状态。
 
 ### 4.5 底部悬浮交互栏（`HomeBottomFloatingBar`）
 悬浮于主页底端（距底导航栏 `16.dp`），左右内边距 `20.dp`，圆形按钮统一 `60.dp`，带 `12.dp` 同色投影与 `1.dp` 半透明白边：
@@ -252,35 +260,30 @@ app/src/main/
 ### 4.6 中心弹性弹窗（`HomeDialogs.kt`）
 全部弹窗外层统一采用 `SpringGlassDialog`：屏幕正中心 `TransformOrigin.Center` 从 `0.90f -> 1f` 无过冲弹簧放大（`DampingRatioNoBouncy, StiffnessMedium`）+ `140ms` 淡入，支持 `imePadding()`。
 
-1. **`RawMessageDetailDialog`**：顶部显示快递房徽章、大字取件码、创建时间与关闭 `×`；中间展示「原始短信全文」文本框及横向滚动的「归属快递房」快速切换胶囊；底部左侧红色「删除」，右侧「备注商品」与「完成」。
-2. **`EditProductRemarkDialog`**：单行输入商品备注（限 30 字），若原备注非空则底部额外提供「清空备注」文字按钮。
+1. **`RawMessageDetailDialog`**：顶部显示快递房徽章、创建时间与关闭 `×`；正文提供可编辑取件码输入框、横向滚动的「归属快递房」快速切换胶囊（始终保持圆点占位防宽度跳变）、内联「商品备注」输入框，以及仅在存在真实短信原文时展示的「原始短信全文」文本框（手动录入无原始短信不展示）；底部左侧红色「删除」，右侧「保存」。
+2. **`EditProductRemarkDialog`**：单行输入商品备注（限 30 字），若原备注非空则底部额外提供「清空备注」文字按钮（用户手动清空备注标记 `isCustomRemark = true`，后续短信重扫绝不误回填）。
 3. **`AddOrPastePickupDialog`**：固定最小高度 `248.dp`，仅含两个页签 **`手动输入取件码`** 与 **`粘贴短信解析`**（默认选中前者），支持从特定快递房 `+` 打开时传入 `initialStationNumber`：
    - 页签 1：输入取件码（限 20 字）、`LazyRow` 选择快递房（自动滚动至预设快递房；若从待分类打开则首项附带 `？ 待分类`）、选填商品备注（限 24 字）。
    - 页签 2：输入/粘贴短信全文（`4~5` 行高）；入库时若有 `preferredStationNumber`，直接覆盖归入该快递房。
-4. **`LongPressQuickActionDialog`**：居中大字展示取件码与备注（如有），下方并排等宽绿色「已取」与红色「删除」大按钮。
+4. **`LongPressQuickActionDialog`**：居中大字展示取件码与备注（如有），下方并排等宽「复制」「编辑」「删除」按钮。
 5. **`SmsOnboardingPermissionDialog`**：首次打开分步权限引导弹窗。Android 15/16 侧载触发受限设置时，先根据当前系统 ROM（OriginOS / HyperOS / ColorOS / MagicOS / HarmonyOS / One UI / Flyme / Android）展示清晰操作步骤并一键跳转系统应用信息页；返回检测到解除后通过 `AnimatedContent` 丝滑过渡到第 2 步小白友好短信读取权限说明并触发授权；若已授予短信权限则永不再弹出。
 6. **`SharePickupMethodDialog`**：
-   - **仅保留「以图片分享」卡片**，标题为 `以图片分享`（加载时显示 `正在准备清单图片...`），**卡片内不再展示下方的「生成高清分组清单长图……」这行小字**。
-   - 卡片下方紧接一行可勾选开关按钮：左侧 `22.dp` 圆形复选框，未勾选时（默认）显示 **`不分享备注`**（右侧灰字 `图片中不附带备注`），勾选后显示 **`分享备注`**（右侧灰字 `图片中附带商品备注`）。
-   - 点击「以图片分享」后在 `Dispatchers.IO` 调用 `PickupShareHelper.launchImageShare` 绘制 `1080px` 宽高清液态玻璃 PNG 长图，清理旧缓存并存入 `cacheDir/shared_images/`，通过 `FileProvider` 附带 `ClipData.newUri` 与 `FLAG_GRANT_READ_URI_PERMISSION` 调起系统分享弹窗（可直接发送微信）。分享成功后自动退出分享模式或清空普通勾选态。
-   - **长图精确绘制规范（`PickupShareHelper.renderShareBitmap`）**：画布宽 `1080px`，渐变底色 `0xFFF3F7FD -> 0xFFE9F0FA -> 0xFFF4F7FC` + 左上柔和蓝色径向光晕；外边距 `outerPad = 56f`、卡片内边距 `36f / 30f`、组间 `28f`、行间 `18f`；头部展示 `待取快递清单`（`54f` Bold）、`生成时间 MM-dd HH:mm`（`28f`）及蓝色 `共 N 件` 胶囊；各快递房白底描边圆角卡片内依次显示圆圈序号、名称、`N 件` 胶囊与自然排序的取件码行（`isPickedUp == false`；仅 `includeRemarks && productName.isNotBlank()` 时展示备注且单行高度为 `114f`，否则 `76f`，**不绘制「已到 N 天」标签**）；底部水印 `取件码 · 纯本地离线生成`。
+   - **仅保留「以图片分享」卡片**，标题为 `以图片分享`（加载时显示 `正在准备清单图片...`）。
+   - 仅当已勾选包裹中至少有一件含商品备注时，卡片下方显示可勾选开关「**不分享商品备注**」（默认勾选隐藏备注）；若所选包裹均无备注则自动隐藏该选项。
+   - 点击「以图片分享」后在 `Dispatchers.IO` 调用 `PickupShareHelper.launchImageShare` 绘制 `1080px` 宽高清浅/深色自适应分组长图（严格匹配当前系统主题与主界面配色），清理旧缓存并存入 `cacheDir/shared_images/`，通过 `FileProvider` 调起系统分享弹窗。分享成功后自动退出分享模式或清空普通勾选态。
 
 ---
 
 ## 5. 设置页与功能细节（`SettingsScreen.kt`）
 
-从主页向右滑动/渐显打开设置页（`tween(180ms, FastOutSlowInEasing)`：主页透明渐隐并左移 `24.dp`，设置页渐显并从右 `32.dp` 归位）。
+主页与设置页通过底栏或顶栏点击平滑淡入淡出切换（不启用手势横向滑动切换页面，避免与列表及开关手势冲突）。
 
 1. **顶部栏**：左侧 `36.dp` 圆形浅灰底返回按钮（内部以 `Canvas` 在圆心严格对称绘制 `<` 符号），右侧静态展示「设置」标题。
-2. **历史包裹卡片**：点击弹出 `PickedUpHistoryDialog` 列表，永久保存全部已取包裹记录，按取件时间倒序展示，每条支持「恢复」回待取列表或彻底「删除」。
-3. **权限卡片**：未开短信读取权限时展示「短信读取权限未开启 -> 开启权限」（已授权后自动隐藏；无通知与桌面角标权限卡片）。
-4. **识别规则卡片（支持默认 1～8 号、长按拖动排序与口令分享）**：
-   - 标题栏右侧提供 `添加快递房` 蓝胶囊与 `重置` 灰胶囊（点击「重置」先弹出 `ResetStationRulesConfirmDialog` 二次确认防误触，确认后清除 DataStore 恢复默认 1～8 号）。
-   - 下方提供并排 `导出规则口令` / `导入规则口令`（导出格式为 `【取件码识别规则】` + JSON 数组并自动写入系统剪贴板；导入支持识别并校验任意含 JSON 数组的口令文本）。
-   - 规则列表支持 **`detectDragGesturesAfterLongPress`** 长按整行平滑拖拽重排（`scale = 1.03f` + 跨越行高 `0.55f` 时交换并触发轻震动反馈，松手即持久化排序并自动重算首页分组顺序与重分类待取件）。
-   - 每行右侧配置圆形笔按钮（编辑弹窗内可修改显示名称、数字序号 `1~20` 或留空为实心圆、新增或点击 `×` 删除匹配关键词，点击「保存」即使文本框有未点添加的关键词也会一并自动收纳保存，并立即调用 `reapplyStationRules`）及圆形删除按钮（删除后原先属于该号房的待取件按新规则重分类或进入待分类）。
-5. **身份码跳转链路卡片**：按 **菜鸟APP → 菜鸟身份码 → 淘宝身份码 → 拼多多取件码 → 京东身份码** 固定顺序独立控制五大开关，每个开关行左侧均使用原生抗锯齿 Apple 连续圆角 `AppBrandIcon(32.dp)`，同时与桌面 4×4 小组件顶栏快捷图标实时联动。
-6. **关于 / 检查更新 / 支持**：展示当前版本号与 GitHub 开源主页入口，提供 GitHub Release 与蓝奏云（自动复制密码 `43tf`）双更新渠道，以及支付宝扫码支持海报（支持一键保存至系统相册）。
+2. **取件码排序方式**：Segmented 分段控件支持按「名称」（自然货架号升序）或「到站时间」排序。
+3. **显示与操作**：Apple Inset Grouped 卡片内含「快递房收起功能」「快递房一键已取」「桌面组件显示商品备注」「共用原图标」4 项开关（行间配 `AppleInsetDivider`）及底部并排双卡「**应用图标**」选择器（支持实时预览并一键在「原研哉」与「蒙德里安」间切换桌面图标）。
+4. **身份码/取件码**：按可拖拽排序列表独立控制 7 路平台入口的显隐与全端顺序，与桌面小组件实时联动（按住开关区域不触发拖拽）。
+5. **首页布局顺序 & 识别规则**：支持调整首页区块顺序；识别规则支持默认 1～8 号、模拟测试、长按拖拽排序、自定义关键词与剪贴板口令导入导出。
+6. **历史包裹 / 权限卡片 / 关于与支持**：永久本地历史包裹搜索与一键恢复；未授权短信时置顶引导；提供 GitHub Release 与蓝奏云（自动复制提取码 `43tf`）双更新入口及支付宝支持海报保存。
 
 ---
 
@@ -333,8 +336,11 @@ app/src/main/
    - **非受限状态（Android 10~14 或已解除）**：直接展示单步小白友好的「授权短信读取权限」引导弹窗。
 4. 完成授权或点击「暂不设置」后，若 `!settings.stationCountPrompted`，自动衔接展示 `StationCountSetupDialog`。
 
-### 7.2 桌面液态玻璃小组件（`PickupWidgetProvider` & `PickupWidgetService`）
-- **布局与外观**：严格锁定 `4×4` 尺寸（`minWidth=296dp`、`minHeight=296dp`、`targetCellWidth=4`、`targetCellHeight=4`、`resizeMode="none"`），圆角 `24dp` 磨砂渐变外框（支持浅/深色 `values`/`values-night` 资源），使用 `@android:id/background` 适配系统桌面容器，`ListView` 包裹在 `FrameLayout(0dp, weight=1)` 内；内部列表行 `widget_item_root` 采用固定 `56dp` 行高（`14dp` 浅层圆角背景）并统一使用 `dp` 字号与 `TypedValue.COMPLEX_UNIT_DIP` 显式锁定。
-- **零抖动列表更新**：Android 12+（`API >= 31`）使用单一 `RemoteViews` + `RemoteViews.RemoteCollectionItems` 原子更新列表数据，所有后台查询均在 `goAsync()` 协程中完成。
-- **顶部身份码直达图标（跟随设置开关动态显隐与自适应防误触尺寸）**：顶栏固定 `42dp` 高，按 **菜鸟APP / 菜鸟身份码 / 淘宝身份码 / 拼多多取件码 / 京东身份码** 顺序严格同步设置页「身份码跳转链路」的五个开关，且图标使用 `144px` 高清三段 Apple 连续圆角 Bitmap，并按当前开启数量自适应防误触尺寸与间距（1～3 枚为 `36dp` + 间距 `12dp`；4 枚为 `32dp` + 间距 `9dp`；5 枚为 `28dp` + 间距 `6dp`；关闭项设为 `View.GONE` 自动收起且实时刷新）。为绕过 **Android 12+ 后台启动 Activity 限制**，优先绑定直接 `PendingIntent.getActivity(...)`（菜鸟APP 经 `getLaunchIntentForPackage`，其余经 DeepLink + `setPackage`，拼多多与京东兼容无包名隐式回退）唤起对应客户端；若未检测到客户端，则回退绑定 `PendingIntent.getBroadcast` 在接收器中提示 `"未检测到...客户端"`。
-- **桌面交互与数据联动**：点击小组件左上角标题区或空视图打开主页面；点击列表行「已取」直接在小组件后台 `goAsync()` 核销该条目并刷新全部小组件列表；数据在主页或 `SmsReceiver` 发生任何变更后亦主动调用 `PickupWidgetProvider.notifyWidgetDataChanged(context)`。
+### 7.2 7 款固定尺寸桌面小组件（`PickupWidget*Provider` & `PickupWidgetService`）
+为彻底免疫国产安卓桌面因缩放引发的拉伸变形与尺寸错报，全部 **7 款小组件** 均严格锁定 `resizeMode="none"`，采用 XML `<shape>` 圆角液态玻璃渐变外框（支持浅/深色 `values` / `values-night` 资源）与 Android 12+ `RemoteCollectionItems` 原子刷新，并配备 1:1 扁平无 `<include>` 系统选择器预览图：
+
+1. **4×4 全能双列（`PickupWidgetProvider` / `pickup_widget_info.xml`）**：`296×296dp`；顶栏含计数标题与 7 路自适应平台大图标（`192px` Apple 连续圆角 Bitmap 缓存，优先 `PendingIntent.getActivity` 直达），下方为左右等宽双列独立取件码卡片（`widget_pickup_item_two_col.xml`）配「已取」一键核销按钮。
+2. **4×3 纯净双列（`PickupWidget4x3Provider` / `pickup_widget_4x3_info.xml`）** & **4×2 纯净双列（`PickupWidgetCompactProvider` / `pickup_widget_compact_info.xml`）**：隐藏快捷图标，仅保留简洁标题栏与全宽左右双列独立取件码卡片。
+3. **3×3 纯净单列（`PickupWidget3x3Provider` / `pickup_widget_3x3_info.xml`）** & **3×2 纯净单列（`PickupWidget3x2Provider` / `pickup_widget_3x2_info.xml`）**：专为 3 格宽度桌面设计，采用同快递房无缝合并单列卡片与「已取」胶囊按钮。
+4. **4×1 快捷栏（`PickupWidgetShortcutProvider` / `pickup_widget_shortcut_info.xml`）** & **3×1 快捷栏（`PickupWidgetShortcut3x1Provider` / `pickup_widget_shortcut_3x1_info.xml`）**：仅保留平台直达大图标，按启用数量使用固定防裁切大图标阶梯（4×1：`54/52/46/40dp`；3×1：`52/46/38/32/27dp`）。
+5. **双向实时联动**：点击小组件空白/标题区打开 `MainActivity`（独立常驻，不受动态图标切换影响）；点击任意卡片「已取」在 `goAsync()` 后台核销并原子刷新全部 7 款小组件。
