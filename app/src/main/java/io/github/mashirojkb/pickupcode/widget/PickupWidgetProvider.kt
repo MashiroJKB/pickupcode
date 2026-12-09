@@ -48,12 +48,11 @@ internal data class WidgetBrandIconCache(
             !douyin.isRecycled
 }
 
-internal data class SplitSidebarGridSpec(
-    val columnsPerRow: Int,
-    val iconSizeDp: Float,
-    val horizontalGapDp: Float,
-    val verticalGapDp: Float
-)
+internal enum class WidgetDisplayMode {
+    STANDARD_4X4_TWO_COL,
+    PURE_TWO_COL,
+    PURE_SINGLE_COL
+}
 
 internal data class ShortcutBarLayoutSpec(
     val iconSizeDp: Float,
@@ -61,10 +60,11 @@ internal data class ShortcutBarLayoutSpec(
 )
 
 /**
- * 桌面 Apple iOS 26 小组件 Provider（4×4 标准顶栏版，并与 4×2 左右分栏紧凑版共享同步刷新管线）：
- * - 4×4 严格锁定 targetCellWidth=4, targetCellHeight=4, minWidth/minHeight=296dp, resizeMode=none；
- * - 4×4 顶栏提供 Apple Squircle 品牌快捷入口，下方同快递房合并为 14dp 同心卡片并支持一键「已取」；
- * - 4×2 采用左右分栏布局（左栏最多 2 列品牌快捷入口 + 右栏同快递房合并卡片），双尺寸核销实时双向同步。
+ * 桌面 Apple iOS 26 小组件总管 Provider（4×4 标准顶栏双列版，并统一驱动 7 款固定尺寸小组件同步刷新）：
+ * - 全部 7 款组件均锁定 resizeMode="none"，免疫国产桌面非法改写尺寸；
+ * - 宽度 4 列表组件（4×4 / 4×3 / 4×2）统一采用双列独立等宽卡片 + 右上角圆形 ✓ 核销按钮；
+ * - 宽度 3 列表组件（3×3 / 3×2）采用单列合并卡片 + 右侧圆形 ✓ 核销按钮；
+ * - 4×1 / 3×1 快捷跳转栏独立固定大图标尺寸，7 款组件数据核销实时同步。
  */
 class PickupWidgetProvider : AppWidgetProvider() {
 
@@ -224,13 +224,13 @@ class PickupWidgetProvider : AppWidgetProvider() {
                     val appContext = context.applicationContext
                     WidgetBrandIconCache(
                         useOriginalBrandIcons = useOriginalBrandIcons,
-                        cainiaoApp = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO_APP, 144, useOriginalBrandIcons),
-                        cainiao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO, 144, useOriginalBrandIcons),
-                        taobao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.TAOBAO, 144, useOriginalBrandIcons),
-                        pinduoduo = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.PINDUODUO, 144, useOriginalBrandIcons),
-                        jd = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD, 144, useOriginalBrandIcons),
-                        jdOrder = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD_ORDER, 144, useOriginalBrandIcons),
-                        douyin = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.DOUYIN, 144, useOriginalBrandIcons)
+                        cainiaoApp = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO_APP, 192, useOriginalBrandIcons),
+                        cainiao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO, 192, useOriginalBrandIcons),
+                        taobao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.TAOBAO, 192, useOriginalBrandIcons),
+                        pinduoduo = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.PINDUODUO, 192, useOriginalBrandIcons),
+                        jd = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD, 192, useOriginalBrandIcons),
+                        jdOrder = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD_ORDER, 192, useOriginalBrandIcons),
+                        douyin = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.DOUYIN, 192, useOriginalBrandIcons)
                     ).also { cachedIcons = it }
                 }
             }
@@ -330,25 +330,37 @@ class PickupWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int,
             snapshot: WidgetSnapshot,
             pendingCount: Int,
-            isCompact: Boolean = false
+            mode: WidgetDisplayMode = WidgetDisplayMode.STANDARD_4X4_TWO_COL
         ) {
-            val brandIcons = getCachedBrandIcons(context, snapshot.useOriginalBrandIcons)
-            val views = if (isCompact) {
-                buildCompactWidgetRemoteViews(
-                    context = context,
-                    appWidgetId = appWidgetId,
-                    snapshot = snapshot,
-                    pendingCount = pendingCount,
-                    brandIcons = brandIcons
-                )
-            } else {
-                buildStandardWidgetRemoteViews(
-                    context = context,
-                    appWidgetId = appWidgetId,
-                    snapshot = snapshot,
-                    pendingCount = pendingCount,
-                    brandIcons = brandIcons
-                )
+            val views = when (mode) {
+                WidgetDisplayMode.STANDARD_4X4_TWO_COL -> {
+                    val brandIcons = getCachedBrandIcons(context, snapshot.useOriginalBrandIcons)
+                    buildStandardWidgetRemoteViews(
+                        context = context,
+                        appWidgetId = appWidgetId,
+                        snapshot = snapshot,
+                        pendingCount = pendingCount,
+                        brandIcons = brandIcons
+                    )
+                }
+                WidgetDisplayMode.PURE_TWO_COL -> {
+                    buildPureListWidgetRemoteViews(
+                        context = context,
+                        appWidgetId = appWidgetId,
+                        snapshot = snapshot,
+                        pendingCount = pendingCount,
+                        isTwoColumn = true
+                    )
+                }
+                WidgetDisplayMode.PURE_SINGLE_COL -> {
+                    buildPureListWidgetRemoteViews(
+                        context = context,
+                        appWidgetId = appWidgetId,
+                        snapshot = snapshot,
+                        pendingCount = pendingCount,
+                        isTwoColumn = false
+                    )
+                }
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -362,16 +374,14 @@ class PickupWidgetProvider : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
             snapshot: WidgetSnapshot,
-            options: Bundle? = null
+            isThreeCell: Boolean = false
         ) {
             val brandIcons = getCachedBrandIcons(context, snapshot.useOriginalBrandIcons)
-            val resolvedOptions = options ?: appWidgetManager.getAppWidgetOptions(appWidgetId)
-            val widgetWidthDp = resolvedOptions?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
             val views = buildShortcutWidgetRemoteViews(
                 context = context,
                 snapshot = snapshot,
                 brandIcons = brandIcons,
-                widgetWidthDp = widgetWidthDp
+                isThreeCell = isThreeCell
             )
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
@@ -380,9 +390,14 @@ class PickupWidgetProvider : AppWidgetProvider() {
             context: Context,
             snapshot: WidgetSnapshot,
             brandIcons: WidgetBrandIconCache,
-            widgetWidthDp: Int
+            isThreeCell: Boolean
         ): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_pickup_shortcut_bar)
+            val layoutRes = if (isThreeCell) {
+                R.layout.widget_pickup_shortcut_bar_3x1
+            } else {
+                R.layout.widget_pickup_shortcut_bar
+            }
+            val views = RemoteViews(context.packageName, layoutRes)
             val openAppPendingIntent = createOpenAppPendingIntent(context)
             views.setOnClickPendingIntent(android.R.id.background, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_shortcut_empty, openAppPendingIntent)
@@ -400,11 +415,11 @@ class PickupWidgetProvider : AppWidgetProvider() {
 
             val layoutSpec = resolveShortcutBarLayout(
                 enabledCount = orderedEnabledTypes.size,
-                widgetWidthDp = widgetWidthDp
+                isThreeCell = isThreeCell
             )
             val density = context.resources.displayMetrics.density
             val hPadPx = (layoutSpec.horizontalPaddingDp * density).toInt()
-            val vPadPx = (6f * density).toInt()
+            val vPadPx = (5f * density).toInt()
             views.setViewPadding(android.R.id.background, hPadPx, vPadPx, hPadPx, vPadPx)
 
             if (orderedEnabledTypes.isEmpty()) {
@@ -412,7 +427,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(slotId, View.GONE)
                 }
                 views.setViewVisibility(R.id.widget_shortcut_empty, View.VISIBLE)
-                val emptyText = if (widgetWidthDp in 1..184) "开启快捷入口" else "前往设置开启快捷入口"
+                val emptyText = if (isThreeCell) "开启快捷入口" else "前往设置开启快捷入口"
                 views.setTextViewText(R.id.widget_shortcut_empty, emptyText)
                 views.setTextViewTextSize(R.id.widget_shortcut_empty, TypedValue.COMPLEX_UNIT_DIP, 12.5f)
                 return views
@@ -516,148 +531,86 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 isFirstVisibleShortcut = false
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val itemsBuilder = RemoteViews.RemoteCollectionItems.Builder()
-                    .setHasStableIds(true)
-                    .setViewTypeCount(WidgetRowPosition.entries.size)
-                for (row in rows) {
-                    itemsBuilder.addItem(row.stableCollectionId, buildWidgetItemRemoteViews(context, row))
-                }
-                views.setRemoteAdapter(R.id.widget_list_view, itemsBuilder.build())
-                views.setViewVisibility(
-                    R.id.widget_list_view,
-                    if (rows.isEmpty()) View.GONE else View.VISIBLE
-                )
-                views.setViewVisibility(
-                    R.id.widget_empty_view,
-                    if (rows.isEmpty()) View.VISIBLE else View.GONE
-                )
-            } else {
-                val serviceIntent = Intent(context, PickupWidgetService::class.java).apply {
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                    putExtra(EXTRA_WIDGET_COMPACT, false)
-                    data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
-                }
-                @Suppress("DEPRECATION")
-                views.setRemoteAdapter(R.id.widget_list_view, serviceIntent)
-                views.setEmptyView(R.id.widget_list_view, R.id.widget_empty_view)
-            }
-
-            val itemClickIntent = Intent(context, PickupWidgetProvider::class.java).apply {
-                action = ACTION_ITEM_CLICK
-            }
-            val itemClickPendingIntent = PendingIntent.getBroadcast(
-                context,
-                200,
-                itemClickIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            bindWidgetListAdapter(
+                context = context,
+                views = views,
+                appWidgetId = appWidgetId,
+                rows = rows,
+                isTwoColumn = true,
+                clickRequestCode = 200
             )
-            views.setPendingIntentTemplate(R.id.widget_list_view, itemClickPendingIntent)
 
             return views
         }
 
-        private fun buildCompactWidgetRemoteViews(
+        private fun buildPureListWidgetRemoteViews(
             context: Context,
             appWidgetId: Int,
             snapshot: WidgetSnapshot,
             pendingCount: Int,
-            brandIcons: WidgetBrandIconCache
+            isTwoColumn: Boolean
         ): RemoteViews {
             val rows = snapshot.rows
             val views = RemoteViews(context.packageName, R.layout.widget_pickup_code_compact)
 
-            // 4×2 左栏统计文案（遵循 Apple HIG >= 11dp 最小可读字阶与等宽数字）
+            // 4×3 / 4×2（双列）与 3×3 / 3×2（单列）共享纯净紧凑顶栏（无跳转图标）
             views.setTextViewText(R.id.widget_title, boldWidgetText("取件码"))
-            views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_DIP, 13f)
-            views.setTextViewText(R.id.widget_pending_count, boldWidgetText(pendingCount.toString()))
-            views.setTextViewTextSize(
-                R.id.widget_pending_count,
-                TypedValue.COMPLEX_UNIT_DIP,
-                when {
-                    pendingCount >= 100 -> 15f
-                    pendingCount >= 10 -> 17f
-                    else -> 19f
-                }
-            )
-            val unitLabel = if (pendingCount >= 100) "件" else "件待取"
-            views.setTextViewText(R.id.widget_pending_unit, boldWidgetText(unitLabel))
-            views.setTextViewTextSize(R.id.widget_pending_unit, TypedValue.COMPLEX_UNIT_DIP, 11f)
+            views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_DIP, 15f)
+            views.setTextViewText(R.id.widget_pending_count, boldWidgetText("$pendingCount 件待取"))
+            views.setTextViewTextSize(R.id.widget_pending_count, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
             views.setTextViewTextSize(R.id.widget_empty_view, TypedValue.COMPLEX_UNIT_DIP, 12.5f)
 
             val openAppPendingIntent = createOpenAppPendingIntent(context)
             views.setOnClickPendingIntent(android.R.id.background, openAppPendingIntent)
-            views.setOnClickPendingIntent(R.id.widget_sidebar_panel, openAppPendingIntent)
-            views.setOnClickPendingIntent(R.id.widget_header_title_area, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_header_bar, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_list_container, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_empty_view, openAppPendingIntent)
 
-            // 4×2 左栏底部品牌快捷入口：严格最多 2 列（2×1 / 2×2 / 2×3），绝不挤占右侧取件码宽度
-            val orderedEnabledTypes = snapshot.enabledIdentityTypes()
-            val rowConfigs = listOf(
-                R.id.widget_shortcut_row1 to listOf(R.id.widget_slot_0, R.id.widget_slot_1),
-                R.id.widget_shortcut_row2 to listOf(R.id.widget_slot_2, R.id.widget_slot_3),
-                R.id.widget_shortcut_row3 to listOf(R.id.widget_slot_4, R.id.widget_slot_5),
-                R.id.widget_shortcut_row4 to listOf(R.id.widget_slot_6, R.id.widget_slot_7)
+            bindWidgetListAdapter(
+                context = context,
+                views = views,
+                appWidgetId = appWidgetId,
+                rows = rows,
+                isTwoColumn = isTwoColumn,
+                clickRequestCode = if (isTwoColumn) 201 else 202
             )
-            if (orderedEnabledTypes.isEmpty()) {
-                views.setViewVisibility(R.id.widget_shortcut_grid, View.GONE)
-            } else {
-                views.setViewVisibility(R.id.widget_shortcut_grid, View.VISIBLE)
-                val gridSpec = resolveCompactSidebarGrid(orderedEnabledTypes.size)
-                for (rowIndex in rowConfigs.indices) {
-                    val (rowViewId, slotIds) = rowConfigs[rowIndex]
-                    val rowStart = rowIndex * gridSpec.columnsPerRow
-                    val rowTypes = orderedEnabledTypes.drop(rowStart).take(gridSpec.columnsPerRow)
-                    if (rowTypes.isEmpty()) {
-                        views.setViewVisibility(rowViewId, View.GONE)
-                        continue
-                    }
-                    views.setViewVisibility(rowViewId, View.VISIBLE)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && rowIndex > 0) {
-                        views.setViewLayoutMargin(
-                            rowViewId,
-                            RemoteViews.MARGIN_TOP,
-                            gridSpec.verticalGapDp,
-                            TypedValue.COMPLEX_UNIT_DIP
+
+            return views
+        }
+
+        private fun bindWidgetListAdapter(
+            context: Context,
+            views: RemoteViews,
+            appWidgetId: Int,
+            rows: List<WidgetDisplayRow>,
+            isTwoColumn: Boolean,
+            clickRequestCode: Int
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (isTwoColumn) {
+                    val pairedRows = buildTwoColumnWidgetRows(rows)
+                    val itemsBuilder = RemoteViews.RemoteCollectionItems.Builder()
+                        .setHasStableIds(true)
+                        .setViewTypeCount(1)
+                    for (pairRow in pairedRows) {
+                        itemsBuilder.addItem(
+                            pairRow.stableCollectionId,
+                            buildTwoColumnWidgetItemRemoteViews(context, pairRow)
                         )
                     }
-                    for (colIndex in slotIds.indices) {
-                        val slotViewId = slotIds[colIndex]
-                        val type = rowTypes.getOrNull(colIndex)
-                        if (type == null) {
-                            views.setViewVisibility(slotViewId, View.GONE)
-                            continue
-                        }
-                        val (bitmap, pendingIntent) = resolveShortcutBinding(context, type, brandIcons)
-                        views.setViewVisibility(slotViewId, View.VISIBLE)
-                        views.setImageViewBitmap(slotViewId, bitmap)
-                        views.setOnClickPendingIntent(slotViewId, pendingIntent)
-                        views.setContentDescription(slotViewId, type.title)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            views.setViewLayoutWidth(slotViewId, gridSpec.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
-                            views.setViewLayoutHeight(slotViewId, gridSpec.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
-                            if (colIndex > 0) {
-                                views.setViewLayoutMargin(
-                                    slotViewId,
-                                    RemoteViews.MARGIN_START,
-                                    gridSpec.horizontalGapDp,
-                                    TypedValue.COMPLEX_UNIT_DIP
-                                )
-                            }
-                        }
+                    views.setRemoteAdapter(R.id.widget_list_view, itemsBuilder.build())
+                } else {
+                    val itemsBuilder = RemoteViews.RemoteCollectionItems.Builder()
+                        .setHasStableIds(true)
+                        .setViewTypeCount(WidgetRowPosition.entries.size)
+                    for (row in rows) {
+                        itemsBuilder.addItem(
+                            row.stableCollectionId,
+                            buildCompactWidgetItemRemoteViews(context, row)
+                        )
                     }
+                    views.setRemoteAdapter(R.id.widget_list_view, itemsBuilder.build())
                 }
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val itemsBuilder = RemoteViews.RemoteCollectionItems.Builder()
-                    .setHasStableIds(true)
-                    .setViewTypeCount(WidgetRowPosition.entries.size)
-                for (row in rows) {
-                    itemsBuilder.addItem(row.stableCollectionId, buildCompactWidgetItemRemoteViews(context, row))
-                }
-                views.setRemoteAdapter(R.id.widget_list_view, itemsBuilder.build())
                 views.setViewVisibility(
                     R.id.widget_list_view,
                     if (rows.isEmpty()) View.GONE else View.VISIBLE
@@ -669,7 +622,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
             } else {
                 val serviceIntent = Intent(context, PickupWidgetService::class.java).apply {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                    putExtra(EXTRA_WIDGET_COMPACT, true)
+                    putExtra(EXTRA_WIDGET_TWO_COLUMN, isTwoColumn)
                     data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
                 }
                 @Suppress("DEPRECATION")
@@ -682,13 +635,11 @@ class PickupWidgetProvider : AppWidgetProvider() {
             }
             val itemClickPendingIntent = PendingIntent.getBroadcast(
                 context,
-                201,
+                clickRequestCode,
                 itemClickIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
             views.setPendingIntentTemplate(R.id.widget_list_view, itemClickPendingIntent)
-
-            return views
         }
 
         /**
@@ -704,74 +655,39 @@ class PickupWidgetProvider : AppWidgetProvider() {
             }
 
         /**
-         * 4×2 左栏（内容宽 62dp、内高 122dp+）最多 2 列品牌快捷入口自适应规格：
-         * - 1~2 枚：2×1（28dp，横距 6dp）
-         * - 3~4 枚：2×2（26dp，横距 6dp / 纵距 6dp）
-         * - 5~6 枚：2×3（22dp，横距 6dp / 纵距 4.5dp，总高 75dp 零裁切）
-         * - 7 枚：2×4（17dp，横距 6dp / 纵距 2.5dp，总高 75.5dp 零裁切）
-         */
-        internal fun resolveCompactSidebarGrid(enabledCount: Int): SplitSidebarGridSpec =
-            when {
-                enabledCount <= 2 -> SplitSidebarGridSpec(
-                    columnsPerRow = 2,
-                    iconSizeDp = 28f,
-                    horizontalGapDp = 6f,
-                    verticalGapDp = 0f
-                )
-                enabledCount <= 4 -> SplitSidebarGridSpec(
-                    columnsPerRow = 2,
-                    iconSizeDp = 26f,
-                    horizontalGapDp = 6f,
-                    verticalGapDp = 6f
-                )
-                enabledCount <= 6 -> SplitSidebarGridSpec(
-                    columnsPerRow = 2,
-                    iconSizeDp = 22f,
-                    horizontalGapDp = 6f,
-                    verticalGapDp = 4.5f
-                )
-                else -> SplitSidebarGridSpec(
-                    columnsPerRow = 2,
-                    iconSizeDp = 17f,
-                    horizontalGapDp = 6f,
-                    verticalGapDp = 2.5f
-                )
-            }
-
-        /**
-         * 4×1 快捷跳转栏（支持横向缩放至 2×1 / 3×1）自适应图标尺寸与外边距（dp）：
-         * - 4×1（>=255dp）：左右内边距 10dp，1~4 枚 42dp / 5 枚 40dp / 6 枚 38dp / 7 枚 34dp
-         * - 3×1（185~254dp）：左右内边距 8dp，按可用净宽自动微缩避免拥挤
-         * - 2×1（<185dp）：左右内边距 6dp，2 枚保持 42dp、3~7 枚按净宽自适应零裁切
+         * 固定 4×1 / 3×1 快捷跳转栏图标尺寸与外边距（dp），完全不依赖国产桌面可能误报的 minWidth/maxHeight：
+         * - 4×1：外边距 8dp，1~4 枚 54dp / 5 枚 52dp / 6 枚 46dp / 7 枚 40dp
+         * - 3×1：外边距 7dp，1~3 枚 52dp / 4 枚 46dp / 5 枚 38dp / 6 枚 32dp / 7 枚 27dp
          */
         internal fun resolveShortcutBarLayout(
             enabledCount: Int,
-            widgetWidthDp: Int = 296
+            isThreeCell: Boolean = false
         ): ShortcutBarLayoutSpec {
-            val safeWidth = if (widgetWidthDp > 0) widgetWidthDp.toFloat() else 296f
-            val horizontalPaddingDp = when {
-                safeWidth < 185f -> 6f
-                safeWidth < 255f -> 8f
-                else -> 10f
-            }
             val count = enabledCount.coerceAtLeast(1)
-            val baseCap = when {
-                count >= 7 -> 34f
-                count == 6 -> 38f
-                count == 5 -> 40f
-                else -> 42f
+            return if (isThreeCell) {
+                val iconSizeDp = when {
+                    count >= 7 -> 27f
+                    count == 6 -> 32f
+                    count == 5 -> 38f
+                    count == 4 -> 46f
+                    else -> 52f
+                }
+                ShortcutBarLayoutSpec(
+                    iconSizeDp = iconSizeDp,
+                    horizontalPaddingDp = 7f
+                )
+            } else {
+                val iconSizeDp = when {
+                    count >= 7 -> 40f
+                    count == 6 -> 46f
+                    count == 5 -> 52f
+                    else -> 54f
+                }
+                ShortcutBarLayoutSpec(
+                    iconSizeDp = iconSizeDp,
+                    horizontalPaddingDp = 8f
+                )
             }
-            val innerWidth = (safeWidth - horizontalPaddingDp * 2f).coerceAtLeast(48f)
-            val minGapDp = if (count >= 5) 4f else 6f
-            val maxFitPerIcon = (innerWidth - minGapDp * (count - 1)) / count
-            val hardSlotMax = (innerWidth / count).coerceAtLeast(12f)
-            val iconSizeDp = minOf(baseCap, maxFitPerIcon)
-                .coerceAtLeast(minOf(18f, hardSlotMax))
-                .coerceAtMost(42f)
-            return ShortcutBarLayoutSpec(
-                iconSizeDp = iconSizeDp,
-                horizontalPaddingDp = horizontalPaddingDp
-            )
         }
 
         private fun createDirectPackageLaunchOrFallbackPendingIntent(
@@ -876,44 +792,47 @@ class PickupWidgetProvider : AppWidgetProvider() {
             try {
                 val appContext = context.applicationContext
                 val manager = AppWidgetManager.getInstance(appContext)
-                val standardComponent = ComponentName(appContext, PickupWidgetProvider::class.java)
-                val compactComponent = ComponentName(appContext, PickupWidgetCompactProvider::class.java)
-                val shortcutComponent = ComponentName(appContext, PickupWidgetShortcutProvider::class.java)
-                val standardIds = manager.getAppWidgetIds(standardComponent) ?: intArrayOf()
-                val compactIds = manager.getAppWidgetIds(compactComponent) ?: intArrayOf()
-                val shortcutIds = manager.getAppWidgetIds(shortcutComponent) ?: intArrayOf()
-                if (standardIds.isNotEmpty() || compactIds.isNotEmpty() || shortcutIds.isNotEmpty()) {
+                val standard4x4Ids = manager.getAppWidgetIds(ComponentName(appContext, PickupWidgetProvider::class.java)) ?: intArrayOf()
+                val pure4x3Ids = manager.getAppWidgetIds(ComponentName(appContext, PickupWidget4x3Provider::class.java)) ?: intArrayOf()
+                val pure4x2Ids = manager.getAppWidgetIds(ComponentName(appContext, PickupWidgetCompactProvider::class.java)) ?: intArrayOf()
+                val pure3x3Ids = manager.getAppWidgetIds(ComponentName(appContext, PickupWidget3x3Provider::class.java)) ?: intArrayOf()
+                val pure3x2Ids = manager.getAppWidgetIds(ComponentName(appContext, PickupWidget3x2Provider::class.java)) ?: intArrayOf()
+                val shortcut4x1Ids = manager.getAppWidgetIds(ComponentName(appContext, PickupWidgetShortcutProvider::class.java)) ?: intArrayOf()
+                val shortcut3x1Ids = manager.getAppWidgetIds(ComponentName(appContext, PickupWidgetShortcut3x1Provider::class.java)) ?: intArrayOf()
+
+                val hasAnyWidget = standard4x4Ids.isNotEmpty() ||
+                    pure4x3Ids.isNotEmpty() ||
+                    pure4x2Ids.isNotEmpty() ||
+                    pure3x3Ids.isNotEmpty() ||
+                    pure3x2Ids.isNotEmpty() ||
+                    shortcut4x1Ids.isNotEmpty() ||
+                    shortcut3x1Ids.isNotEmpty()
+
+                if (hasAnyWidget) {
                     runBlocking(Dispatchers.IO) {
                         widgetUpdateMutex.withLock {
                             val snapshot = loadWidgetSnapshot(appContext)
                             val count = snapshot.totalPendingCount
-                            for (id in standardIds) {
-                                updateAppWidgetWithSnapshot(
-                                    context = appContext,
-                                    appWidgetManager = manager,
-                                    appWidgetId = id,
-                                    snapshot = snapshot,
-                                    pendingCount = count
-                                )
+                            for (id in standard4x4Ids) {
+                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.STANDARD_4X4_TWO_COL)
                             }
-                            for (id in compactIds) {
-                                updateAppWidgetWithSnapshot(
-                                    context = appContext,
-                                    appWidgetManager = manager,
-                                    appWidgetId = id,
-                                    snapshot = snapshot,
-                                    pendingCount = count,
-                                    isCompact = true
-                                )
+                            for (id in pure4x3Ids) {
+                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_TWO_COL)
                             }
-                            for (id in shortcutIds) {
-                                updateShortcutWidgetWithSnapshot(
-                                    context = appContext,
-                                    appWidgetManager = manager,
-                                    appWidgetId = id,
-                                    snapshot = snapshot,
-                                    options = manager.getAppWidgetOptions(id)
-                                )
+                            for (id in pure4x2Ids) {
+                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_TWO_COL)
+                            }
+                            for (id in pure3x3Ids) {
+                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_SINGLE_COL)
+                            }
+                            for (id in pure3x2Ids) {
+                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_SINGLE_COL)
+                            }
+                            for (id in shortcut4x1Ids) {
+                                updateShortcutWidgetWithSnapshot(appContext, manager, id, snapshot, isThreeCell = false)
+                            }
+                            for (id in shortcut3x1Ids) {
+                                updateShortcutWidgetWithSnapshot(appContext, manager, id, snapshot, isThreeCell = true)
                             }
                         }
                     }

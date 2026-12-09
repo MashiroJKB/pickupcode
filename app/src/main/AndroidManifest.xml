@@ -55,12 +55,37 @@
             android:exported="true"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize"
-            tools:ignore="LockedOrientationActivity">
+            tools:ignore="LockedOrientationActivity" />
+
+        <!-- 默认桌面图标入口：原研哉（M2 原生瓦楞牛皮） -->
+        <activity-alias
+            android:name=".MainActivityHaraAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <!-- 可选桌面图标入口：蒙德里安（D2-A 经典三原色构图） -->
+        <activity-alias
+            android:name=".MainActivityMondrianAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_mondrian"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_mondrian_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- 新短信到达广播接收器 -->
         <receiver
@@ -72,7 +97,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- 桌面小组件（4×4 标准版） -->
+        <!-- 桌面小组件（4×4 全能双列版） -->
         <receiver
             android:name=".widget.PickupWidgetProvider"
             android:exported="true"
@@ -93,7 +118,33 @@
                 android:resource="@xml/pickup_widget_info" />
         </receiver>
 
-        <!-- 桌面小组件（4×2 左右分栏紧凑版） -->
+        <!-- 桌面小组件（4×3 纯净双列版） -->
+        <receiver
+            android:name=".widget.PickupWidget4x3Provider"
+            android:exported="true"
+            android:label="@string/widget_4x3_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pickup_widget_4x3_info" />
+        </receiver>
+
+        <!-- 桌面小组件（3×3 纯净单列版） -->
+        <receiver
+            android:name=".widget.PickupWidget3x3Provider"
+            android:exported="true"
+            android:label="@string/widget_3x3_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pickup_widget_3x3_info" />
+        </receiver>
+
+        <!-- 桌面小组件（4×2 纯净双列版） -->
         <receiver
             android:name=".widget.PickupWidgetCompactProvider"
             android:exported="true"
@@ -106,7 +157,20 @@
                 android:resource="@xml/pickup_widget_compact_info" />
         </receiver>
 
-        <!-- 桌面小组件（4×1 快捷跳转栏） -->
+        <!-- 桌面小组件（3×2 纯净单列版） -->
+        <receiver
+            android:name=".widget.PickupWidget3x2Provider"
+            android:exported="true"
+            android:label="@string/widget_3x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pickup_widget_3x2_info" />
+        </receiver>
+
+        <!-- 桌面小组件（4×1 固定快捷跳转栏） -->
         <receiver
             android:name=".widget.PickupWidgetShortcutProvider"
             android:exported="true"
@@ -117,6 +181,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pickup_widget_shortcut_info" />
+        </receiver>
+
+        <!-- 桌面小组件（3×1 固定快捷跳转栏） -->
+        <receiver
+            android:name=".widget.PickupWidgetShortcut3x1Provider"
+            android:exported="true"
+            android:label="@string/widget_shortcut_3x1_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pickup_widget_shortcut_3x1_info" />
         </receiver>
 
         <service

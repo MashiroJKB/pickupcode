@@ -7,8 +7,8 @@
     android:baselineAligned="false"
     android:gravity="center"
     android:orientation="horizontal"
-    android:paddingHorizontal="10dp"
-    android:paddingVertical="6dp">
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="5dp">
 
     <FrameLayout
         android:id="@+id/widget_shortcut_slot_0"
@@ -19,7 +19,7 @@
         <ImageView
             android:id="@+id/widget_shortcut_icon_0"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口1"
             android:foreground="@drawable/widget_icon_ripple"
@@ -36,7 +36,7 @@
         <ImageView
             android:id="@+id/widget_shortcut_icon_1"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口2"
             android:foreground="@drawable/widget_icon_ripple"
@@ -53,7 +53,7 @@
         <ImageView
             android:id="@+id/widget_shortcut_icon_2"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口3"
             android:foreground="@drawable/widget_icon_ripple"
@@ -70,7 +70,7 @@
         <ImageView
             android:id="@+id/widget_shortcut_icon_3"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口4"
             android:foreground="@drawable/widget_icon_ripple"
@@ -87,7 +87,7 @@
         <ImageView
             android:id="@+id/widget_shortcut_icon_4"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口5"
             android:foreground="@drawable/widget_icon_ripple"
@@ -105,7 +105,7 @@
         <ImageView
             android:id="@+id/widget_shortcut_icon_5"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口6"
             android:foreground="@drawable/widget_icon_ripple"
@@ -123,7 +123,7 @@
         <ImageView
             android:id="@+id/widget_shortcut_icon_6"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="52dp"
             android:layout_gravity="center"
             android:contentDescription="快捷入口7"
             android:foreground="@drawable/widget_icon_ripple"

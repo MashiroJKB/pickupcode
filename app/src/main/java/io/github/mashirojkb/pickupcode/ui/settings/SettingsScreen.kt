@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Security
@@ -140,6 +141,7 @@ import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.ParseDiagnoseStatus
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.ui.components.AppBrandIcon
+import io.github.mashirojkb.pickupcode.ui.components.CONTROL_POP_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
@@ -155,6 +157,7 @@ import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleContinuousCornerShape
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
@@ -168,6 +171,8 @@ import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
+import io.github.mashirojkb.pickupcode.util.AppIconManager
+import io.github.mashirojkb.pickupcode.util.AppIconStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -232,9 +237,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.5.4" }
+            info.versionName.orEmpty().ifBlank { "3.5.5" }
         } catch (_: Exception) {
-            "3.5.4"
+            "3.5.5"
         }
     }
 
@@ -244,6 +249,9 @@ fun SettingsScreen(
     var showRuleTestDialog by remember { mutableStateOf(false) }
     var showResetRulesConfirmDialog by remember { mutableStateOf(false) }
     var showSupportPosterDialog by remember { mutableStateOf(false) }
+    var activeAppIconStyle by remember(context) {
+        mutableStateOf(AppIconManager.getActiveIconStyle(context))
+    }
 
     val itemSpacingPx = 0f
     val overdragLimitPx = remember(density) { with(density) { 6.dp.toPx() } }
@@ -391,7 +399,7 @@ fun SettingsScreen(
             }
         }
 
-        // 2. 显示与操作（快递房收起功能 + 快递房一键已取 + 桌面组件显示包裹备注）
+        // 2. 显示与操作（快递房收起功能 + 快递房一键已取 + 桌面组件显示商品备注 + 共用原图标）
         item(key = "station_collapse_toggle_card") {
             val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
             Column(
@@ -430,7 +438,7 @@ fun SettingsScreen(
                                     text = "快递房收起功能",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(1.dp))
@@ -454,6 +462,8 @@ fun SettingsScreen(
                             }
                         )
                     }
+
+                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -480,7 +490,7 @@ fun SettingsScreen(
                                     text = "快递房一键已取",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(1.dp))
@@ -504,6 +514,8 @@ fun SettingsScreen(
                             }
                         )
                     }
+
+                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -530,12 +542,12 @@ fun SettingsScreen(
                                     text = "桌面组件显示商品备注",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(1.dp))
                                 Text(
-                                    text = "关闭后桌面组件仅展示快递房与取件码",
+                                    text = "关闭后仅显示快递房与取件码",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -554,6 +566,8 @@ fun SettingsScreen(
                             }
                         )
                     }
+
+                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -580,12 +594,12 @@ fun SettingsScreen(
                                     text = "共用原图标",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(1.dp))
                                 Text(
-                                    text = "隐藏菜鸟与京东图标右下角的区分角标",
+                                    text = "隐藏菜鸟与京东的区分角标",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -603,6 +617,183 @@ fun SettingsScreen(
                                 onToggleUseOriginalBrandIcons(enabled)
                             }
                         )
+                    }
+
+                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+
+                    // 应用桌面图标切换（原研哉 M2 / 蒙德里安 D2-A）
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            AppleSettingsIconBadge(
+                                icon = Icons.Rounded.Palette,
+                                containerColor = Color(0xFFCC8E55)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "应用图标",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = "点击切换，返回桌面稍候生效",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            AppIconStyle.entries.forEach { style ->
+                                val isSelected = activeAppIconStyle == style
+                                val optionShape = remember {
+                                    AppleContinuousCornerShape(AppleCorners.InnerCard)
+                                }
+                                val optionBg by animateColorAsState(
+                                    targetValue = if (isSelected) {
+                                        blueAccent.copy(alpha = if (isDark) 0.16f else 0.09f)
+                                    } else {
+                                        if (isDark) Color(0xFF2C2C2E) else Color(0xFFF5F5F7)
+                                    },
+                                    animationSpec = tween(durationMillis = 200),
+                                    label = "app_icon_card_bg"
+                                )
+                                val optionBorder by animateColorAsState(
+                                    targetValue = if (isSelected) {
+                                        blueAccent
+                                    } else {
+                                        if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+                                    },
+                                    animationSpec = tween(durationMillis = 200),
+                                    label = "app_icon_card_border"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .background(color = optionBg, shape = optionShape)
+                                        .border(
+                                            width = if (isSelected) 1.5.dp else 0.75.dp,
+                                            color = optionBorder,
+                                            shape = optionShape
+                                        )
+                                        .clip(optionShape)
+                                        .appleBounceClick(pressedScale = 0.965f, highlightAlpha = 0.05f) {
+                                            if (activeAppIconStyle != style) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                val switched = AppIconManager.switchAppIcon(context, style)
+                                                activeAppIconStyle = style
+                                                if (switched) {
+                                                    onFeedbackMessage("已切换为「${style.displayName}」图标，返回桌面稍候生效")
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                                ) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = isSelected,
+                                        enter = scaleIn(
+                                            initialScale = 0.6f,
+                                            animationSpec = CONTROL_POP_SPRING
+                                        ) + fadeIn(tween(150)),
+                                        exit = scaleOut(
+                                            targetScale = 0.6f,
+                                            animationSpec = tween(120)
+                                        ) + fadeOut(tween(120)),
+                                        modifier = Modifier.align(Alignment.TopEnd)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .background(color = blueAccent, shape = CircleShape)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "已选中",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        val previewIconShape = remember {
+                                            AppleContinuousCornerShape(14.dp)
+                                        }
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .background(color = Color.White, shape = previewIconShape)
+                                                .border(
+                                                    width = 0.5.dp,
+                                                    color = if (isDark) {
+                                                        Color.White.copy(alpha = 0.14f)
+                                                    } else {
+                                                        Color.Black.copy(alpha = 0.08f)
+                                                    },
+                                                    shape = previewIconShape
+                                                )
+                                                .clip(previewIconShape)
+                                        ) {
+                                            Image(
+                                                painter = painterResource(id = style.foregroundDrawableRes),
+                                                contentDescription = style.displayName,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .graphicsLayer(
+                                                        scaleX = 1.44f,
+                                                        scaleY = 1.44f
+                                                    )
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.height(8.dp))
+
+                                        Text(
+                                            text = style.displayName,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(1.dp))
+                                        Text(
+                                            text = style.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

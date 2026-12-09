@@ -8,9 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
 /**
- * 4×1 极简快捷跳转桌面小组件 Provider：
- * - 默认 4×1 尺寸，支持横向自由缩放至 2×1 / 3×1（minResizeWidth=110dp, resizeMode=horizontal），高度锁定单行；
- * - 仅保留用户在「身份码/取件码」设置中启用的平台跳转图标并实时同步排序，按当前宽度自适应图标大小与间距，点击空白区域打开主应用。
+ * 4×1 固定大图标快捷跳转桌面小组件 Provider（严格锁定 4×1，resizeMode="none"）。
  */
 class PickupWidgetShortcutProvider : AppWidgetProvider() {
 
@@ -19,27 +17,7 @@ class PickupWidgetShortcutProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        if (appWidgetIds.isEmpty()) return
-        val appContext = context.applicationContext
-        val pendingResult = goAsync()
-        PickupWidgetProvider.widgetRefreshScope.launch {
-            try {
-                PickupWidgetProvider.widgetUpdateMutex.withLock {
-                    val snapshot = loadWidgetSnapshot(appContext)
-                    for (appWidgetId in appWidgetIds) {
-                        PickupWidgetProvider.updateShortcutWidgetWithSnapshot(
-                            context = appContext,
-                            appWidgetManager = appWidgetManager,
-                            appWidgetId = appWidgetId,
-                            snapshot = snapshot,
-                            options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-                        )
-                    }
-                }
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        updateFixedShortcutWidgets(context, appWidgetManager, appWidgetIds, isThreeCell = false)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -49,23 +27,59 @@ class PickupWidgetShortcutProvider : AppWidgetProvider() {
         newOptions: Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        val appContext = context.applicationContext
-        val pendingResult = goAsync()
-        PickupWidgetProvider.widgetRefreshScope.launch {
-            try {
-                PickupWidgetProvider.widgetUpdateMutex.withLock {
-                    val snapshot = loadWidgetSnapshot(appContext)
+        updateFixedShortcutWidgets(context, appWidgetManager, intArrayOf(appWidgetId), isThreeCell = false)
+    }
+}
+
+/**
+ * 3×1 固定大图标快捷跳转桌面小组件 Provider（严格锁定 3×1，resizeMode="none"）。
+ */
+class PickupWidgetShortcut3x1Provider : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        updateFixedShortcutWidgets(context, appWidgetManager, appWidgetIds, isThreeCell = true)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateFixedShortcutWidgets(context, appWidgetManager, intArrayOf(appWidgetId), isThreeCell = true)
+    }
+}
+
+private fun AppWidgetProvider.updateFixedShortcutWidgets(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetIds: IntArray,
+    isThreeCell: Boolean
+) {
+    if (appWidgetIds.isEmpty()) return
+    val appContext = context.applicationContext
+    val pendingResult = goAsync()
+    PickupWidgetProvider.widgetRefreshScope.launch {
+        try {
+            PickupWidgetProvider.widgetUpdateMutex.withLock {
+                val snapshot = loadWidgetSnapshot(appContext)
+                for (appWidgetId in appWidgetIds) {
                     PickupWidgetProvider.updateShortcutWidgetWithSnapshot(
                         context = appContext,
                         appWidgetManager = appWidgetManager,
                         appWidgetId = appWidgetId,
                         snapshot = snapshot,
-                        options = newOptions
+                        isThreeCell = isThreeCell
                     )
                 }
-            } finally {
-                pendingResult.finish()
             }
+        } finally {
+            pendingResult.finish()
         }
     }
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launcher_icon_bg">#FF000000</color>
+    <color name="launcher_icon_bg">#FFFFFFFF</color>
     <color name="launcher_icon_fg">#FFFFFFFF</color>
     <color name="app_window_bg">#FF000000</color>
     <!-- Apple iOS 26 Inset Grouped 风格桌面小组件色板（深色模式，与主界面 1:1 同源） -->
