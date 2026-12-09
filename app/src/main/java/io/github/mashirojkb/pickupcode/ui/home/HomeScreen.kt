@@ -11,11 +11,13 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -147,6 +149,7 @@ fun HomeScreen(
     showDouyinIdentityBanner: Boolean,
     useOriginalBrandIcons: Boolean = false,
     identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
+    isTabActive: Boolean = true,
     hasSmsPermission: Boolean,
     onEnterShareMode: () -> Unit,
     onConfirmShare: () -> Unit,
@@ -208,15 +211,21 @@ fun HomeScreen(
 
     var isSearchExpanded by remember { mutableStateOf(false) }
     var pendingSearchQuery by remember { mutableStateOf("") }
-    LaunchedEffect(isShareSelectionMode, selectedItemIds.isNotEmpty(), pendingItems.isEmpty()) {
-        if (isShareSelectionMode || selectedItemIds.isNotEmpty() || pendingItems.isEmpty()) {
+    LaunchedEffect(isTabActive) {
+        if (!isTabActive && isSearchExpanded) {
+            isSearchExpanded = false
+            pendingSearchQuery = ""
+        }
+    }
+    LaunchedEffect(isShareSelectionMode, pendingItems.isEmpty()) {
+        if (isShareSelectionMode || pendingItems.isEmpty()) {
             if (isSearchExpanded) {
                 isSearchExpanded = false
                 pendingSearchQuery = ""
             }
         }
     }
-    BackHandler(enabled = isSearchExpanded) {
+    BackHandler(enabled = isTabActive && isSearchExpanded) {
         isSearchExpanded = false
         pendingSearchQuery = ""
     }
@@ -258,8 +267,9 @@ fun HomeScreen(
             }
     }
 
-    val allStationNumbers = remember(groupedSections) {
-        groupedSections.map { it.stationNumber }.toSet()
+    // 始终基于完整待取包裹集合维护快递房编号，避免搜索过滤误清已收起状态
+    val allStationNumbers = remember(pendingItems) {
+        pendingItems.map { it.stationNumber }.toSet()
     }
     var collapsedStationNumbers by remember { mutableStateOf<Set<Int>>(emptySet()) }
     LaunchedEffect(enableStationCollapse) {
@@ -277,6 +287,7 @@ fun HomeScreen(
         allStationNumbers.isNotEmpty() &&
         allStationNumbers.all { it in collapsedStationNumbers }
     val isSearchingNow = isSearchExpanded && pendingSearchQuery.isNotBlank()
+    val effectiveCollapseEnabled = enableStationCollapse && !isSearchingNow
 
     // 在 LazyColumn 外部统一托管每个快递房的展开/收起物理弹簧动画状态：
     // 1. 一键收起/展开时，屏幕外的快递房也会同步启动同一弹簧轨迹，滚入视口时完整衔接动画；
@@ -366,7 +377,7 @@ fun HomeScreen(
                 activeStationCount = activeStationCount,
                 hasSmsPermission = hasSmsPermission,
                 hasStationGroups = isDataReady && pendingCount > 0,
-                enableStationCollapse = enableStationCollapse,
+                enableStationCollapse = effectiveCollapseEnabled,
                 areAllStationsCollapsed = areAllStationsCollapsed,
                 onToggleCollapseAllStations = {
                     collapsedStationNumbers = if (areAllStationsCollapsed) {
@@ -407,13 +418,18 @@ fun HomeScreen(
             for (sectionType in homeSectionOrder) {
                 when (sectionType) {
                     HomeSectionType.IDENTITY_CODES -> {
-                        // 身份码入口：开启 1 个时显示完整 Banner；开启 2～6 个时平滑切换为对称图标模式
+                        // 身份码入口：开启 1 个时显示完整 Banner；开启 2～7 个时平滑切换为对称图标模式
                         if (enabledIdentityTypes.isNotEmpty()) {
                             item(key = "identity_code_section", contentType = "banner") {
                                 IdentityCodeBannersSection(
                                     enabledTypes = enabledIdentityTypes,
                                     useOriginalBrandIcons = useOriginalBrandIcons,
-                                    onFeedbackMessage = onFeedbackMessage
+                                    onFeedbackMessage = onFeedbackMessage,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                        placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                                        fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                                    )
                                 )
                             }
                         }
@@ -422,17 +438,31 @@ fun HomeScreen(
                     HomeSectionType.PICKUP_LIST -> {
                         if (groupedSections.isEmpty()) {
                             item(key = "empty_state", contentType = "empty") {
-                                if (isSearchExpanded && pendingSearchQuery.isNotBlank() && pendingItems.isNotEmpty()) {
-                                    EmptySearchResultCard(
-                                        query = pendingSearchQuery,
-                                        onClearSearch = { pendingSearchQuery = "" }
+                                val isSearchEmpty = isSearchExpanded && pendingSearchQuery.isNotBlank() && pendingItems.isNotEmpty()
+                                AnimatedContent(
+                                    targetState = isSearchEmpty,
+                                    transitionSpec = {
+                                        materialFadeThrough(durationMillis = 200, initialScale = 0.96f)
+                                    },
+                                    label = "home_empty_state_transition",
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                        placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                                        fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                                     )
-                                } else {
-                                    EmptyPickupStateCard(
-                                        hasSmsPermission = hasSmsPermission,
-                                        onRequestSmsPermission = onRequestSmsPermission,
-                                        onQuickAddClick = onQuickAddClick
-                                    )
+                                ) { searchEmpty ->
+                                    if (searchEmpty) {
+                                        EmptySearchResultCard(
+                                            query = pendingSearchQuery,
+                                            onClearSearch = { pendingSearchQuery = "" }
+                                        )
+                                    } else {
+                                        EmptyPickupStateCard(
+                                            hasSmsPermission = hasSmsPermission,
+                                            onRequestSmsPermission = onRequestSmsPermission,
+                                            onQuickAddClick = onQuickAddClick
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -456,10 +486,10 @@ fun HomeScreen(
                                     selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
                                     isShareSelectionMode = isShareSelectionMode,
                                     isExpanded = isExpanded,
-                                    collapseEnabled = enableStationCollapse,
+                                    collapseEnabled = effectiveCollapseEnabled,
                                     showMarkAllAction = enableStationMarkAll,
                                     onToggleExpand = {
-                                        if (enableStationCollapse) {
+                                        if (effectiveCollapseEnabled) {
                                             collapsedStationNumbers = if (isExpanded) {
                                                 collapsedStationNumbers + section.stationNumber
                                             } else {
@@ -677,30 +707,45 @@ private fun HomeTopHeader(
                                 maxLines = 1,
                                 modifier = Modifier.semantics { heading() }
                             )
-                            if (!hasSmsPermission) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .background(statusAmber.copy(alpha = if (isDark) 0.18f else 0.14f), AppleCorners.PillShape)
-                                        .clip(AppleCorners.PillShape)
-                                        .appleBounceClick(pressedScale = 0.95f, onClick = onRequestSmsPermission)
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Box(
+                            AnimatedVisibility(
+                                visible = !hasSmsPermission,
+                                enter = expandHorizontally(
+                                    expandFrom = Alignment.Start,
+                                    clip = true,
+                                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                                ) + fadeIn(animationSpec = tween(durationMillis = 150, delayMillis = 50)),
+                                exit = fadeOut(animationSpec = tween(durationMillis = 90)) +
+                                    shrinkHorizontally(
+                                        shrinkTowards = Alignment.Start,
+                                        clip = true,
+                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                    )
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(statusAmber)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "授权短信",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = statusAmber,
-                                        softWrap = false,
-                                        maxLines = 1
-                                    )
+                                            .background(statusAmber.copy(alpha = if (isDark) 0.18f else 0.14f), AppleCorners.PillShape)
+                                            .clip(AppleCorners.PillShape)
+                                            .appleBounceClick(pressedScale = 0.95f, onClick = onRequestSmsPermission)
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(statusAmber)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "授权短信",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = statusAmber,
+                                            softWrap = false,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -731,125 +776,166 @@ private fun HomeTopHeader(
                     val headerPillFg = MaterialTheme.colorScheme.onSurface
                     if (isNormalMode) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (hasStationGroups) {
-                                val searchBg by animateColorAsState(
-                                    targetValue = if (isSearchExpanded) primaryColor else headerPillBg,
-                                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                                    label = "home_search_btn_bg"
-                                )
-                                val searchFg by animateColorAsState(
-                                    targetValue = if (isSearchExpanded) Color.White else headerPillFg,
-                                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                                    label = "home_search_btn_fg"
-                                )
-                                val searchBorder by animateColorAsState(
-                                    targetValue = if (isSearchExpanded) Color.Transparent else headerPillBorder,
-                                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                                    label = "home_search_btn_border"
-                                )
+                            AnimatedVisibility(
+                                visible = hasStationGroups,
+                                enter = expandHorizontally(
+                                    expandFrom = Alignment.End,
+                                    clip = true,
+                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                                ) + fadeIn(animationSpec = tween(durationMillis = 150, delayMillis = 50)),
+                                exit = fadeOut(animationSpec = tween(durationMillis = 80)) +
+                                    shrinkHorizontally(
+                                        shrinkTowards = Alignment.End,
+                                        clip = true,
+                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                    )
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val searchBg by animateColorAsState(
+                                        targetValue = if (isSearchExpanded) primaryColor else headerPillBg,
+                                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                        label = "home_search_btn_bg"
+                                    )
+                                    val searchFg by animateColorAsState(
+                                        targetValue = if (isSearchExpanded) Color.White else headerPillFg,
+                                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                        label = "home_search_btn_fg"
+                                    )
+                                    val searchBorder by animateColorAsState(
+                                        targetValue = if (isSearchExpanded) Color.Transparent else headerPillBorder,
+                                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                        label = "home_search_btn_border"
+                                    )
 
-                                // 单色搜索圆形工具按钮（激活态切换系统强调蓝）
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .background(searchBg, CircleShape)
-                                        .border(0.6.dp, searchBorder, CircleShape)
-                                        .clip(CircleShape)
-                                        .appleBounceClick(pressedScale = 0.92f) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onToggleSearch()
-                                        }
-                                ) {
-                                    AnimatedContent(
-                                        targetState = isSearchExpanded,
-                                        transitionSpec = {
-                                            materialFadeThrough(durationMillis = 180, initialScale = 0.85f)
-                                        },
+                                    // 单色搜索圆形工具按钮（激活态切换系统强调蓝）
+                                    Box(
                                         contentAlignment = Alignment.Center,
-                                        label = "home_search_icon_morph"
-                                    ) { expanded ->
-                                        Icon(
-                                            imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                                            contentDescription = if (expanded) "关闭搜索" else "搜索待取快递",
-                                            tint = searchFg,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-
-                                if (enableStationCollapse) {
-                                    if (hasSmsPermission) {
-                                        LiquidGlassCapsuleButton(
-                                            onClick = {
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .background(searchBg, CircleShape)
+                                            .border(0.6.dp, searchBorder, CircleShape)
+                                            .clip(CircleShape)
+                                            .appleBounceClick(pressedScale = 0.92f) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onToggleCollapseAllStations()
-                                            },
-                                            containerColor = headerPillBg,
-                                            borderColor = headerPillBorder,
-                                            horizontalPadding = 10.dp
-                                        ) {
-                                            AnimatedContent(
-                                                targetState = areAllStationsCollapsed,
-                                                transitionSpec = {
-                                                    materialFadeThrough(durationMillis = 180, initialScale = 0.92f)
-                                                },
-                                                contentAlignment = Alignment.Center,
-                                                label = "collapse_all_button_content"
-                                            ) { collapsed ->
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Icon(
-                                                        imageVector = if (collapsed) {
-                                                            Icons.Rounded.UnfoldMore
-                                                        } else {
-                                                            Icons.Rounded.UnfoldLess
-                                                        },
-                                                        contentDescription = if (collapsed) "一键展开" else "一键收起",
-                                                        tint = headerPillFg,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(3.dp))
-                                                    Text(
-                                                        text = if (collapsed) "展开" else "收起",
-                                                        style = MaterialTheme.typography.labelMedium.copy(
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            fontSize = 13.sp
-                                                        ),
-                                                        color = headerPillFg,
-                                                        softWrap = false,
-                                                        maxLines = 1
-                                                    )
-                                                }
+                                                onToggleSearch()
                                             }
-                                        }
-                                    } else {
-                                        Box(
+                                    ) {
+                                        AnimatedContent(
+                                            targetState = isSearchExpanded,
+                                            transitionSpec = {
+                                                materialFadeThrough(durationMillis = 180, initialScale = 0.85f)
+                                            },
                                             contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .background(headerPillBg, CircleShape)
-                                                .border(0.6.dp, headerPillBorder, CircleShape)
-                                                .clip(CircleShape)
-                                                .appleBounceClick(pressedScale = 0.93f) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onToggleCollapseAllStations()
-                                                }
-                                        ) {
+                                            label = "home_search_icon_morph"
+                                        ) { expanded ->
                                             Icon(
-                                                imageVector = if (areAllStationsCollapsed) {
-                                                    Icons.Rounded.UnfoldMore
-                                                } else {
-                                                    Icons.Rounded.UnfoldLess
-                                                },
-                                                contentDescription = if (areAllStationsCollapsed) "一键展开" else "一键收起",
-                                                tint = headerPillFg,
+                                                imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                                                contentDescription = if (expanded) "关闭搜索" else "搜索待取快递",
+                                                tint = searchFg,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
+
+                                    AnimatedVisibility(
+                                        visible = enableStationCollapse,
+                                        enter = expandHorizontally(
+                                            expandFrom = Alignment.End,
+                                            clip = true,
+                                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                                        ) + fadeIn(animationSpec = tween(durationMillis = 140, delayMillis = 50)),
+                                        exit = fadeOut(animationSpec = tween(durationMillis = 80)) +
+                                            shrinkHorizontally(
+                                                shrinkTowards = Alignment.End,
+                                                clip = true,
+                                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                            )
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            if (hasSmsPermission) {
+                                                LiquidGlassCapsuleButton(
+                                                    onClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onToggleCollapseAllStations()
+                                                    },
+                                                    containerColor = headerPillBg,
+                                                    borderColor = headerPillBorder,
+                                                    horizontalPadding = 10.dp
+                                                ) {
+                                                    AnimatedContent(
+                                                        targetState = areAllStationsCollapsed,
+                                                        transitionSpec = {
+                                                            materialFadeThrough(durationMillis = 180, initialScale = 0.92f)
+                                                        },
+                                                        contentAlignment = Alignment.Center,
+                                                        label = "collapse_all_button_content"
+                                                    ) { collapsed ->
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Icon(
+                                                                imageVector = if (collapsed) {
+                                                                    Icons.Rounded.UnfoldMore
+                                                                } else {
+                                                                    Icons.Rounded.UnfoldLess
+                                                                },
+                                                                contentDescription = if (collapsed) "一键展开" else "一键收起",
+                                                                tint = headerPillFg,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                            Spacer(modifier = Modifier.width(3.dp))
+                                                            Text(
+                                                                text = if (collapsed) "展开" else "收起",
+                                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    fontSize = 13.sp
+                                                                ),
+                                                                color = headerPillFg,
+                                                                softWrap = false,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .background(headerPillBg, CircleShape)
+                                                        .border(0.6.dp, headerPillBorder, CircleShape)
+                                                        .clip(CircleShape)
+                                                        .appleBounceClick(pressedScale = 0.93f) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            onToggleCollapseAllStations()
+                                                        }
+                                                ) {
+                                                    AnimatedContent(
+                                                        targetState = areAllStationsCollapsed,
+                                                        transitionSpec = {
+                                                            materialFadeThrough(durationMillis = 180, initialScale = 0.85f)
+                                                        },
+                                                        contentAlignment = Alignment.Center,
+                                                        label = "collapse_all_icon_only_content"
+                                                    ) { collapsed ->
+                                                        Icon(
+                                                            imageVector = if (collapsed) {
+                                                                Icons.Rounded.UnfoldMore
+                                                            } else {
+                                                                Icons.Rounded.UnfoldLess
+                                                            },
+                                                            contentDescription = if (collapsed) "一键展开" else "一键收起",
+                                                            tint = headerPillFg,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(6.dp))
                                 }
                             }
 

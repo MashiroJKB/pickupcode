@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
@@ -332,7 +333,7 @@ fun StationGroupCard(
                     start = 14.dp,
                     end = 12.dp,
                     top = 13.dp,
-                    bottom = if (showExpandedBody) 4.dp else 13.dp
+                    bottom = lerp(13.dp, 4.dp, expandProgressState.value.coerceIn(0f, 1f))
                 )
                 .heightIn(min = 32.dp)
         ) {
@@ -409,30 +410,48 @@ fun StationGroupCard(
                     )
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (showMarkAllAction && items.isNotEmpty()) {
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .height(26.dp)
-                                    .background(headerIconBg, AppleCorners.PillShape)
-                                    .clip(AppleCorners.PillShape)
-                                    .appleBounceClick(pressedScale = 0.92f, role = Role.Button) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onMarkStationAllPickedUp()
-                                    }
-                                    .padding(horizontal = 8.dp)
-                            ) {
-                                Text(
-                                    text = "一键已取",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.90f else 0.82f),
-                                    softWrap = false,
-                                    maxLines = 1
-                                )
+                        AnimatedVisibility(
+                            visible = showMarkAllAction && items.isNotEmpty(),
+                            enter = expandHorizontally(
+                                expandFrom = Alignment.End,
+                                clip = true,
+                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                            ) + fadeIn(
+                                animationSpec = tween(durationMillis = 140, delayMillis = 50, easing = LinearOutSlowInEasing)
+                            ),
+                            exit = fadeOut(
+                                animationSpec = tween(durationMillis = 80, easing = FastOutLinearInEasing)
+                            ) + shrinkHorizontally(
+                                shrinkTowards = Alignment.End,
+                                clip = true,
+                                animationSpec = tween(durationMillis = 180, delayMillis = 30, easing = FastOutSlowInEasing)
+                            )
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .height(26.dp)
+                                        .background(headerIconBg, AppleCorners.PillShape)
+                                        .clip(AppleCorners.PillShape)
+                                        .appleBounceClick(pressedScale = 0.92f, role = Role.Button) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onMarkStationAllPickedUp()
+                                        }
+                                        .padding(horizontal = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "一键已取",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.90f else 0.82f),
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.width(5.dp))
@@ -457,48 +476,66 @@ fun StationGroupCard(
                     }
                 }
 
-                if (collapseEnabled) {
-                    Spacer(modifier = Modifier.width(5.dp))
+                AnimatedVisibility(
+                    visible = collapseEnabled,
+                    enter = expandHorizontally(
+                        expandFrom = Alignment.End,
+                        clip = true,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                    ) + fadeIn(
+                        animationSpec = tween(durationMillis = 140, delayMillis = 50, easing = LinearOutSlowInEasing)
+                    ),
+                    exit = fadeOut(
+                        animationSpec = tween(durationMillis = 80, easing = FastOutLinearInEasing)
+                    ) + shrinkHorizontally(
+                        shrinkTowards = Alignment.End,
+                        clip = true,
+                        animationSpec = tween(durationMillis = 180, delayMillis = 30, easing = FastOutSlowInEasing)
+                    )
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(modifier = Modifier.width(5.dp))
 
-                    // 右上角展开/收起小三角：展开时倒三角（▼），收起时顺时针转至左三角（◀）
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .background(headerIconBg, CircleShape)
-                            .clip(CircleShape)
-                            .semantics {
-                                role = Role.Button
-                                contentDescription = if (isExpanded) "收起$stationDisplayName" else "展开$stationDisplayName"
-                            }
-                            .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleExpand()
-                            }
-                    ) {
-                        Canvas(
+                        // 右上角展开/收起小三角：展开时倒三角（▼），收起时顺时针转至左三角（◀）
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(10.dp)
-                                .graphicsLayer {
-                                    rotationZ = triangleRotationState.value
+                                .size(28.dp)
+                                .background(headerIconBg, CircleShape)
+                                .clip(CircleShape)
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = if (isExpanded) "收起$stationDisplayName" else "展开$stationDisplayName"
+                                }
+                                .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleExpand()
                                 }
                         ) {
-                            val cx = size.width * 0.5f
-                            val cy = size.height * 0.5f
-                            val radius = size.minDimension * 0.42f
-                            val halfBase = radius * 0.8660254f
-                            val path = Path().apply {
-                                moveTo(cx, cy - radius)
-                                lineTo(cx + halfBase, cy + radius * 0.5f)
-                                lineTo(cx - halfBase, cy + radius * 0.5f)
-                                close()
+                            Canvas(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .graphicsLayer {
+                                        rotationZ = triangleRotationState.value
+                                    }
+                            ) {
+                                val cx = size.width * 0.5f
+                                val cy = size.height * 0.5f
+                                val radius = size.minDimension * 0.42f
+                                val halfBase = radius * 0.8660254f
+                                val path = Path().apply {
+                                    moveTo(cx, cy - radius)
+                                    lineTo(cx + halfBase, cy + radius * 0.5f)
+                                    lineTo(cx - halfBase, cy + radius * 0.5f)
+                                    close()
+                                }
+                                drawPath(path = path, color = headerIconTint, style = Fill)
+                                drawPath(
+                                    path = path,
+                                    color = headerIconTint,
+                                    style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round)
+                                )
                             }
-                            drawPath(path = path, color = headerIconTint, style = Fill)
-                            drawPath(
-                                path = path,
-                                color = headerIconTint,
-                                style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round)
-                            )
                         }
                     }
                 }

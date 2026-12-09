@@ -97,8 +97,8 @@
 
                 <ImageView
                     android:id="@+id/widget_slot_0"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:contentDescription="快捷入口1"
                     android:foreground="@drawable/widget_icon_ripple_compact"
                     android:scaleType="fitCenter"
@@ -106,8 +106,8 @@
 
                 <ImageView
                     android:id="@+id/widget_slot_1"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:layout_marginStart="6dp"
                     android:contentDescription="快捷入口2"
                     android:foreground="@drawable/widget_icon_ripple_compact"
@@ -119,15 +119,15 @@
                 android:id="@+id/widget_shortcut_row2"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4.5dp"
+                android:layout_marginTop="2.5dp"
                 android:gravity="start|center_vertical"
                 android:orientation="horizontal"
                 android:visibility="gone">
 
                 <ImageView
                     android:id="@+id/widget_slot_2"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:contentDescription="快捷入口3"
                     android:foreground="@drawable/widget_icon_ripple_compact"
                     android:scaleType="fitCenter"
@@ -135,8 +135,8 @@
 
                 <ImageView
                     android:id="@+id/widget_slot_3"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:layout_marginStart="6dp"
                     android:contentDescription="快捷入口4"
                     android:foreground="@drawable/widget_icon_ripple_compact"
@@ -148,15 +148,15 @@
                 android:id="@+id/widget_shortcut_row3"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4.5dp"
+                android:layout_marginTop="2.5dp"
                 android:gravity="start|center_vertical"
                 android:orientation="horizontal"
                 android:visibility="gone">
 
                 <ImageView
                     android:id="@+id/widget_slot_4"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:contentDescription="快捷入口5"
                     android:foreground="@drawable/widget_icon_ripple_compact"
                     android:scaleType="fitCenter"
@@ -164,8 +164,8 @@
 
                 <ImageView
                     android:id="@+id/widget_slot_5"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:layout_marginStart="6dp"
                     android:contentDescription="快捷入口6"
                     android:foreground="@drawable/widget_icon_ripple_compact"

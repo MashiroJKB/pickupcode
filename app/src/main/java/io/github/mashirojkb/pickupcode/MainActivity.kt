@@ -230,6 +230,7 @@ fun PickupMainApp(
     var isShareSelectionMode by remember { mutableStateOf(false) }
     var shareSelectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showShareMethodDialog by remember { mutableStateOf(false) }
+    var shareDialogShouldDismiss by remember { mutableStateOf(false) }
     var isGeneratingShareImage by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(
         initialPage = currentTab.ordinal,
@@ -743,6 +744,7 @@ fun PickupMainApp(
                                                 showDouyinIdentityBanner = settings.showDouyinIdentityBanner,
                                                 useOriginalBrandIcons = settings.useOriginalBrandIcons,
                                                 identityCodeOrder = settings.identityCodeOrder,
+                                                isTabActive = currentTab == AppTab.HOME,
                                                 hasSmsPermission = hasSmsPermission,
                                                 onEnterShareMode = {
                                                     if (pendingItems.isEmpty()) {
@@ -1002,8 +1004,12 @@ fun PickupMainApp(
             selectedCount = dialogShareItems.size,
             hasAnyProductRemark = dialogShareItems.any { it.productName.isNotBlank() },
             isGeneratingImage = isGeneratingShareImage,
+            shouldDismiss = shareDialogShouldDismiss,
             onDismiss = {
-                if (!isGeneratingShareImage) showShareMethodDialog = false
+                if (!isGeneratingShareImage) {
+                    showShareMethodDialog = false
+                    shareDialogShouldDismiss = false
+                }
             },
             onShareAsImage = { includeRemarks ->
                 if (isGeneratingShareImage) return@SharePickupMethodDialog
@@ -1017,7 +1023,7 @@ fun PickupMainApp(
                         sortMode = settings.pickupSortMode
                     )
                     isGeneratingShareImage = false
-                    showShareMethodDialog = false
+                    shareDialogShouldDismiss = true
                     if (launched) {
                         if (isShareSelectionMode) {
                             isShareSelectionMode = false

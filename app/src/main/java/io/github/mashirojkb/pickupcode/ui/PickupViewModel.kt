@@ -208,16 +208,20 @@ class PickupViewModel(
         viewModelScope.launch {
             val cleanCode = code.trim().uppercase()
             val trimmedRemark = productRemark.trim()
-
-            if (codeChanged && cleanCode.isNotEmpty()) {
-                repository.updatePickupCode(itemId, cleanCode)
+            val outcome = repository.saveItemDetailChanges(
+                itemId = itemId,
+                code = cleanCode,
+                codeChanged = codeChanged,
+                stationNumber = stationNumber,
+                stationChanged = stationChanged,
+                productRemark = trimmedRemark,
+                remarkChanged = remarkChanged
+            )
+            if (outcome == PickupRepository.DetailUpdateOutcome.DUPLICATE_CONFLICT) {
+                showToast("该快递房已存在取件码 $cleanCode")
+                return@launch
             }
-            if (stationChanged) {
-                repository.updateStationNumber(itemId, stationNumber)
-            }
-            if (remarkChanged) {
-                repository.updateProductRemark(itemId, trimmedRemark)
-            }
+            if (outcome == PickupRepository.DetailUpdateOutcome.NOT_FOUND) return@launch
 
             val label = if (stationNumber > 0) {
                 val rule = settingsState.value.stationRules.firstOrNull { it.stationNumber == stationNumber }

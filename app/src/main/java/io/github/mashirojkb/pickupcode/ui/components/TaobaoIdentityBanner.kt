@@ -6,8 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -273,8 +275,10 @@ fun IdentityCodeBannersSection(
 ) {
     if (enabledTypes.isEmpty()) return
 
+    val singleBannerType = if (enabledTypes.size == 1) enabledTypes.first() else null
+
     AnimatedContent(
-        targetState = enabledTypes.size == 1,
+        targetState = singleBannerType,
         transitionSpec = {
             fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)) togetherWith
                 fadeOut(animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)) using
@@ -287,10 +291,10 @@ fun IdentityCodeBannersSection(
         },
         label = "identity_banner_mode_transition",
         modifier = modifier
-    ) { isSingleBanner ->
-        if (isSingleBanner) {
+    ) { singleType ->
+        if (singleType != null) {
             IdentityCodeBanner(
-                type = enabledTypes.first(),
+                type = singleType,
                 useOriginalBrandIcons = useOriginalBrandIcons,
                 onFeedbackMessage = onFeedbackMessage
             )
@@ -319,25 +323,38 @@ fun CompactIdentityCodeBar(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val latestFeedback by rememberUpdatedState(onFeedbackMessage)
-    val iconSize = when {
+    val targetIconSize = when {
         enabledTypes.size >= 7 -> 38.dp
         enabledTypes.size == 6 -> 42.dp
         enabledTypes.size == 5 -> 46.dp
         enabledTypes.size == 4 -> 50.dp
         else -> 54.dp
     }
-    val iconHorizontalPad = when {
+    val targetHorizontalPad = when {
         enabledTypes.size >= 7 -> 0.dp
         enabledTypes.size == 6 -> 1.dp
         enabledTypes.size == 5 -> 2.dp
         enabledTypes.size == 4 -> 4.dp
         else -> 8.dp
     }
+    val iconSize by animateDpAsState(
+        targetValue = targetIconSize,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+        label = "compact_identity_icon_size"
+    )
+    val iconHorizontalPad by animateDpAsState(
+        targetValue = targetHorizontalPad,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+        label = "compact_identity_icon_pad"
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+            .animateContentSize(
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+            )
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Text(

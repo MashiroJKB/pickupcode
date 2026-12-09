@@ -788,5 +788,28 @@ class IdentityCodeConfigTest {
         assertFalse(hasOriginalSmsMessage(manualLegacy))
         assertTrue(hasOriginalSmsMessage(pastedSms))
         assertTrue(hasOriginalSmsMessage(realSms))
+
+        // 4. 用户手动清空过的商品备注（isCustomRemark=true, productName=""）在短信重扫合并时不被回填
+        val clearedByUser = realSms.copy(productName = "", isCustomRemark = true)
+        val mergedCleared = io.github.mashirojkb.pickupcode.data.repository.PickupRepository.mergeExistingRecordWithParsed(
+            existing = clearedByUser,
+            parsedStationNumber = 1,
+            parsedStationRawName = "1号房",
+            parsedProductName = "钢化膜",
+            parsedRawMessage = realSms.rawMessage
+        )
+        assertEquals("", mergedCleared.productName)
+        assertTrue(mergedCleared.isCustomRemark)
+
+        // 未手动编辑过的空备注仍可由短信解析补全
+        val neverEditedBlank = realSms.copy(productName = "", isCustomRemark = false)
+        val mergedAutoFill = io.github.mashirojkb.pickupcode.data.repository.PickupRepository.mergeExistingRecordWithParsed(
+            existing = neverEditedBlank,
+            parsedStationNumber = 1,
+            parsedStationRawName = "1号房",
+            parsedProductName = "钢化膜",
+            parsedRawMessage = realSms.rawMessage
+        )
+        assertEquals("钢化膜", mergedAutoFill.productName)
     }
 }
