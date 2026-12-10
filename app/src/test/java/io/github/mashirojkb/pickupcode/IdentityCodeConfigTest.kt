@@ -711,6 +711,12 @@ class IdentityCodeConfigTest {
         assertEquals("12-1-3011", paired[1].left.code)
         assertEquals(null, paired[1].right)
         assertNotEquals(paired[0].stableCollectionId, paired[1].stableCollectionId)
+
+        // 4. 无商品备注时的光学垂直居中补偿：有备注为 0dp，无备注双列 2dp / 单列 1.5dp
+        assertEquals(0f, io.github.mashirojkb.pickupcode.widget.resolveWidgetCodeOpticalTopPaddingDp(hasRemark = true, isTwoColumn = true), 0.001f)
+        assertEquals(0f, io.github.mashirojkb.pickupcode.widget.resolveWidgetCodeOpticalTopPaddingDp(hasRemark = true, isTwoColumn = false), 0.001f)
+        assertEquals(2f, io.github.mashirojkb.pickupcode.widget.resolveWidgetCodeOpticalTopPaddingDp(hasRemark = false, isTwoColumn = true), 0.001f)
+        assertEquals(1.5f, io.github.mashirojkb.pickupcode.widget.resolveWidgetCodeOpticalTopPaddingDp(hasRemark = false, isTwoColumn = false), 0.001f)
     }
 
     @Test

@@ -249,6 +249,22 @@ internal fun resolveCompactWidgetCodeFontSizeDp(code: String): Float = when {
     else -> 16f
 }
 
+/**
+ * 无商品备注时的光学垂直居中补偿（dp）：
+ * 抵消大写字母/数字缺少 descender 带来的视觉上浮，并与上方快递房抬头拉开舒适呼吸感。
+ */
+internal fun resolveWidgetCodeOpticalTopPaddingDp(
+    hasRemark: Boolean,
+    isTwoColumn: Boolean
+): Float = when {
+    hasRemark -> 0f
+    isTwoColumn -> 2f
+    else -> 1.5f
+}
+
+private fun dpToPx(context: Context, dp: Float): Int =
+    (dp * context.resources.displayMetrics.density + 0.5f).toInt()
+
 internal fun buildTwoColumnWidgetItemRemoteViews(
     context: Context,
     pairRow: WidgetTwoColumnRow
@@ -256,6 +272,7 @@ internal fun buildTwoColumnWidgetItemRemoteViews(
     val views = RemoteViews(context.packageName, R.layout.widget_pickup_item_two_col)
 
     bindTwoColumnCardSlot(
+        context = context,
         views = views,
         row = pairRow.left,
         cardId = R.id.widget_left_card,
@@ -270,6 +287,7 @@ internal fun buildTwoColumnWidgetItemRemoteViews(
     if (rightRow != null) {
         views.setViewVisibility(R.id.widget_right_card, View.VISIBLE)
         bindTwoColumnCardSlot(
+            context = context,
             views = views,
             row = rightRow,
             cardId = R.id.widget_right_card,
@@ -287,6 +305,7 @@ internal fun buildTwoColumnWidgetItemRemoteViews(
 }
 
 private fun bindTwoColumnCardSlot(
+    context: Context,
     views: RemoteViews,
     row: WidgetDisplayRow,
     cardId: Int,
@@ -300,13 +319,19 @@ private fun bindTwoColumnCardSlot(
     views.setTextViewText(stationTextId, boldWidgetText(row.stationHeaderText))
     views.setTextViewTextSize(stationTextId, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
 
+    val hasRemark = row.productName.isNotBlank()
     val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.code)
     views.setTextViewText(codeTextId, boldWidgetText(row.code))
     views.setTextViewTextSize(codeTextId, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
+    val opticalTopPx = dpToPx(
+        context,
+        resolveWidgetCodeOpticalTopPaddingDp(hasRemark = hasRemark, isTwoColumn = true)
+    )
+    views.setViewPadding(codeTextId, 0, opticalTopPx, 0, 0)
     views.setTextViewText(doneBtnId, boldWidgetText("已取"))
     views.setTextViewTextSize(doneBtnId, TypedValue.COMPLEX_UNIT_DIP, 10.5f)
 
-    if (row.productName.isNotBlank()) {
+    if (hasRemark) {
         views.setTextViewText(productTextId, row.productName.trim())
         views.setTextViewTextSize(productTextId, TypedValue.COMPLEX_UNIT_DIP, 11f)
         views.setViewVisibility(productTextId, View.VISIBLE)
@@ -348,13 +373,19 @@ internal fun buildCompactWidgetItemRemoteViews(
         views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 11f)
     }
 
+    val hasRemark = row.productName.isNotBlank()
     val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.code)
     views.setTextViewText(R.id.widget_item_code, boldWidgetText(row.code))
     views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
+    val opticalTopPx = dpToPx(
+        context,
+        resolveWidgetCodeOpticalTopPaddingDp(hasRemark = hasRemark, isTwoColumn = false)
+    )
+    views.setViewPadding(R.id.widget_item_code, 0, opticalTopPx, 0, 0)
     views.setTextViewText(R.id.widget_item_btn_done, boldWidgetText("已取"))
     views.setTextViewTextSize(R.id.widget_item_btn_done, TypedValue.COMPLEX_UNIT_DIP, 11f)
 
-    if (row.productName.isNotBlank()) {
+    if (hasRemark) {
         views.setTextViewText(R.id.widget_item_product, row.productName.trim())
         views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11f)
         views.setViewVisibility(R.id.widget_item_product, View.VISIBLE)
