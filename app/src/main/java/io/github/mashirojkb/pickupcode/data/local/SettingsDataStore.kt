@@ -133,7 +133,8 @@ data class AppSettings(
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
-    val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules()
+    val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules(),
+    val excludedCodeTokens: List<String> = emptyList()
 ) {
     fun isIdentityCodeEnabled(type: IdentityCodeType): Boolean = when (type) {
         IdentityCodeType.CAINIAO_APP -> showCainiaoAppIdentityBanner
@@ -174,6 +175,7 @@ class SettingsDataStore(private val context: Context) {
         } else {
             parseStationRulesJson(rulesJson)
         }
+        val excludedCodeTokens = parseExcludedCodeTokensJson(prefs[KEY_EXCLUDED_CODE_TOKENS_JSON])
 
         AppSettings(
             stationCountPrompted = stationCountPrompted,
@@ -191,7 +193,8 @@ class SettingsDataStore(private val context: Context) {
             showWidgetProductRemark = showWidgetProductRemark,
             useOriginalBrandIcons = useOriginalBrandIcons,
             homeSectionOrder = homeSectionOrder,
-            stationRules = stationRules
+            stationRules = stationRules,
+            excludedCodeTokens = excludedCodeTokens
         )
     }
 
@@ -435,6 +438,28 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun addExcludedCodeToken(rawToken: String): Boolean {
+        val cleaned = normalizeExcludedToken(rawToken)
+        if (cleaned.isEmpty()) return false
+        var added = false
+        context.dataStore.edit { prefs ->
+            val current = parseExcludedCodeTokensJson(prefs[KEY_EXCLUDED_CODE_TOKENS_JSON])
+            if (current.none { it.equals(cleaned, ignoreCase = true) }) {
+                prefs[KEY_EXCLUDED_CODE_TOKENS_JSON] = serializeExcludedCodeTokensJson(current + cleaned)
+                added = true
+            }
+        }
+        return added
+    }
+
+    suspend fun removeExcludedCodeToken(token: String) {
+        context.dataStore.edit { prefs ->
+            val current = parseExcludedCodeTokensJson(prefs[KEY_EXCLUDED_CODE_TOKENS_JSON])
+            val updated = current.filterNot { it.equals(token, ignoreCase = true) }
+            prefs[KEY_EXCLUDED_CODE_TOKENS_JSON] = serializeExcludedCodeTokensJson(updated)
+        }
+    }
+
     suspend fun resetStationRulesToDefault() {
         context.dataStore.edit { prefs ->
             prefs.remove(KEY_STATION_RULES_JSON)
@@ -481,6 +506,66 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_WIDGET_PRODUCT_REMARK = booleanPreferencesKey("show_widget_product_remark")
         private val KEY_USE_ORIGINAL_BRAND_ICONS = booleanPreferencesKey("use_original_brand_icons")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
+        private val KEY_EXCLUDED_CODE_TOKENS_JSON = stringPreferencesKey("excluded_code_tokens_json_v1")
+
+        internal fun normalizeExcludedToken(raw: String): String {
+            val cleaned = raw.replace('\r', ' ').replace('\n', ' ').trim()
+            if (cleaned.isEmpty()) return ""
+            val sb = StringBuilder(cleaned.length)
+            for (ch in cleaned) {
+                val mapped = when (ch) {
+                    in '０'..'９' -> ('0'.code + (ch.code - '０'.code)).toChar()
+                    in 'Ａ'..'Ｚ' -> ('A'.code + (ch.code - 'Ａ'.code)).toChar()
+                    in 'ａ'..'ｚ' -> ('a'.code + (ch.code - 'ａ'.code)).toChar()
+                    '－' -> '-'
+                    else -> ch
+                }
+                sb.append(mapped)
+            }
+            return sb.toString().take(32)
+        }
+
+        internal fun serializeExcludedCodeTokensJson(tokens: List<String>): String {
+            val seen = hashSetOf<String>()
+            val cleanedList = mutableListOf<String>()
+            tokens.forEach { raw ->
+                val cleaned = normalizeExcludedToken(raw)
+                if (cleaned.isNotEmpty() && seen.add(cleaned.uppercase())) {
+                    cleanedList.add(cleaned)
+                }
+            }
+            return cleanedList.joinToString("\n")
+        }
+
+        internal fun parseExcludedCodeTokensJson(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            val trimmed = raw.trim()
+            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                return try {
+                    val array = JSONArray(trimmed)
+                    val result = mutableListOf<String>()
+                    val seen = hashSetOf<String>()
+                    for (i in 0 until array.length()) {
+                        val cleaned = normalizeExcludedToken(array.optString(i).orEmpty())
+                        if (cleaned.isNotEmpty() && seen.add(cleaned.uppercase())) {
+                            result.add(cleaned)
+                        }
+                    }
+                    result
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+            val result = mutableListOf<String>()
+            val seen = hashSetOf<String>()
+            trimmed.split("\n").forEach { line ->
+                val cleaned = normalizeExcludedToken(line)
+                if (cleaned.isNotEmpty() && seen.add(cleaned.uppercase())) {
+                    result.add(cleaned)
+                }
+            }
+            return result
+        }
 
         internal fun normalizeIdentityCodeOrder(order: List<IdentityCodeType>): List<IdentityCodeType> {
             val distinct = order.distinct()

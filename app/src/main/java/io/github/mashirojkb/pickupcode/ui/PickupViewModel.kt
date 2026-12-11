@@ -538,6 +538,34 @@ class PickupViewModel(
         }
     }
 
+    fun addExcludedCodeToken(rawToken: String) {
+        val cleaned = SettingsDataStore.normalizeExcludedToken(rawToken)
+        if (cleaned.isEmpty()) {
+            showToast("请输入需要屏蔽的门牌或编号")
+            return
+        }
+        viewModelScope.launch {
+            val added = settingsDataStore.addExcludedCodeToken(cleaned)
+            if (!added) {
+                showToast("屏蔽词「$cleaned」已存在")
+                return@launch
+            }
+            val purged = repository.purgePendingItemsMatchingExcludedToken(cleaned)
+            if (purged > 0) {
+                showToast("已屏蔽「$cleaned」，并清理 $purged 条误识别记录")
+            } else {
+                showToast("已添加屏蔽词「$cleaned」")
+            }
+        }
+    }
+
+    fun removeExcludedCodeToken(token: String) {
+        viewModelScope.launch {
+            settingsDataStore.removeExcludedCodeToken(token)
+            showToast("已移除屏蔽词「$token」")
+        }
+    }
+
     fun resetStationRules() {
         viewModelScope.launch {
             settingsDataStore.resetStationRulesToDefault()

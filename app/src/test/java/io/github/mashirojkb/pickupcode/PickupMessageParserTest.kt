@@ -471,4 +471,48 @@ class PickupMessageParserTest {
             verification.status
         )
     }
+
+    @Test
+    fun `ignores hyphenated station addresses via fallback strategy B, address masking, and custom excluded tokens`() {
+        // 1. 策略 A 命中取件码时，策略 B 不再误抓驿站地址里的带横杠门牌（如 24-101）
+        val smsWithExplicitCode = "【驿小哥】您的包裹已到达阳光花园24-101，请凭取件码 8-2-1024 及时领取。"
+        val r1 = PickupMessageParser.parse(smsWithExplicitCode, defaultRules)
+        assertEquals(listOf("8-2-1024"), r1.map { it.code })
+
+        // 2. 即使短信无“取件码”关键字必须走策略 B 兜底，地址前缀/后缀门牌掩码也能精准屏蔽 24-101 而不误伤真实货架码
+        val smsFallbackSuffix = "【驿小哥】您的包裹已放至24-101号铺，货架 3-2-1048 请及时到2号房领取。"
+        val r2 = PickupMessageParser.parse(smsFallbackSuffix, defaultRules)
+        assertEquals(listOf("3-2-1048"), r2.map { it.code })
+        assertEquals(2, r2.single().stationNumber)
+
+        val smsFallbackPrefix = "【驿小哥】地址：学府路24-101，包裹已入库 12-4-2088 请尽快自提。"
+        val r3 = PickupMessageParser.parse(smsFallbackPrefix, defaultRules)
+        assertEquals(listOf("12-4-2088"), r3.map { it.code })
+
+        // 3. 快递房自定义关键词含 "-"（如 "24-101"）时，自动归类到该快递房且不把 "24-101" 当取件码
+        val stationWithHyphenKeyword = listOf(
+            io.github.mashirojkb.pickupcode.data.local.StationRule(
+                stationNumber = 1,
+                displayName = "东门驿小哥",
+                keywords = listOf("24-101")
+            )
+        )
+        val smsStationKw = "【驿小哥】24-101 提醒您：包裹已入库 6-1-3099 请及时自提。"
+        val r4 = PickupMessageParser.parse(smsStationKw, stationWithHyphenKeyword)
+        assertEquals(listOf("6-1-3099"), r4.map { it.code })
+        assertEquals(1, r4.single().stationNumber)
+
+        // 4. 用户自定义「屏蔽误识别内容」精准过滤固定干扰编号（含全角归一化，且不误截断更长合法码 24-1018）
+        val smsWeird = "【驿小哥】24-101 包裹已到站，请凭 24-101、24-1018 领取。"
+        val r5 = PickupMessageParser.parse(smsWeird, defaultRules, excludedCodeTokens = listOf("２４－１０１"))
+        assertEquals(listOf("24-1018"), r5.map { it.code })
+
+        val diag = PickupMessageParser.diagnose(smsWeird, defaultRules, excludedCodeTokens = listOf("24-101"))
+        assertEquals(listOf("24-1018"), diag.codes)
+
+        // 5. DataStore 屏蔽词序列化/反序列化去重与空串容错
+        val serialized = SettingsDataStore.serializeExcludedCodeTokensJson(listOf(" 24-101 ", "２４－１０１", "A-102", ""))
+        assertEquals(listOf("24-101", "A-102"), SettingsDataStore.parseExcludedCodeTokensJson(serialized))
+        assertTrue(SettingsDataStore.parseExcludedCodeTokensJson("   ").isEmpty())
+    }
 }

@@ -69,12 +69,19 @@ object PickupMessageParser {
         "到站", "待取", "代收点", "服务点"
     )
 
-    // 干扰数字掩码正则（时间、日期、手机号、座机、客服热线、尾号、计件/金额）
+    // 干扰数字掩码正则（时间、日期、手机号、座机、客服热线、尾号、计件/金额、地址门牌）
     private val TIME_RANGE_REGEX = Regex("""(?<![A-Za-z0-9-])\d{1,2}:\d{2}(?:\s*[-~至到]\s*\d{1,2}:\d{2})?(?!\d)""")
     private val DATE_REGEX = Regex("""(?<![A-Za-z0-9-])(?:20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|\d{1,2}月\d{1,2}日)(?!\d)""")
     private val PHONE_REGEX = Regex("""(?<![A-Za-z0-9-])(?:1[3-9]\d{9}|0\d{2,3}-?\d{7,8}|95\d{3,5}|400-?\d{3}-?\d{4}|100\d{2})(?![A-Za-z0-9-])""")
     private val TAIL_NUMBER_REGEX = Regex("""(?:手机尾号|尾号|后四位)\s*[:：为是]?\s*\d{4}""")
     private val QUANTITY_REGEX = Regex("""(?<![A-Za-z0-9-])\d+(?:\.\d+)?\s*(?:元|kg(?![A-Za-z])|克|件|个|袋|箱|小时|天|折|号快递房|号快递点|号快递站|号快递超市|号快递中心|号菜鸟驿站|号菜鸟|号代收点|号服务点|号站点|号房|号驿站|号站|号柜|号窗口|号门|号店|号库|号楼|栋|层|室|单元)""")
+    // 带横杠的地址门牌/商铺/楼栋号掩码（如 24-101号、24-101室、24-101商铺、XX路24-101、XX小区24-101）
+    private val ADDRESS_HYPHEN_SUFFIX_REGEX = Regex(
+        """(?<![A-Za-z0-9-])[A-Za-z]?\d{1,4}(?:-\d{1,4}){1,2}\s*(?:号铺|号店|号楼|号房|号院|号门|号网点|号驿站|号|室|铺|商铺|门面|门市|底商|单元|栋|幢|座|层|楼|驿站|快递|网点)"""
+    )
+    private val ADDRESS_HYPHEN_PREFIX_REGEX = Regex(
+        """(?:地址\s*[:：]?\s*[\u4e00-\u9fa5]{0,12}|(?:路|街|巷|弄|道|小区|花园|家园|公寓|大厦|广场|商城|市场|商业街|步行街|苑|园|村|期|栋|幢|座|号楼|单元|门面|底商|商铺|铺面|南门|北门|东门|西门|门口|旁边|对面|楼下|院内)[\u4e00-\u9fa5]{0,4})\s*([A-Za-z]?\d{1,4}(?:-\d{1,4}){1,2})(?![A-Za-z0-9-])"""
+    )
     private val ISO_DATE_TOKEN_REGEX = Regex("""^20[2-3]\d-\d{1,2}-\d{1,2}$""")
 
     // 货架-层-号 横杠格式取件码（如 1-2-3045, 102-2-5, J8-5-3012, A1-2048）
@@ -141,14 +148,16 @@ object PickupMessageParser {
      */
     fun parse(
         rawText: String,
-        stationRules: List<StationRule>
+        stationRules: List<StationRule>,
+        excludedCodeTokens: List<String> = emptyList()
     ): List<ParsedPickupResult> {
         val text = rawText.trim()
         if (!passesPreFilter(text)) {
             return emptyList()
         }
 
-        val codes = extractPickupCodes(text)
+        val combinedExclusions = buildEffectiveExclusions(stationRules, excludedCodeTokens)
+        val codes = extractPickupCodes(text, combinedExclusions)
         if (codes.isEmpty()) {
             return emptyList()
         }
@@ -167,20 +176,57 @@ object PickupMessageParser {
         }
     }
 
+    private fun buildEffectiveExclusions(
+        stationRules: List<StationRule>,
+        excludedCodeTokens: List<String>
+    ): List<String> {
+        val merged = linkedSetOf<String>()
+        excludedCodeTokens.forEach { raw ->
+            val cleaned = normalizeFullWidthCodeChars(raw.trim())
+            if (cleaned.isNotEmpty()) merged.add(cleaned)
+        }
+        // 自动将用户快递房规则中含横杠的地址关键词（如 "24-101驿站"、"24-101"）排除出取件码候选
+        stationRules.forEach { rule ->
+            rule.keywords.forEach { kw ->
+                val cleaned = normalizeFullWidthCodeChars(kw.trim())
+                if (cleaned.contains('-') && cleaned.any { it.isDigit() }) {
+                    merged.add(cleaned)
+                }
+            }
+        }
+        return merged.toList()
+    }
+
     /**
-     * 全局提取短信中的所有取件码（支持全角归一化、横杠多段码、字母数字混合码、纯数字柜码及多码并列）
+     * 全局提取短信中的所有取件码（支持全角归一化、地址门牌掩码、自定义屏蔽词、上下文优先及横杠兜底）
      */
-    fun extractPickupCodes(rawText: String): List<String> {
+    fun extractPickupCodes(
+        rawText: String,
+        excludedCodeTokens: List<String> = emptyList()
+    ): List<String> {
         var sanitized = normalizeFullWidthCodeChars(rawText)
+        val normalizedExclusions = excludedCodeTokens
+            .map { normalizeFullWidthCodeChars(it.trim()) }
+            .filter { it.isNotEmpty() }
+            .sortedByDescending { it.length }
+        val exactExcludedUpper = normalizedExclusions.map { it.uppercase() }.toSet()
+
+        // 优先屏蔽用户自定义排除词与含横杠驿站地址关键词
+        for (excluded in normalizedExclusions) {
+            sanitized = maskLiteralSafely(sanitized, excluded)
+        }
+
         sanitized = TIME_RANGE_REGEX.replace(sanitized, " ")
         sanitized = DATE_REGEX.replace(sanitized, " ")
         sanitized = PHONE_REGEX.replace(sanitized, " ")
         sanitized = TAIL_NUMBER_REGEX.replace(sanitized, " ")
+        sanitized = ADDRESS_HYPHEN_SUFFIX_REGEX.replace(sanitized, " ")
+        sanitized = maskAddressPrefixedHyphenCodes(sanitized)
         sanitized = QUANTITY_REGEX.replace(sanitized, " ")
 
         val extractedCodes = linkedSetOf<String>()
 
-        // 策略 A：优先从“取件码/提货码/凭...”上下文语句块中拆分多码
+        // 策略 A（主策略）：优先从“取件码/提货码/凭...”上下文语句块中拆分单码与多码
         for (blockMatch in CONTEXTUAL_BLOCK_REGEX.findAll(sanitized)) {
             val blockText = blockMatch.groupValues[1].trim()
             val candidateTokens = blockText.split(MULTI_CODE_SPLIT_REGEX)
@@ -189,21 +235,54 @@ object PickupMessageParser {
                     ':', '：', '.', '。', ',', '，', '、', ';', '；',
                     '[', ']', '【', '】', '「', '」', '『', '』', '(', ')', '（', '）', '"', '“', '”'
                 )
-                if (isValidPickupCodeToken(cleaned)) {
-                    extractedCodes.add(cleaned.uppercase())
+                val upper = cleaned.uppercase()
+                if (upper !in exactExcludedUpper && isValidPickupCodeToken(cleaned)) {
+                    extractedCodes.add(upper)
                 }
             }
         }
 
-        // 策略 B：全局扫描标准货架横杠格式（如 1-2-3045、102-2-1048、J8-5-3012）
-        for (hyphenMatch in HYPHENATED_CODE_REGEX.findAll(sanitized)) {
-            val candidate = hyphenMatch.value.trim()
-            if (isValidPickupCodeToken(candidate)) {
-                extractedCodes.add(candidate.uppercase())
+        // 策略 B（兜底策略）：仅当策略 A 未提取到任何取件码时，才全局扫描标准货架横杠格式，
+        // 避免短信中已明确给出「取件码」时仍误抓驿站地址里的带横杠门牌号（如 24-101）
+        if (extractedCodes.isEmpty()) {
+            for (hyphenMatch in HYPHENATED_CODE_REGEX.findAll(sanitized)) {
+                val candidate = hyphenMatch.value.trim()
+                val upper = candidate.uppercase()
+                if (upper !in exactExcludedUpper && isValidPickupCodeToken(candidate)) {
+                    extractedCodes.add(upper)
+                }
             }
         }
 
         return extractedCodes.toList()
+    }
+
+    /**
+     * 安全屏蔽自定义排除词：若排除词以字母/数字起止，要求两侧不与同类码字符粘连，防止误截断合法更长取件码。
+     */
+    private fun maskLiteralSafely(text: String, excluded: String): String {
+        if (excluded.isEmpty()) return text
+        val escaped = Regex.escape(excluded)
+        val prefixBoundary = if (excluded.first().isLetterOrDigit()) "(?<![A-Za-z0-9-])" else ""
+        val suffixBoundary = if (excluded.last().isLetterOrDigit()) "(?![A-Za-z0-9-])" else ""
+        return Regex(prefixBoundary + escaped + suffixBoundary, RegexOption.IGNORE_CASE).replace(text, " ")
+    }
+
+    /**
+     * 仅抹除地址前缀之后紧跟的带横杠门牌号（保留前面的地址关键词本身，确保后续驿站归类不受影响）。
+     */
+    private fun maskAddressPrefixedHyphenCodes(text: String): String {
+        return ADDRESS_HYPHEN_PREFIX_REGEX.replace(text) { match ->
+            val whole = match.value
+            val codeGroup = match.groups[1] ?: return@replace whole
+            val relStart = codeGroup.range.first - match.range.first
+            val relEnd = codeGroup.range.last - match.range.first + 1
+            if (relStart in 0..whole.length && relEnd in relStart..whole.length) {
+                whole.substring(0, relStart) + " " + whole.substring(relEnd)
+            } else {
+                whole
+            }
+        }
     }
 
     private fun normalizeFullWidthCodeChars(input: String): String {
@@ -399,7 +478,8 @@ object PickupMessageParser {
      */
     fun diagnose(
         rawText: String,
-        stationRules: List<StationRule>
+        stationRules: List<StationRule>,
+        excludedCodeTokens: List<String> = emptyList()
     ): RuleTestDiagnostic {
         val text = rawText.trim()
         if (text.isEmpty()) {
@@ -434,7 +514,8 @@ object PickupMessageParser {
                 reasonText = "未包含取件码、驿站、快递、号房等强特征词"
             )
         }
-        val codes = extractPickupCodes(text)
+        val combinedExclusions = buildEffectiveExclusions(stationRules, excludedCodeTokens)
+        val codes = extractPickupCodes(text, combinedExclusions)
         if (codes.isEmpty()) {
             return RuleTestDiagnostic(
                 status = ParseDiagnoseStatus.NO_CODE_FOUND,
