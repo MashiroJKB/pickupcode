@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 99
-        versionName = "3.5.7"
+        versionCode = 100
+        versionName = "3.5.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

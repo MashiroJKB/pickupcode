@@ -1,6 +1,6 @@
 # 「取件码」（`PickupCode`）Android 原生应用完整产品与技术规范文档（PRD）
 
-> **目标版本**：`3.5.7`（`versionCode = 99`）  
+> **目标版本**：`3.5.8`（`versionCode = 100`）  
 > **文档定位**：本文档为面向 AI 编码引擎与原生 Android 工程师的**1:1 复现级完整工程规格说明书**，完整沉淀了产品定位、视觉规范、交互细节、动画参数、解析引擎、桌面生态及全部已知避坑约束，阅读本文档即可从零完整重构出一模一样的应用程序。
 
 ---
@@ -22,7 +22,7 @@
 - **不要**包含「截图解析 / OCR / 照片选择器（Photo Picker） / ML Kit」等任何图片识别功能（维持极致轻量化与零多余三方重型依赖，Release 安装包体积约 `3.4 MB`）。
 - **不要**在取件码卡片、弹窗或分享图片中计算并展示「已到 N 天 / 滞留天数」标签。
 - **不要**保留「以文本分享」或「仅复制文本」的分享入口；分享弹窗仅保留**「以图片分享」**。
-- **不要**使用 `NotificationListenerService`（通知监听服务）；仅靠 `READ_SMS` + `SMS_RECEIVED` 广播 + `ContentObserver(content://sms)` 加上手动录入/粘贴短信。
+- **不要**监听白名单之外的聊天/系统通知；可选的 `PickupNotificationListenerService` 必须严格受「系统通知使用权 + 内置快递/电商白名单」双重约束，首次打开与应用短信权限在同一弹窗分步引导，授权后在设置页自动隐藏，并纯本地复用短信规则与去重合并逻辑。
 - **不要**在首页顶部「设置」按钮展示「设置」两字，右上角设置入口在正常模式下只保留简洁的圆形齿轮图标；设置页顶部「设置」二字仅作静态展示，不可点击返回，返回仅保留左上角圆圈内的 `<` 按钮。
 - **不要**在应用内任何底部、弹窗或页签保留不优雅的孤儿文字折行（所有短标签、胶囊按钮与次要单行文本均需防折行保护）。
 
@@ -32,7 +32,7 @@
 
 ### 2.1 SDK 与核心依赖版本
 - **包名（`applicationId` / `namespace`）**：`io.github.mashirojkb.pickupcode`
-- **版本配置**：`versionCode = 99`，`versionName = "3.5.7"`
+- **版本配置**：`versionCode = 100`，`versionName = "3.5.8"`
 - **SDK 配置**：`minSdk = 29`（Android 10）、`targetSdk = 35`、`compileSdk = 37`、`buildToolsVersion = "36.0.0"`、`JavaVersion.VERSION_17`
 - **Gradle 与插件版本**（`gradle/libs.versions.toml`）：
   - AGP：`9.5.1`（`com.android.application`）
@@ -100,7 +100,8 @@ app/src/main/
     │   └── repository/
     │       └── PickupRepository.kt             # 互斥锁防重入、跨来源合并、7天短信全量扫库、`reapplyStationRules`
     ├── service/
-    │   └── SmsReceiver.kt                      # 短信广播 `SMS_RECEIVED`（支持长短信按发件人拼接）+ `SmsContentObserver`
+    │   ├── SmsReceiver.kt                      # 短信广播 `SMS_RECEIVED`（支持长短信按发件人拼接）+ `SmsContentObserver`
+    │   └── PickupNotificationListenerService.kt # 可选纯本地通知读取服务（白名单过滤拼多多/菜鸟/淘宝/京东/顺丰/丰巢/主流快递，与短信自动合并）
     ├── util/
     │   ├── AppIconManager.kt                   # 双套桌面图标 alias 状态读取与安全切换（先 ENABLE 后 DISABLE + DONT_KILL_APP）
     │   ├── PickupShareHelper.kt                # 1080px 浅/深色自适应分组清单长图绘制与 FileProvider 分享
@@ -279,19 +280,19 @@ app/src/main/
 
 主页与设置页通过底栏或顶栏点击平滑淡入淡出切换（不启用手势横向滑动切换页面，避免与列表及开关手势冲突）。
 
-1. **顶部栏**：左侧 `36.dp` 圆形浅灰底返回按钮（内部以 `Canvas` 在圆心严格对称绘制 `<` 符号），右侧静态展示「设置」标题。
+1. **顶部栏与未授权提示**：顶部展示「设置」标题；仅当短信读取权限或通知读取权限未开启时置顶显示引导卡片，对应权限开启后立即自动隐藏（无需在设置页手动开关）。
 2. **取件码排序方式**：Segmented 分段控件支持按「名称」（自然货架号升序）或「到站时间」排序。
-3. **显示与操作**：Apple Inset Grouped 卡片内含「快递房收起功能」「快递房一键已取」「桌面组件显示商品备注」「共用原图标」4 项开关（行间配 `AppleInsetDivider`）及底部并排双卡「**应用图标**」选择器（支持实时预览并一键在「原研哉」与「蒙德里安」间切换桌面图标）。
+3. **显示与操作**：Apple Inset Grouped 卡片内含「快递房收起功能」「快递房一键已取」「桌面组件显示商品备注」「共用原图标」4 项开关，以及底部并排双卡「**应用图标**」选择器（支持实时预览并一键在「原研哉」与「蒙德里安」间切换桌面图标）。
 4. **身份码/取件码**：按可拖拽排序列表独立控制 7 路平台入口的显隐与全端顺序，与桌面小组件实时联动（按住开关区域不触发拖拽）。
 5. **首页布局顺序 & 识别规则**：支持调整首页区块顺序；识别规则支持默认 1～8 号、模拟测试、屏蔽误识别内容（手动排除含“-”的驿站门牌或固定编号，并自动清理当前误识别待取件）、长按拖拽排序、自定义关键词与剪贴板口令导入导出。
-6. **历史包裹 / 权限卡片 / 关于与支持**：永久本地历史包裹搜索与一键恢复；未授权短信时置顶引导；提供 GitHub Release 与蓝奏云（自动复制提取码 `43tf`）双更新入口及支付宝支持海报保存。
+6. **历史包裹 / 检查更新 / 关于与支持**：永久本地历史包裹搜索与一键恢复；提供 GitHub Release 与蓝奏云（自动复制提取码 `43tf`）双更新入口及支付宝支持海报保存。
 
 ---
 
 ## 6. 智能短信解析、数据持久化与去重引擎
 
 ### 6.1 数据模型与默认 1～8 号识别规则（`PickupItemEntity.kt` & `SettingsDataStore.kt`）
-- **Room 数据库（`pickup_code_local.db`, `version = 1`）**：表名 `pickup_items`，建索引 `(code, station_number, created_at)` 与 `(is_picked_up, created_at)`，字段包括 `id`、`code`、`station_number`（`0` 为待分类，`1..100` 为站点编号）、`station_raw_name`、`express_company`（始终为空 `""`）、`product_name`、`is_custom_remark`、`raw_message`、`source`（`"SMS"` | `"MANUAL"`）、`sender_or_package`、`is_picked_up`、`picked_up_at`、`created_at`、`updated_at`。
+- **Room 数据库（`pickup_code_local.db`, `version = 1`）**：表名 `pickup_items`，建索引 `(code, station_number, created_at)` 与 `(is_picked_up, created_at)`，字段包括 `id`、`code`、`station_number`（`0` 为待分类，`1..100` 为站点编号）、`station_raw_name`、`express_company`（始终为空 `""`）、`product_name`、`is_custom_remark`、`raw_message`、`source`（`"SMS"` | `"NOTIFICATION"` | `"MANUAL"`）、`sender_or_package`、`is_picked_up`、`picked_up_at`、`created_at`、`updated_at`。
 - **DataStore 偏好键（`pickup_settings`）**：
   - `station_count_prompted`（默认 `false`）
   - `show_taobao_identity_banner`（默认 `true`）

@@ -87,10 +87,11 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.UnfoldLess
@@ -188,7 +189,9 @@ private const val LANZOU_PASSWORD = "43tf"
 fun SettingsScreen(
     settings: AppSettings,
     hasSmsPermission: Boolean,
+    hasNotificationAccess: Boolean = false,
     onRequestSmsPermission: () -> Unit,
+    onRequestNotificationAccess: () -> Unit = {},
     onToggleCainiaoAppBanner: (Boolean) -> Unit,
     onToggleCainiaoBanner: (Boolean) -> Unit,
     onToggleTaobaoBanner: (Boolean) -> Unit,
@@ -240,9 +243,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.5.7" }
+            info.versionName.orEmpty().ifBlank { "3.5.8" }
         } catch (_: Exception) {
-            "3.5.7"
+            "3.5.8"
         }
     }
 
@@ -367,17 +370,42 @@ fun SettingsScreen(
             }
         }
 
-        // 0. 未开启短信读取权限时置顶展示授权卡片（授权后自动隐藏）
-        if (!hasSmsPermission) {
-            item(key = "sms_permission_card") {
-                PermissionStatusCard(
-                    title = "短信读取权限未开启",
-                    subtitle = "开启后自动扫描最近 7 天短信",
-                    accentColor = statusAmber,
-                    buttonText = "开启权限",
-                    onClick = onRequestSmsPermission,
-                    modifier = Modifier.animateItem()
-                )
+        // 0. 未开启短信或通知读取权限时置顶展示授权卡片（对应权限开启后自动隐藏，全部开启后完全消失）
+        if (!hasSmsPermission || !hasNotificationAccess) {
+            item(key = "permissions_card") {
+                val primaryColor = MaterialTheme.colorScheme.primary
+                Column(
+                    modifier = Modifier
+                        .animateItem()
+                        .fillMaxWidth()
+                        .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                ) {
+                    if (!hasSmsPermission) {
+                        PermissionStatusRow(
+                            icon = Icons.Rounded.Sms,
+                            title = "短信读取权限未开启",
+                            subtitle = "开启后自动扫描最近 7 天短信",
+                            accentColor = statusAmber,
+                            buttonColor = primaryColor,
+                            buttonText = "开启权限",
+                            onClick = onRequestSmsPermission
+                        )
+                    }
+                    if (!hasSmsPermission && !hasNotificationAccess) {
+                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                    }
+                    if (!hasNotificationAccess) {
+                        PermissionStatusRow(
+                            icon = Icons.Rounded.NotificationsActive,
+                            title = "通知读取权限未开启",
+                            subtitle = "开启后自动识别拼多多等应用通知",
+                            accentColor = statusAmber,
+                            buttonColor = primaryColor,
+                            buttonText = "开启权限",
+                            onClick = onRequestNotificationAccess
+                        )
+                    }
+                }
             }
         }
 
@@ -2217,10 +2245,12 @@ private fun openUrlInDefaultBrowser(
 }
 
 @Composable
-private fun PermissionStatusCard(
+private fun PermissionStatusRow(
+    icon: ImageVector,
     title: String,
     subtitle: String,
     accentColor: Color,
+    buttonColor: Color,
     buttonText: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -2230,7 +2260,6 @@ private fun PermissionStatusCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Row(
@@ -2238,7 +2267,7 @@ private fun PermissionStatusCard(
             modifier = Modifier.weight(1f)
         ) {
             AppleSettingsIconBadge(
-                icon = Icons.Rounded.Security,
+                icon = icon,
                 containerColor = accentColor
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -2265,7 +2294,7 @@ private fun PermissionStatusCard(
 
         Box(
             modifier = Modifier
-                .background(MaterialTheme.colorScheme.primary, AppleCorners.PillShape)
+                .background(buttonColor, AppleCorners.PillShape)
                 .clip(AppleCorners.PillShape)
                 .appleBounceClick(pressedScale = 0.93f, onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 7.dp)

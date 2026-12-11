@@ -117,6 +117,7 @@ class PickupRepository(
                         parsedStationRawName = parsed.stationRawName,
                         parsedProductName = parsed.productName,
                         parsedRawMessage = parsed.rawMessage,
+                        parsedSource = source,
                         forcePreferredStation = preferredStationNumber != null
                     )
                     if (merged != matchedExisting) {
@@ -159,6 +160,7 @@ class PickupRepository(
         parsedStationRawName: String,
         parsedProductName: String,
         parsedRawMessage: String,
+        parsedSource: String = PickupItemEntity.SOURCE_SMS,
         forcePreferredStation: Boolean = false
     ): PickupItemEntity = mergeExistingRecordWithParsed(
         existing = existing,
@@ -166,6 +168,7 @@ class PickupRepository(
         parsedStationRawName = parsedStationRawName,
         parsedProductName = parsedProductName,
         parsedRawMessage = parsedRawMessage,
+        parsedSource = parsedSource,
         forcePreferredStation = forcePreferredStation
     )
 
@@ -463,7 +466,8 @@ class PickupRepository(
             val toDeleteIds = allItems
                 .filter { item ->
                     !item.isPickedUp &&
-                        item.source == PickupItemEntity.SOURCE_SMS &&
+                        (item.source == PickupItemEntity.SOURCE_SMS ||
+                            item.source == PickupItemEntity.SOURCE_NOTIFICATION) &&
                         item.code.trim().uppercase() == cleaned
                 }
                 .map { it.id }
@@ -664,6 +668,7 @@ class PickupRepository(
             parsedStationRawName: String,
             parsedProductName: String,
             parsedRawMessage: String,
+            parsedSource: String = PickupItemEntity.SOURCE_SMS,
             forcePreferredStation: Boolean = false
         ): PickupItemEntity {
             val isManualStationLocked = existing.stationRawName == PickupItemEntity.STATION_MANUAL_LOCK_TAG ||
@@ -689,16 +694,28 @@ class PickupRepository(
                 else -> parsedProductName
             }
 
-            val finalRawMessage = when {
-                existing.rawMessage.contains(parsedRawMessage) -> existing.rawMessage
-                parsedRawMessage.contains(existing.rawMessage) -> parsedRawMessage
-                else -> existing.rawMessage
+            val finalRawMessage = mergeRawMessages(
+                existingRaw = existing.rawMessage,
+                parsedRaw = parsedRawMessage,
+                existingSource = existing.source,
+                parsedSource = parsedSource
+            )
+
+            // 通知与短信重合时统一以 SMS 为主来源（保留短信权威性），其余维持原来源
+            val finalSource = if (
+                existing.source == PickupItemEntity.SOURCE_NOTIFICATION &&
+                parsedSource == PickupItemEntity.SOURCE_SMS
+            ) {
+                PickupItemEntity.SOURCE_SMS
+            } else {
+                existing.source
             }
 
             val hasChanged = finalStationNumber != existing.stationNumber ||
                 finalStationRawName != existing.stationRawName ||
                 finalProductName != existing.productName ||
-                finalRawMessage != existing.rawMessage
+                finalRawMessage != existing.rawMessage ||
+                finalSource != existing.source
 
             return if (hasChanged) {
                 existing.copy(
@@ -707,11 +724,46 @@ class PickupRepository(
                     productName = finalProductName,
                     expressCompany = "",
                     rawMessage = finalRawMessage,
+                    source = finalSource,
                     updatedAt = System.currentTimeMillis()
                 )
             } else {
                 existing
             }
+        }
+
+        /**
+         * 跨来源（短信 ↔ 通知）原文合并：
+         * - 若一方包含另一方，直接保留信息更完整的文本；
+         * - 若短信与通知内容互不包含，合并保留双方信息（短信在前、通知附后），
+         *   确保点开详情完整可查，且后续修改快递房规则重扫可同时命中双方关键词。
+         */
+        internal fun mergeRawMessages(
+            existingRaw: String,
+            parsedRaw: String,
+            existingSource: String,
+            parsedSource: String
+        ): String {
+            val oldText = existingRaw.trim()
+            val newText = parsedRaw.trim()
+            if (newText.isEmpty()) return existingRaw
+            if (oldText.isEmpty()) return newText
+            if (oldText.contains(newText)) return existingRaw
+            if (newText.contains(oldText)) return newText
+
+            val isCrossSmsAndNotification =
+                (existingSource == PickupItemEntity.SOURCE_SMS && parsedSource == PickupItemEntity.SOURCE_NOTIFICATION) ||
+                    (existingSource == PickupItemEntity.SOURCE_NOTIFICATION && parsedSource == PickupItemEntity.SOURCE_SMS)
+            if (!isCrossSmsAndNotification) {
+                return existingRaw
+            }
+
+            val combined = if (existingSource == PickupItemEntity.SOURCE_SMS) {
+                "$oldText\n\n【通知】$newText"
+            } else {
+                "$newText\n\n【通知】$oldText"
+            }
+            return combined.take(1200)
         }
 
         /**

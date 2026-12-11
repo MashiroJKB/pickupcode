@@ -428,6 +428,12 @@ class PickupViewModel(
         }
     }
 
+    fun markNotificationAccessPrompted() {
+        viewModelScope.launch {
+            settingsDataStore.setNotificationAccessPrompted(true)
+        }
+    }
+
     fun reorderIdentityCodes(orderedTypes: List<io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType>) {
         viewModelScope.launch {
             settingsDataStore.setIdentityCodeOrder(orderedTypes)

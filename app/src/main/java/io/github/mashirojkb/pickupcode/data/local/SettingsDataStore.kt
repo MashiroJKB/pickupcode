@@ -107,6 +107,7 @@ enum class HomeSectionType(
 /**
  * 应用全局设置快照
  * - stationCountPrompted: 新安装时是否已询问过学校快递房数量
+ * - notificationAccessPrompted: 是否已在首次引导中询问过通知读取权限
  * - showCainiaoAppIdentityBanner: 是否开启「菜鸟APP」快捷入口（默认开启）
  * - showCainiaoIdentityBanner: 是否开启「菜鸟身份码」Banner（默认关闭）
  * - showTaobaoIdentityBanner: 是否开启「淘宝身份码」Banner（默认开启）
@@ -119,6 +120,7 @@ enum class HomeSectionType(
  */
 data class AppSettings(
     val stationCountPrompted: Boolean = false,
+    val notificationAccessPrompted: Boolean = false,
     val showCainiaoAppIdentityBanner: Boolean = true,
     val showCainiaoIdentityBanner: Boolean = false,
     val showTaobaoIdentityBanner: Boolean = true,
@@ -156,6 +158,7 @@ class SettingsDataStore(private val context: Context) {
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val rulesJson = prefs[KEY_STATION_RULES_JSON]
         val stationCountPrompted = prefs[KEY_STATION_COUNT_PROMPTED] ?: (rulesJson != null)
+        val notificationAccessPrompted = prefs[KEY_NOTIFICATION_ACCESS_PROMPTED] ?: false
         val showCainiaoApp = prefs[KEY_SHOW_CAINIAO_APP_IDENTITY] ?: true
         val showCainiao = prefs[KEY_SHOW_CAINIAO_IDENTITY] ?: false
         val showTaobao = prefs[KEY_SHOW_TAOBAO_IDENTITY] ?: true
@@ -179,6 +182,7 @@ class SettingsDataStore(private val context: Context) {
 
         AppSettings(
             stationCountPrompted = stationCountPrompted,
+            notificationAccessPrompted = notificationAccessPrompted,
             showCainiaoAppIdentityBanner = showCainiaoApp,
             showCainiaoIdentityBanner = showCainiao,
             showTaobaoIdentityBanner = showTaobao,
@@ -201,6 +205,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setStationCountPrompted(prompted: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_STATION_COUNT_PROMPTED] = prompted
+        }
+    }
+
+    suspend fun setNotificationAccessPrompted(prompted: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_NOTIFICATION_ACCESS_PROMPTED] = prompted
         }
     }
 
@@ -491,6 +501,7 @@ class SettingsDataStore(private val context: Context) {
         const val DEFAULT_SMS_SCAN_DAYS = 7
 
         private val KEY_STATION_COUNT_PROMPTED = booleanPreferencesKey("station_count_prompted")
+        private val KEY_NOTIFICATION_ACCESS_PROMPTED = booleanPreferencesKey("notification_access_prompted_v1")
         private val KEY_SHOW_CAINIAO_APP_IDENTITY = booleanPreferencesKey("show_cainiao_app_identity_banner")
         private val KEY_SHOW_CAINIAO_IDENTITY = booleanPreferencesKey("show_cainiao_identity_banner")
         private val KEY_SHOW_TAOBAO_IDENTITY = booleanPreferencesKey("show_taobao_identity_banner")
