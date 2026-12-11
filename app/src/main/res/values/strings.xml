@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">取件码</string>
+    <string name="notification_listener_label">取件码（通知取件码识别）</string>
     <string name="widget_standard_label">取件码（4×4）</string>
     <string name="widget_description">取件码 · 4×4 全能桌面组件（顶栏快捷入口 + 下方双列独立待取卡片）</string>
     <string name="widget_4x3_label">取件码（4×3）</string>

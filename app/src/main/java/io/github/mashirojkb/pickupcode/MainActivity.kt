@@ -80,6 +80,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
 import io.github.mashirojkb.pickupcode.ui.PickupViewModel
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
 import io.github.mashirojkb.pickupcode.ui.components.HomeBottomFloatingBar
@@ -306,6 +307,9 @@ fun PickupMainApp(
     var hasSmsPermission by remember {
         mutableStateOf(checkSmsPermission(context))
     }
+    var hasNotificationAccess by remember {
+        mutableStateOf(PickupNotificationListenerService.isNotificationAccessEnabled(context))
+    }
 
     // 弹窗控制状态
     var activeDetailItem by remember { mutableStateOf<PickupItemEntity?>(null) }
@@ -316,7 +320,7 @@ fun PickupMainApp(
     var showStationCountSetupDialog by remember { mutableStateOf(false) }
     var showPickedUpHistoryDialog by remember { mutableStateOf(false) }
 
-    // 首次打开与按需触发的短信权限引导状态（适配 Android 15/16 受限设置与各 ROM 指引）
+    // 首次打开与按需触发的权限引导状态（短信读取 + 通知读取，适配 Android 15/16 受限设置与各 ROM 指引）
     val romGuide = remember { RestrictedSettingsHelper.detectRomGuide() }
     var showSmsOnboardingDialog by rememberSaveable { mutableStateOf(false) }
     var smsOnboardingStepName by rememberSaveable { mutableStateOf(SmsOnboardingStep.SMS_PERMISSION.name) }
@@ -324,12 +328,28 @@ fun PickupMainApp(
         runCatching { SmsOnboardingStep.valueOf(smsOnboardingStepName) }
             .getOrDefault(SmsOnboardingStep.SMS_PERMISSION)
     }
-    var smsOnboardingShowSteps by rememberSaveable { mutableStateOf(false) }
+    var onboardingIncludeRestricted by rememberSaveable { mutableStateOf(false) }
+    var onboardingIncludeSms by rememberSaveable { mutableStateOf(true) }
+    var onboardingIncludeNotification by rememberSaveable { mutableStateOf(true) }
+    val onboardingVisibleSteps = remember(
+        onboardingIncludeRestricted,
+        onboardingIncludeSms,
+        onboardingIncludeNotification
+    ) {
+        buildList {
+            if (onboardingIncludeRestricted) add(SmsOnboardingStep.RESTRICTED_SETTINGS)
+            if (onboardingIncludeSms) add(SmsOnboardingStep.SMS_PERMISSION)
+            if (onboardingIncludeNotification) add(SmsOnboardingStep.NOTIFICATION_ACCESS)
+        }.ifEmpty { listOf(SmsOnboardingStep.SMS_PERMISSION) }
+    }
     var awaitingAppInfoReturn by rememberSaveable { mutableStateOf(false) }
+    var awaitingNotifSettingsReturn by rememberSaveable { mutableStateOf(false) }
     var hasCompletedRestrictedStepInSession by rememberSaveable { mutableStateOf(false) }
     var returnedWithoutLift by remember { mutableStateOf(false) }
     var hasTriedDirectSmsAfterReturn by remember { mutableStateOf(false) }
     var justUnlockedRestricted by rememberSaveable { mutableStateOf(false) }
+    var justGrantedSms by rememberSaveable { mutableStateOf(false) }
+    var returnedFromNotifWithoutGrant by remember { mutableStateOf(false) }
     var hasRequestedSmsInSession by rememberSaveable { mutableStateOf(false) }
     var isSmsPermanentlyDenied by remember { mutableStateOf(false) }
     var awaitingStationSetupAfterOnboarding by rememberSaveable { mutableStateOf(false) }
@@ -338,9 +358,15 @@ fun PickupMainApp(
     val completeOnboardingAndContinue: () -> Unit = {
         showSmsOnboardingDialog = false
         awaitingAppInfoReturn = false
+        awaitingNotifSettingsReturn = false
         returnedWithoutLift = false
         hasTriedDirectSmsAfterReturn = false
         justUnlockedRestricted = false
+        justGrantedSms = false
+        returnedFromNotifWithoutGrant = false
+        if (onboardingIncludeNotification && !latestSettings.notificationAccessPrompted) {
+            viewModel.markNotificationAccessPrompted()
+        }
         if (awaitingStationSetupAfterOnboarding) {
             awaitingStationSetupAfterOnboarding = false
             if (!latestSettings.stationCountPrompted) {
@@ -349,30 +375,46 @@ fun PickupMainApp(
         }
     }
 
-    val openSmsOnboardingDialog: (Boolean) -> Unit = { fromStartup ->
+    val openPermissionOnboardingDialog: (Boolean, Boolean, Boolean) -> Unit = { fromStartup, includeSms, includeNotif ->
         val restrictedState = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
         val needsRestricted = restrictedState == RestrictedSettingsState.RESTRICTED &&
             !hasCompletedRestrictedStepInSession
-        smsOnboardingStepName = if (needsRestricted) {
-            SmsOnboardingStep.RESTRICTED_SETTINGS.name
-        } else {
-            SmsOnboardingStep.SMS_PERMISSION.name
+        onboardingIncludeRestricted = needsRestricted ||
+            (includeSms && hasCompletedRestrictedStepInSession)
+        onboardingIncludeSms = includeSms
+        onboardingIncludeNotification = includeNotif
+        smsOnboardingStepName = when {
+            needsRestricted -> SmsOnboardingStep.RESTRICTED_SETTINGS.name
+            includeSms -> SmsOnboardingStep.SMS_PERMISSION.name
+            else -> SmsOnboardingStep.NOTIFICATION_ACCESS.name
         }
-        smsOnboardingShowSteps = restrictedState == RestrictedSettingsState.RESTRICTED ||
-            hasCompletedRestrictedStepInSession
         awaitingAppInfoReturn = false
+        awaitingNotifSettingsReturn = false
         returnedWithoutLift = false
         hasTriedDirectSmsAfterReturn = false
         justUnlockedRestricted = restrictedState == RestrictedSettingsState.ALLOWED ||
             hasCompletedRestrictedStepInSession
+        justGrantedSms = false
+        returnedFromNotifWithoutGrant = false
         isSmsPermanentlyDenied = RestrictedSettingsHelper.isSmsPermissionPermanentlyDenied(
             context = context,
             hasRequestedBefore = hasRequestedSmsInSession
         )
+        if (includeNotif && !latestSettings.notificationAccessPrompted) {
+            viewModel.markNotificationAccessPrompted()
+        }
         if (fromStartup) {
             awaitingStationSetupAfterOnboarding = !latestSettings.stationCountPrompted
         }
         showSmsOnboardingDialog = true
+    }
+
+    val openNotificationSettingsPage: () -> Unit = {
+        if (PickupNotificationListenerService.openNotificationAccessSettings(context)) {
+            awaitingNotifSettingsReturn = true
+        } else {
+            viewModel.showToast("请在系统设置中搜索「通知使用权」开启")
+        }
     }
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
@@ -385,7 +427,15 @@ fun PickupMainApp(
             (context.applicationContext as? PickupApplication)?.ensureSmsObserverRegistered()
             viewModel.scanRecentSmsOnAppOpen(context)
             viewModel.showToast("短信读取权限已开启")
-            completeOnboardingAndContinue()
+            val notifNow = PickupNotificationListenerService.isNotificationAccessEnabled(context)
+            hasNotificationAccess = notifNow
+            if (showSmsOnboardingDialog && onboardingIncludeNotification && !notifNow) {
+                justGrantedSms = true
+                returnedFromNotifWithoutGrant = false
+                smsOnboardingStepName = SmsOnboardingStep.NOTIFICATION_ACCESS.name
+            } else {
+                completeOnboardingAndContinue()
+            }
         } else {
             val explicitlyRestrictedNow = RestrictedSettingsHelper.isRestrictedAppOpExplicitlyDenied(context)
             val permanentlyDeniedNow = RestrictedSettingsHelper.isSmsPermissionPermanentlyDenied(
@@ -400,19 +450,23 @@ fun PickupMainApp(
                         justUnlockedRestricted = true
                         returnedWithoutLift = false
                         hasTriedDirectSmsAfterReturn = false
-                        smsOnboardingStepName = SmsOnboardingStep.SMS_PERMISSION.name
+                        smsOnboardingStepName = if (onboardingIncludeSms) {
+                            SmsOnboardingStep.SMS_PERMISSION.name
+                        } else {
+                            SmsOnboardingStep.NOTIFICATION_ACCESS.name
+                        }
                     } else {
                         returnedWithoutLift = true
                         hasTriedDirectSmsAfterReturn = true
                     }
                 } else if (explicitlyRestrictedNow) {
-                    smsOnboardingShowSteps = true
+                    onboardingIncludeRestricted = true
                     returnedWithoutLift = true
                     hasTriedDirectSmsAfterReturn = true
                     smsOnboardingStepName = SmsOnboardingStep.RESTRICTED_SETTINGS.name
                 }
             } else if (explicitlyRestrictedNow || permanentlyDeniedNow) {
-                openSmsOnboardingDialog(false)
+                openPermissionOnboardingDialog(false, true, false)
                 if (explicitlyRestrictedNow) {
                     returnedWithoutLift = true
                     hasTriedDirectSmsAfterReturn = true
@@ -439,28 +493,36 @@ fun PickupMainApp(
         if ((restrictedState == RestrictedSettingsState.RESTRICTED && !hasCompletedRestrictedStepInSession) ||
             permanentlyDenied
         ) {
-            openSmsOnboardingDialog(false)
+            openPermissionOnboardingDialog(false, true, false)
         } else {
             launchRuntimeSmsRequest()
         }
     }
 
-    // 首次打开：若未获得短信读取权限，自动根据当前系统展示受限设置 / 短信读取引导；已授权则绝不打扰
+    val requestNotificationAccess: () -> Unit = {
+        openPermissionOnboardingDialog(false, false, true)
+    }
+
+    // 首次打开：若未获得短信或通知读取权限，自动在同一引导弹窗内按步骤索取；已授权后绝不打扰
     LaunchedEffect(isSettingsLoaded) {
         if (!isSettingsLoaded || hasTriggeredInitialPermissionFlow) return@LaunchedEffect
         hasTriggeredInitialPermissionFlow = true
 
         val smsNow = checkSmsPermission(context)
+        val notifNow = PickupNotificationListenerService.isNotificationAccessEnabled(context)
         hasSmsPermission = smsNow
+        hasNotificationAccess = notifNow
 
         if (!smsNow) {
-            openSmsOnboardingDialog(true)
+            openPermissionOnboardingDialog(true, true, !notifNow)
+        } else if (!notifNow && !settings.notificationAccessPrompted) {
+            openPermissionOnboardingDialog(true, false, true)
         } else if (!settings.stationCountPrompted) {
             showStationCountSetupDialog = true
         }
     }
 
-    // 每次返回应用刷新短信权限与受限设置状态：检测到解除限制后自动衔接短信授权；已获取短信权限立即收起弹窗并扫描
+    // 每次返回应用刷新短信/通知权限与受限设置状态：自动衔接下一步或收起弹窗
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -468,38 +530,78 @@ fun PickupMainApp(
                 val wasSmsGranted = hasSmsPermission
                 hasSmsPermission = smsNow
 
+                val notifNow = PickupNotificationListenerService.isNotificationAccessEnabled(context)
+                val wasNotifGranted = hasNotificationAccess
+                hasNotificationAccess = notifNow
+                if (!wasNotifGranted && notifNow) {
+                    viewModel.showToast("通知读取权限已开启")
+                }
+
                 if (smsNow) {
                     (context.applicationContext as? PickupApplication)?.ensureSmsObserverRegistered()
                     viewModel.scanRecentSmsOnAppOpen(context)
-                    if (showSmsOnboardingDialog) {
-                        if (!wasSmsGranted) {
-                            viewModel.showToast("短信读取权限已开启")
-                        }
-                        completeOnboardingAndContinue()
+                    if (!wasSmsGranted) {
+                        viewModel.showToast("短信读取权限已开启")
                     }
-                } else if (showSmsOnboardingDialog) {
-                    isSmsPermanentlyDenied = RestrictedSettingsHelper.isSmsPermissionPermanentlyDenied(
-                        context = context,
-                        hasRequestedBefore = hasRequestedSmsInSession
-                    )
-                    if (smsOnboardingStep == SmsOnboardingStep.RESTRICTED_SETTINGS) {
-                        val restrictedNow = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
-                        val shouldAdvance = restrictedNow != RestrictedSettingsState.RESTRICTED ||
-                            (awaitingAppInfoReturn && RestrictedSettingsHelper.shouldAdvancePastRestrictedStepOnReturn(context))
-                        if (shouldAdvance) {
-                            awaitingAppInfoReturn = false
-                            hasCompletedRestrictedStepInSession = true
-                            justUnlockedRestricted = true
-                            returnedWithoutLift = false
-                            hasTriedDirectSmsAfterReturn = false
-                            smsOnboardingStepName = SmsOnboardingStep.SMS_PERMISSION.name
-                        } else if (awaitingAppInfoReturn) {
-                            awaitingAppInfoReturn = false
-                            returnedWithoutLift = true
+                }
+
+                if (showSmsOnboardingDialog) {
+                    when (smsOnboardingStep) {
+                        SmsOnboardingStep.RESTRICTED_SETTINGS -> {
+                            val restrictedNow = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
+                            val shouldAdvance = restrictedNow != RestrictedSettingsState.RESTRICTED ||
+                                (awaitingAppInfoReturn && RestrictedSettingsHelper.shouldAdvancePastRestrictedStepOnReturn(context))
+                            if (shouldAdvance) {
+                                awaitingAppInfoReturn = false
+                                hasCompletedRestrictedStepInSession = true
+                                justUnlockedRestricted = true
+                                returnedWithoutLift = false
+                                hasTriedDirectSmsAfterReturn = false
+                                smsOnboardingStepName = when {
+                                    onboardingIncludeSms && !smsNow -> SmsOnboardingStep.SMS_PERMISSION.name
+                                    onboardingIncludeNotification && !notifNow -> SmsOnboardingStep.NOTIFICATION_ACCESS.name
+                                    else -> {
+                                        completeOnboardingAndContinue()
+                                        smsOnboardingStepName
+                                    }
+                                }
+                            } else if (awaitingAppInfoReturn) {
+                                awaitingAppInfoReturn = false
+                                returnedWithoutLift = true
+                            }
                         }
-                    } else {
-                        awaitingAppInfoReturn = false
+                        SmsOnboardingStep.SMS_PERMISSION -> {
+                            awaitingAppInfoReturn = false
+                            if (smsNow) {
+                                if (onboardingIncludeNotification && !notifNow) {
+                                    justGrantedSms = true
+                                    returnedFromNotifWithoutGrant = false
+                                    smsOnboardingStepName = SmsOnboardingStep.NOTIFICATION_ACCESS.name
+                                } else {
+                                    completeOnboardingAndContinue()
+                                }
+                            } else {
+                                isSmsPermanentlyDenied = RestrictedSettingsHelper.isSmsPermissionPermanentlyDenied(
+                                    context = context,
+                                    hasRequestedBefore = hasRequestedSmsInSession
+                                )
+                            }
+                        }
+                        SmsOnboardingStep.NOTIFICATION_ACCESS -> {
+                            awaitingAppInfoReturn = false
+                            if (notifNow) {
+                                awaitingNotifSettingsReturn = false
+                                returnedFromNotifWithoutGrant = false
+                                completeOnboardingAndContinue()
+                            } else if (awaitingNotifSettingsReturn) {
+                                awaitingNotifSettingsReturn = false
+                                returnedFromNotifWithoutGrant = true
+                            }
+                        }
                     }
+                } else {
+                    awaitingAppInfoReturn = false
+                    awaitingNotifSettingsReturn = false
                 }
 
                 if (latestItemsLoaded) {
@@ -807,7 +909,9 @@ fun PickupMainApp(
                                             SettingsScreen(
                                                 settings = settings,
                                                 hasSmsPermission = hasSmsPermission,
+                                                hasNotificationAccess = hasNotificationAccess,
                                                 onRequestSmsPermission = requestSmsPermissions,
+                                                onRequestNotificationAccess = requestNotificationAccess,
                                                 onToggleCainiaoAppBanner = viewModel::setShowCainiaoAppIdentityBanner,
                                                 onToggleCainiaoBanner = viewModel::setShowCainiaoIdentityBanner,
                                                 onToggleTaobaoBanner = viewModel::setShowTaobaoIdentityBanner,
@@ -956,20 +1060,22 @@ fun PickupMainApp(
         )
     }
 
-    // 5. 首次打开受限设置解除与短信读取权限分步引导弹窗（已获取短信权限则不再弹出）
-    if (showSmsOnboardingDialog && !hasSmsPermission) {
+    // 5. 首次打开权限分步引导弹窗（受限设置解除 → 短信读取 → 通知读取；已全部授权后不再弹出）
+    if (showSmsOnboardingDialog && (!hasSmsPermission || !hasNotificationAccess)) {
         SmsOnboardingPermissionDialog(
             step = smsOnboardingStep,
-            showStepIndicator = smsOnboardingShowSteps,
+            visibleSteps = onboardingVisibleSteps,
             romGuide = romGuide,
             returnedWithoutLift = returnedWithoutLift,
             hasTriedDirectSmsAfterReturn = hasTriedDirectSmsAfterReturn,
             justUnlockedRestricted = justUnlockedRestricted,
+            justGrantedSms = justGrantedSms,
             isSmsPermanentlyDenied = isSmsPermanentlyDenied,
+            returnedFromNotifWithoutGrant = returnedFromNotifWithoutGrant,
             onDismiss = completeOnboardingAndContinue,
             onSelectStep = { targetStep ->
                 smsOnboardingStepName = targetStep.name
-                if (targetStep == SmsOnboardingStep.SMS_PERMISSION) {
+                if (targetStep != SmsOnboardingStep.RESTRICTED_SETTINGS) {
                     hasCompletedRestrictedStepInSession = true
                     justUnlockedRestricted = true
                     returnedWithoutLift = false
@@ -982,7 +1088,8 @@ fun PickupMainApp(
                     viewModel.showToast("无法打开系统应用信息页面")
                 }
             },
-            onRequestSmsPermission = launchRuntimeSmsRequest
+            onRequestSmsPermission = launchRuntimeSmsRequest,
+            onOpenNotificationAccessSettings = openNotificationSettingsPage
         )
     }
 

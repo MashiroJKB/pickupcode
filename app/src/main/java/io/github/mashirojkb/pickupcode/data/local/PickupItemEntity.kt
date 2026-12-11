@@ -46,7 +46,7 @@ data class PickupItemEntity(
     @ColumnInfo(name = "raw_message")
     val rawMessage: String,
 
-    /** 消息来源："SMS" | "MANUAL" */
+    /** 消息来源："SMS" | "NOTIFICATION" | "MANUAL" */
     @ColumnInfo(name = "source")
     val source: String = SOURCE_SMS,
 
@@ -72,6 +72,7 @@ data class PickupItemEntity(
 ) {
     companion object {
         const val SOURCE_SMS = "SMS"
+        const val SOURCE_NOTIFICATION = "NOTIFICATION"
         const val SOURCE_MANUAL = "MANUAL"
         const val STATION_MANUAL_LOCK_TAG = "[MANUAL_STATION]"
 

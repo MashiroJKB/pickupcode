@@ -3,6 +3,7 @@ package io.github.mashirojkb.pickupcode.ui.home
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sms
@@ -744,8 +746,13 @@ fun RawMessageDetailDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 if (hasOriginalSms) {
+                    val originalLabel = when {
+                        item.rawMessage.contains("\n\n【通知】") -> "原始短信与通知全文"
+                        item.source == PickupItemEntity.SOURCE_NOTIFICATION -> "原始通知全文"
+                        else -> "原始短信全文"
+                    }
                     Text(
-                        text = "原始短信全文",
+                        text = originalLabel,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         softWrap = false,
@@ -1570,32 +1577,36 @@ fun LongPressQuickActionDialog(
 }
 
 /**
- * 首次安装/未授权时的分步短信权限引导阶段
+ * 首次安装/未授权时的分步权限引导阶段（受限设置解除 → 短信读取 → 通知读取）
  */
 enum class SmsOnboardingStep {
     RESTRICTED_SETTINGS,
-    SMS_PERMISSION
+    SMS_PERMISSION,
+    NOTIFICATION_ACCESS
 }
 
 /**
  * 5. 首次打开权限引导弹窗：
  * - Android 15+ 侧载受限时，先按当前系统 ROM 清晰指引解除「设置限制 / 受限设置」并一键直达应用信息；
- * - 返回检测到解除后，丝滑过渡至小白友好的「授权短信读取权限」步骤；
- * - Android 10~14 或无受限状态时直接展示单步短信权限引导。
+ * - 返回检测到解除后，丝滑过渡至「授权短信读取权限」与「授权通知读取权限」步骤；
+ * - 已有权限后自动收起并隐藏，无需在设置页手动开关。
  */
 @Composable
 fun SmsOnboardingPermissionDialog(
     step: SmsOnboardingStep,
-    showStepIndicator: Boolean,
+    visibleSteps: List<SmsOnboardingStep>,
     romGuide: RomRestrictedGuide,
     returnedWithoutLift: Boolean,
     hasTriedDirectSmsAfterReturn: Boolean,
     justUnlockedRestricted: Boolean,
+    justGrantedSms: Boolean,
     isSmsPermanentlyDenied: Boolean,
+    returnedFromNotifWithoutGrant: Boolean,
     onDismiss: () -> Unit,
     onSelectStep: (SmsOnboardingStep) -> Unit = {},
     onOpenAppInfo: () -> Unit,
-    onRequestSmsPermission: () -> Unit
+    onRequestSmsPermission: () -> Unit,
+    onOpenNotificationAccessSettings: () -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
@@ -1606,9 +1617,10 @@ fun SmsOnboardingPermissionDialog(
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (showStepIndicator) {
+            if (visibleSteps.size > 1) {
                 OnboardingStepIndicatorRow(
                     step = step,
+                    steps = visibleSteps,
                     primaryColor = primaryColor,
                     statusGreen = statusGreen,
                     onSelectStep = { target ->
@@ -1622,7 +1634,7 @@ fun SmsOnboardingPermissionDialog(
             AnimatedContent(
                 targetState = step,
                 transitionSpec = {
-                    val forward = targetState == SmsOnboardingStep.SMS_PERMISSION
+                    val forward = targetState.ordinal >= initialState.ordinal
                     val enter = slideInHorizontally(
                         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                         initialOffsetX = { fullWidth -> if (forward) fullWidth / 5 else -fullWidth / 5 }
@@ -1979,6 +1991,168 @@ fun SmsOnboardingPermissionDialog(
                             }
                         }
                     }
+
+                    SmsOnboardingStep.NOTIFICATION_ACCESS -> {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    DialogSquircleIconBadge(
+                                        icon = Icons.Rounded.NotificationsActive,
+                                        containerColor = primaryColor
+                                    )
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "授权通知读取权限",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = when {
+                                                justGrantedSms -> "短信已开启 · 再开通知不漏单"
+                                                justUnlockedRestricted -> "已解除限制 · 开启后自动识别"
+                                                else -> "识别拼多多与主流快递应用通知"
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (justGrantedSms || justUnlockedRestricted) {
+                                                statusGreen
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+                                DialogCloseCircleButton(onClick = { dismiss() })
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(groupedSurface, AppleCorners.InnerCardShape)
+                                    .clip(AppleCorners.InnerCardShape)
+                            ) {
+                                OnboardingFeatureRow(
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    title = "识别拼多多与快递通知",
+                                    subtitle = "仅监听主流电商与快递应用，与短信自动合并",
+                                    accentColor = primaryColor
+                                )
+                                AppleInsetDivider(startIndent = 58.dp, endIndent = 14.dp)
+                                OnboardingFeatureRow(
+                                    icon = Icons.Rounded.VerifiedUser,
+                                    title = "纯本地运行，绝不联网",
+                                    subtitle = "忽略聊天与无关通知，内容绝不上传云端",
+                                    accentColor = statusGreen
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = returnedFromNotifWithoutGrant && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                                enter = expandVertically(
+                                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                                ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+                                exit = shrinkVertically(
+                                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                                ) + fadeOut(animationSpec = tween(durationMillis = 120))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp)
+                                        .background(
+                                            color = statusAmber.copy(alpha = if (isDark) 0.16f else 0.12f),
+                                            shape = AppleCorners.InnerCardShape
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = "若开关置灰，请先前往应用信息允许受限设置",
+                                        style = MaterialTheme.typography.labelMedium.copy(lineHeight = 17.sp),
+                                        color = statusAmber,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "应用信息",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = primaryColor,
+                                        softWrap = false,
+                                        maxLines = 1,
+                                        modifier = Modifier
+                                            .clip(AppleCorners.PillShape)
+                                            .appleBounceClick(pressedScale = 0.94f) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onOpenAppInfo()
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                LiquidGlassCapsuleButton(
+                                    onClick = { dismiss() },
+                                    containerColor = groupedSurface,
+                                    borderColor = Color.Transparent,
+                                    height = 42.dp,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "暂不开启",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
+                                LiquidGlassCapsuleButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenNotificationAccessSettings()
+                                    },
+                                    containerColor = primaryColor,
+                                    borderColor = Color.Transparent,
+                                    height = 42.dp,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "授权通知读取",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1988,146 +2162,117 @@ fun SmsOnboardingPermissionDialog(
 @Composable
 private fun OnboardingStepIndicatorRow(
     step: SmsOnboardingStep,
+    steps: List<SmsOnboardingStep>,
     primaryColor: Color,
     statusGreen: Color,
     onSelectStep: (SmsOnboardingStep) -> Unit
 ) {
-    val isStepTwo = step == SmsOnboardingStep.SMS_PERMISSION
+    val activeIdx = steps.indexOf(step).coerceAtLeast(0)
+    val isCompact = steps.size >= 3
     val mutedCircleBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
     val mutedText = MaterialTheme.colorScheme.onSurfaceVariant
-
-    val step1CircleColor by animateColorAsState(
-        targetValue = if (isStepTwo) statusGreen else primaryColor,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "step1_circle_color"
-    )
-    val step1LabelColor by animateColorAsState(
-        targetValue = if (isStepTwo) statusGreen else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "step1_label_color"
-    )
-    val connectorColor by animateColorAsState(
-        targetValue = if (isStepTwo) statusGreen.copy(alpha = 0.55f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "step_connector_color"
-    )
-    val step2CircleColor by animateColorAsState(
-        targetValue = if (isStepTwo) primaryColor else mutedCircleBg,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "step2_circle_color"
-    )
-    val step2NumColor by animateColorAsState(
-        targetValue = if (isStepTwo) Color.White else mutedText,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "step2_num_color"
-    )
-    val step2LabelColor by animateColorAsState(
-        targetValue = if (isStepTwo) MaterialTheme.colorScheme.onSurface else mutedText,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "step2_label_color"
-    )
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(AppleCorners.PillShape)
-                .appleBounceClick(pressedScale = 0.94f) { onSelectStep(SmsOnboardingStep.RESTRICTED_SETTINGS) }
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
+        steps.forEachIndexed { index, itemStep ->
+            val isDone = index < activeIdx
+            val isActive = index == activeIdx
+            val circleColor by animateColorAsState(
+                targetValue = when {
+                    isDone -> statusGreen
+                    isActive -> primaryColor
+                    else -> mutedCircleBg
+                },
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                label = "onboarding_step_circle_$index"
+            )
+            val labelColor by animateColorAsState(
+                targetValue = when {
+                    isDone -> statusGreen
+                    isActive -> MaterialTheme.colorScheme.onSurface
+                    else -> mutedText
+                },
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                label = "onboarding_step_label_$index"
+            )
+            val labelText = when (itemStep) {
+                SmsOnboardingStep.RESTRICTED_SETTINGS -> if (isCompact) "解除限制" else if (isDone) "已解除限制" else "解除设置限制"
+                SmsOnboardingStep.SMS_PERMISSION -> if (isCompact) "短信权限" else "授权短信读取"
+                SmsOnboardingStep.NOTIFICATION_ACCESS -> if (isCompact) "通知权限" else "授权通知读取"
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(step1CircleColor)
+                    .clip(AppleCorners.PillShape)
+                    .appleBounceClick(pressedScale = 0.94f) { onSelectStep(itemStep) }
+                    .padding(horizontal = if (isCompact) 2.dp else 4.dp, vertical = 2.dp)
             ) {
-                AnimatedContent(
-                    targetState = isStepTwo,
-                    transitionSpec = { materialFadeThrough(durationMillis = 180, initialScale = 0.80f) },
+                Box(
                     contentAlignment = Alignment.Center,
-                    label = "step1_circle_icon"
-                ) { done ->
-                    if (done) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "1",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            softWrap = false,
-                            maxLines = 1
-                        )
+                    modifier = Modifier
+                        .size(if (isCompact) 18.dp else 20.dp)
+                        .clip(CircleShape)
+                        .background(circleColor)
+                ) {
+                    AnimatedContent(
+                        targetState = isDone,
+                        transitionSpec = { materialFadeThrough(durationMillis = 180, initialScale = 0.80f) },
+                        contentAlignment = Alignment.Center,
+                        label = "onboarding_step_icon_$index"
+                    ) { done ->
+                        if (done) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(if (isCompact) 11.dp else 13.dp)
+                            )
+                        } else {
+                            Text(
+                                text = (index + 1).toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isActive) Color.White else mutedText,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            AnimatedContent(
-                targetState = isStepTwo,
-                transitionSpec = { materialFadeThrough(durationMillis = 180, initialScale = 0.94f) },
-                label = "step1_label_text"
-            ) { done ->
+                Spacer(modifier = Modifier.width(if (isCompact) 4.dp else 6.dp))
                 Text(
-                    text = if (done) "已解除限制" else "解除设置限制",
+                    text = labelText,
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (done) FontWeight.SemiBold else FontWeight.Bold
+                        fontSize = if (isCompact) 12.sp else 12.5.sp,
+                        fontWeight = if (isActive) FontWeight.Bold else if (isDone) FontWeight.SemiBold else FontWeight.Medium
                     ),
-                    color = step1LabelColor,
+                    color = labelColor,
                     softWrap = false,
                     maxLines = 1
                 )
             }
-        }
 
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 10.dp)
-                .height(1.5.dp)
-                .clip(AppleCorners.PillShape)
-                .background(connectorColor)
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(AppleCorners.PillShape)
-                .appleBounceClick(pressedScale = 0.94f) { onSelectStep(SmsOnboardingStep.SMS_PERMISSION) }
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(step2CircleColor)
-            ) {
-                Text(
-                    text = "2",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = step2NumColor,
-                    softWrap = false,
-                    maxLines = 1
+            if (index < steps.lastIndex) {
+                val connectorColor by animateColorAsState(
+                    targetValue = if (index < activeIdx) {
+                        statusGreen.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                    },
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                    label = "onboarding_connector_$index"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = if (isCompact) 5.dp else 10.dp)
+                        .height(1.5.dp)
+                        .clip(AppleCorners.PillShape)
+                        .background(connectorColor)
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "授权短信读取",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (isStepTwo) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = step2LabelColor,
-                softWrap = false,
-                maxLines = 1
-            )
         }
     }
 }

@@ -515,4 +515,59 @@ class PickupMessageParserTest {
         assertEquals(listOf("24-101", "A-102"), SettingsDataStore.parseExcludedCodeTokensJson(serialized))
         assertTrue(SettingsDataStore.parseExcludedCodeTokensJson("   ").isEmpty())
     }
+
+    @Test
+    fun `extracts whitelist notification text and merges overlapping notification with sms`() {
+        // 1. 通知文本多字段提取（优先保留更完整的 bigText，不重复拼接）
+        val combined = io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService.combineNotificationTextParts(
+            title = "拼多多物流通知",
+            text = "您的包裹已到站...",
+            bigText = "您购买的【降噪耳机】已到站，取件码 39-3-3028，请及时凭码取件",
+            subText = null
+        )
+        val parsedFromNotif = PickupMessageParser.parse(combined, defaultRules)
+        assertEquals(1, parsedFromNotif.size)
+        assertEquals("39-3-3028", parsedFromNotif[0].code)
+        assertEquals("降噪耳机", parsedFromNotif[0].productName)
+        assertEquals(0, parsedFromNotif[0].stationNumber)
+
+        // 2. 通知先到（含商品备注但未含站房）+ 短信后到（含2号房但无商品备注）-> 自动合并补全站房、保留商品备注、合并双源原文并升级来源为 SMS
+        val notifItem = io.github.mashirojkb.pickupcode.data.local.PickupItemEntity(
+            id = 50L,
+            code = "39-3-3028",
+            stationNumber = 0,
+            stationRawName = "",
+            productName = "降噪耳机",
+            isCustomRemark = false,
+            rawMessage = combined,
+            source = io.github.mashirojkb.pickupcode.data.local.PickupItemEntity.SOURCE_NOTIFICATION,
+            senderOrPackage = "com.xunmeng.pinduoduo"
+        )
+        val smsBody = "【多多代收点】包裹已到2号房，取货码39-3-3028，请及时取件。"
+        val merged = io.github.mashirojkb.pickupcode.data.repository.PickupRepository.mergeExistingRecordWithParsed(
+            existing = notifItem,
+            parsedStationNumber = 2,
+            parsedStationRawName = "2号房",
+            parsedProductName = "",
+            parsedRawMessage = smsBody,
+            parsedSource = io.github.mashirojkb.pickupcode.data.local.PickupItemEntity.SOURCE_SMS
+        )
+        assertEquals(2, merged.stationNumber)
+        assertEquals("2号房", merged.stationRawName)
+        assertEquals("降噪耳机", merged.productName)
+        assertEquals(io.github.mashirojkb.pickupcode.data.local.PickupItemEntity.SOURCE_SMS, merged.source)
+        assertTrue(merged.rawMessage.contains(smsBody))
+        assertTrue(merged.rawMessage.contains("【通知】"))
+        assertTrue(merged.rawMessage.contains("降噪耳机"))
+
+        // 3. 内置通知白名单包名校验（含拼多多与主流快递/电商，排除聊天等无关应用）
+        val allPkgs = io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService.ALLOWED_PACKAGES
+        assertTrue("com.xunmeng.pinduoduo" in allPkgs)
+        assertTrue("com.cainiao.wireless" in allPkgs)
+        assertTrue("com.taobao.taobao" in allPkgs)
+        assertTrue("com.jingdong.app.mall" in allPkgs)
+        assertTrue("com.sf.activity" in allPkgs)
+        assertEquals(false, "com.tencent.mm" in allPkgs)
+        assertEquals(false, "com.tencent.mobileqq" in allPkgs)
+    }
 }
