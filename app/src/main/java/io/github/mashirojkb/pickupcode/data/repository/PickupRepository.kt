@@ -47,12 +47,20 @@ class PickupRepository(
         senderOrPackage: String = "",
         messageTimestamp: Long = System.currentTimeMillis(),
         preferredStationNumber: Int? = null,
-        preloadedStationRules: List<StationRule>? = null
+        preloadedStationRules: List<StationRule>? = null,
+        preloadedExcludedTokens: List<String>? = null
     ): Int = withContext(Dispatchers.IO) {
-        val stationRules = preloadedStationRules ?: settingsDataStore.settingsFlow.first().stationRules
+        val settingsSnapshot = if (preloadedStationRules == null || preloadedExcludedTokens == null) {
+            settingsDataStore.settingsFlow.first()
+        } else {
+            null
+        }
+        val stationRules = preloadedStationRules ?: settingsSnapshot!!.stationRules
+        val excludedCodeTokens = preloadedExcludedTokens ?: settingsSnapshot!!.excludedCodeTokens
         val parsedList = PickupMessageParser.parse(
             rawText = rawText,
-            stationRules = stationRules
+            stationRules = stationRules,
+            excludedCodeTokens = excludedCodeTokens
         )
         if (parsedList.isEmpty()) return@withContext 0
 
@@ -180,20 +188,24 @@ class PickupRepository(
 
         val scanDays = daysOverride ?: SettingsDataStore.DEFAULT_SMS_SCAN_DAYS
         val sinceTimestamp = now - scanDays * 24L * 60L * 60L * 1000L
-        val stationRules = settingsDataStore.settingsFlow.first().stationRules
+        val currentSettings = settingsDataStore.settingsFlow.first()
+        val stationRules = currentSettings.stationRules
+        val excludedTokens = currentSettings.excludedCodeTokens
 
         var totalAffected = 0
         totalAffected += scanSmsProvider(
             context = context,
             sinceTimestamp = sinceTimestamp,
             now = now,
-            stationRules = stationRules
+            stationRules = stationRules,
+            excludedTokens = excludedTokens
         )
         totalAffected += scanMmsProvider(
             context = context,
             sinceTimestamp = sinceTimestamp,
             now = now,
-            stationRules = stationRules
+            stationRules = stationRules,
+            excludedTokens = excludedTokens
         )
 
         totalAffected
@@ -207,7 +219,8 @@ class PickupRepository(
         context: Context,
         sinceTimestamp: Long,
         now: Long,
-        stationRules: List<StationRule>
+        stationRules: List<StationRule>,
+        excludedTokens: List<String>
     ): Int {
         val projection = arrayOf(
             Telephony.Sms._ID,
@@ -261,7 +274,8 @@ class PickupRepository(
                             source = PickupItemEntity.SOURCE_SMS,
                             senderOrPackage = address,
                             messageTimestamp = date,
-                            preloadedStationRules = stationRules
+                            preloadedStationRules = stationRules,
+                            preloadedExcludedTokens = excludedTokens
                         )
                     }
                 }
@@ -280,7 +294,8 @@ class PickupRepository(
         context: Context,
         sinceTimestamp: Long,
         now: Long,
-        stationRules: List<StationRule>
+        stationRules: List<StationRule>,
+        excludedTokens: List<String>
     ): Int {
         var totalAffected = 0
         val sinceSeconds = sinceTimestamp / 1000L
@@ -321,7 +336,8 @@ class PickupRepository(
                             source = PickupItemEntity.SOURCE_SMS,
                             senderOrPackage = "MMS",
                             messageTimestamp = timestampMs,
-                            preloadedStationRules = stationRules
+                            preloadedStationRules = stationRules,
+                            preloadedExcludedTokens = excludedTokens
                         )
                     }
                 }
@@ -433,6 +449,28 @@ class PickupRepository(
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * 新增误识别屏蔽词后，顺手清理当前待取列表中由短信解析命中该屏蔽词的误识别记录（不删除用户手动录入项）
+     */
+    suspend fun purgePendingItemsMatchingExcludedToken(token: String): Int = withContext(Dispatchers.IO) {
+        val cleaned = SettingsDataStore.normalizeExcludedToken(token).uppercase()
+        if (cleaned.isEmpty()) return@withContext 0
+        ingestMutex.withLock {
+            val allItems = pickupDao.observeAllItems().first()
+            val toDeleteIds = allItems
+                .filter { item ->
+                    !item.isPickedUp &&
+                        item.source == PickupItemEntity.SOURCE_SMS &&
+                        item.code.trim().uppercase() == cleaned
+                }
+                .map { it.id }
+            if (toDeleteIds.isNotEmpty()) {
+                pickupDao.deleteByIds(toDeleteIds)
+            }
+            toDeleteIds.size
         }
     }
 

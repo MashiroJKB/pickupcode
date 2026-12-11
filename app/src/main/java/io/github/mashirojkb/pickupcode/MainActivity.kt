@@ -829,6 +829,8 @@ fun PickupMainApp(
                                                 onRemoveStationKeyword = viewModel::removeStationKeyword,
                                                 onUpdateStationRuleInfo = viewModel::updateStationRuleInfo,
                                                 onResetStationRules = viewModel::resetStationRules,
+                                                onAddExcludedCodeToken = viewModel::addExcludedCodeToken,
+                                                onRemoveExcludedCodeToken = viewModel::removeExcludedCodeToken,
                                                 onExportStationRules = { viewModel.exportStationRulesToClipboard(context) },
                                                 onImportStationRules = viewModel::importStationRulesFromText,
                                                 onFeedbackMessage = viewModel::showToast,

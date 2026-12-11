@@ -72,6 +72,7 @@ import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -209,6 +210,8 @@ fun SettingsScreen(
     onRemoveStationKeyword: (stationNumber: Int, keyword: String) -> Unit,
     onUpdateStationRuleInfo: (stationNumber: Int, newName: String, badgeNumber: Int?, keywords: List<String>, pendingNewKeyword: String) -> Unit,
     onResetStationRules: () -> Unit,
+    onAddExcludedCodeToken: (String) -> Unit = {},
+    onRemoveExcludedCodeToken: (String) -> Unit = {},
     onExportStationRules: () -> Unit,
     onImportStationRules: (String) -> Unit,
     onFeedbackMessage: (String) -> Unit,
@@ -237,9 +240,9 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.5.6" }
+            info.versionName.orEmpty().ifBlank { "3.5.7" }
         } catch (_: Exception) {
-            "3.5.6"
+            "3.5.7"
         }
     }
 
@@ -247,6 +250,7 @@ fun SettingsScreen(
     var showAddStationDialog by remember { mutableStateOf(false) }
     var showImportRulesDialog by remember { mutableStateOf(false) }
     var showRuleTestDialog by remember { mutableStateOf(false) }
+    var showExcludedTokensDialog by remember { mutableStateOf(false) }
     var showResetRulesConfirmDialog by remember { mutableStateOf(false) }
     var showSupportPosterDialog by remember { mutableStateOf(false) }
     var activeAppIconStyle by remember(context) {
@@ -1463,6 +1467,72 @@ fun SettingsScreen(
 
                     AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
 
+                    // 屏蔽误识别内容入口（地址含 "-" 等固定编号快捷排除）
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showExcludedTokensDialog = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 11.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            AppleSettingsIconBadge(
+                                icon = Icons.Rounded.Block,
+                                containerColor = statusAmber
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "屏蔽误识别内容",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = "手动排除含“-”的驿站门牌或固定编号",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (settings.excludedCodeTokens.isEmpty()) {
+                                    "未设置"
+                                } else {
+                                    "已设 ${settings.excludedCodeTokens.size} 项"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+
+                    AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+
                     AnimatedContent(
                         targetState = localRules.isEmpty(),
                         transitionSpec = {
@@ -1951,8 +2021,19 @@ fun SettingsScreen(
     if (showRuleTestDialog) {
         RuleMatchTestDialog(
             stationRules = settings.stationRules,
+            excludedCodeTokens = settings.excludedCodeTokens,
             onDismiss = { showRuleTestDialog = false },
             onFeedbackMessage = onFeedbackMessage
+        )
+    }
+
+    // 误识别屏蔽词管理弹窗（排除含“-”的驿站门牌或固定干扰编号）
+    if (showExcludedTokensDialog) {
+        ExcludedCodeTokensDialog(
+            excludedTokens = settings.excludedCodeTokens,
+            onAddToken = onAddExcludedCodeToken,
+            onRemoveToken = onRemoveExcludedCodeToken,
+            onDismiss = { showExcludedTokensDialog = false }
         )
     }
 
@@ -2819,8 +2900,202 @@ private fun ImportStationRulesDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun ExcludedCodeTokensDialog(
+    excludedTokens: List<String>,
+    onAddToken: (String) -> Unit,
+    onRemoveToken: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val isDark = isSystemInDarkTheme()
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    var inputToken by remember { mutableStateOf("") }
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "屏蔽误识别内容",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .background(groupedSurface, CircleShape)
+                        .clip(CircleShape)
+                        .appleBounceClick(pressedScale = 0.90f) { dismiss() }
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "关闭",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = "系统已自动屏蔽常见地址门牌；若仍有固定编号（如 24-101）被误识别，可在此添加排除，并自动清理当前误识别待取件。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val canAdd = inputToken.trim().isNotEmpty()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = inputToken,
+                    onValueChange = { if (it.length <= 32) inputToken = it },
+                    placeholder = { Text("输入门牌或编号，如 24-101", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                    modifier = Modifier.weight(1f)
+                )
+
+                val addBtnBg by animateColorAsState(
+                    targetValue = if (canAdd) primaryColor else groupedSurface,
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                    label = "excluded_add_btn_bg"
+                )
+                val addBtnFg by animateColorAsState(
+                    targetValue = if (canAdd) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                    label = "excluded_add_btn_fg"
+                )
+                LiquidGlassCapsuleButton(
+                    onClick = {
+                        val cleaned = inputToken.trim()
+                        if (cleaned.isNotEmpty()) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onAddToken(cleaned)
+                            inputToken = ""
+                        }
+                    },
+                    enabled = canAdd,
+                    containerColor = addBtnBg,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    horizontalPadding = 14.dp
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = addBtnFg,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "添加",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = addBtnFg,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(groupedSurface, AppleCorners.InnerCardShape)
+                    .clip(AppleCorners.InnerCardShape)
+                    .padding(12.dp)
+            ) {
+                if (excludedTokens.isEmpty()) {
+                    Text(
+                        text = "暂无手动屏蔽项",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        excludedTokens.forEach { token ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .background(
+                                        color = if (isDark) Color(0xFF3A3A3C) else Color.White,
+                                        shape = AppleCorners.PillShape
+                                    )
+                                    .clip(AppleCorners.PillShape)
+                                    .appleBounceClick(pressedScale = 0.94f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onRemoveToken(token)
+                                    }
+                                    .padding(start = 11.dp, end = 7.dp, top = 5.dp, bottom = 5.dp)
+                            ) {
+                                Text(
+                                    text = token,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "移除 $token",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            LiquidGlassCapsuleButton(
+                onClick = { dismiss() },
+                containerColor = groupedSurface,
+                borderColor = Color.Transparent,
+                height = 42.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "完成",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun RuleMatchTestDialog(
     stationRules: List<StationRule>,
+    excludedCodeTokens: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onFeedbackMessage: (String) -> Unit
 ) {
@@ -2833,8 +3108,8 @@ private fun RuleMatchTestDialog(
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     var sampleText by remember { mutableStateOf("") }
 
-    val diagnostic = remember(sampleText, stationRules) {
-        PickupMessageParser.diagnose(sampleText, stationRules)
+    val diagnostic = remember(sampleText, stationRules, excludedCodeTokens) {
+        PickupMessageParser.diagnose(sampleText, stationRules, excludedCodeTokens)
     }
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
