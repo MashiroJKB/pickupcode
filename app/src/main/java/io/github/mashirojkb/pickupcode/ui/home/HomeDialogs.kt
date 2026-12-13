@@ -749,6 +749,7 @@ fun RawMessageDetailDialog(
                     val originalLabel = when {
                         item.rawMessage.contains("\n\n【通知】") -> "原始短信与通知全文"
                         item.source == PickupItemEntity.SOURCE_NOTIFICATION -> "原始通知全文"
+                        item.senderOrPackage == "screenshot_ocr" -> "截图识别全文"
                         else -> "原始短信全文"
                     }
                     Text(
@@ -1093,14 +1094,17 @@ fun EditProductRemarkDialog(
 fun AddOrPastePickupDialog(
     stationRules: List<StationRule>,
     initialStationNumber: Int? = null,
+    isRecognizingScreenshot: Boolean = false,
     onDismiss: () -> Unit,
     onPasteParse: (String, Int?) -> Unit,
+    onEnterScreenshotTab: () -> Unit = {},
+    onPickScreenshot: (Int?) -> Unit = {},
     onManualAdd: (code: String, stationNumber: Int, productName: String) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val primaryColor = MaterialTheme.colorScheme.primary
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-    // 默认 tabIndex = 0 即「手动输入取件码」
+    // 默认 tabIndex = 0 即「手动输入」
     var tabIndex by remember { mutableIntStateOf(0) }
     var manualCode by remember { mutableStateOf("") }
     var manualStation by remember(initialStationNumber, stationRules) {
@@ -1108,6 +1112,12 @@ fun AddOrPastePickupDialog(
     }
     var manualProduct by remember { mutableStateOf("") }
     var rawSmsInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(tabIndex) {
+        if (tabIndex == 2) {
+            onEnterScreenshotTab()
+        }
+    }
 
     val stationListState = rememberLazyListState()
     val targetRule = remember(initialStationNumber, stationRules) {
@@ -1194,9 +1204,9 @@ fun AddOrPastePickupDialog(
             Spacer(modifier = Modifier.height(12.dp))
 
             LiquidSegmentedControl(
-                options = listOf("手动输入取件码", "粘贴短信解析"),
+                options = listOf("手动输入", "粘贴短信", "截图识别"),
                 selectedIndex = tabIndex,
-                onSelectIndex = { tabIndex = it },
+                onSelectIndex = { if (!isRecognizingScreenshot) tabIndex = it },
                 accentColor = primaryColor,
                 height = 40.dp
             )
@@ -1331,7 +1341,7 @@ fun AddOrPastePickupDialog(
                                 )
                             }
                         }
-                    } else {
+                    } else if (currentTab == 1) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = if (targetStationName != null) {
@@ -1402,6 +1412,106 @@ fun AddOrPastePickupDialog(
                                     text = "智能解析入库",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = parseSmsFg,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(groupedSurface, AppleCorners.InnerCardShape)
+                                .clip(AppleCorners.InnerCardShape)
+                                .padding(horizontal = 18.dp, vertical = 26.dp)
+                        ) {
+                            if (isRecognizingScreenshot) {
+                                CircularProgressIndicator(
+                                    color = primaryColor,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = "正在本地离线识别截图…",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "首次加载本地模型约需 1 秒，图片绝不上传",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2
+                                )
+                            } else {
+                                DialogSquircleIconBadge(
+                                    icon = Icons.Rounded.Image,
+                                    containerColor = primaryColor
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text(
+                                    text = if (targetStationName != null) {
+                                        "识别截图并归入「$targetStationName」"
+                                    } else {
+                                        "选择快递截图离线识别"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Text(
+                                    text = "支持菜鸟、拼多多、京东及微信截图\n纯本地离线解析，也可从相册直接分享至取件码",
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3
+                                )
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 14.dp)
+                        ) {
+                            LiquidGlassCapsuleButton(
+                                onClick = { dismiss() },
+                                enabled = !isRecognizingScreenshot,
+                                containerColor = groupedSurface,
+                                borderColor = Color.Transparent,
+                                height = 42.dp,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "取消",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
+                            LiquidGlassCapsuleButton(
+                                onClick = { onPickScreenshot(initialStationNumber) },
+                                enabled = !isRecognizingScreenshot,
+                                containerColor = if (isRecognizingScreenshot) groupedSurface else primaryColor,
+                                borderColor = Color.Transparent,
+                                height = 42.dp,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = if (isRecognizingScreenshot) "识别中…" else "选择截图",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isRecognizingScreenshot) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        Color.White
+                                    },
                                     softWrap = false,
                                     maxLines = 1
                                 )

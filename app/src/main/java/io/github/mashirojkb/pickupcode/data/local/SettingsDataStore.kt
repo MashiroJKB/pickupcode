@@ -134,6 +134,7 @@ data class AppSettings(
     val enableStationMarkAll: Boolean = true,
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
+    val autoDeleteScreenshotAfterOcr: Boolean = false,
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules(),
     val excludedCodeTokens: List<String> = emptyList()
@@ -172,6 +173,7 @@ class SettingsDataStore(private val context: Context) {
         val enableStationMarkAll = prefs[KEY_ENABLE_STATION_MARK_ALL] ?: true
         val showWidgetProductRemark = prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] ?: true
         val useOriginalBrandIcons = prefs[KEY_USE_ORIGINAL_BRAND_ICONS] ?: false
+        val autoDeleteScreenshotAfterOcr = prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] ?: false
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
@@ -196,6 +198,7 @@ class SettingsDataStore(private val context: Context) {
             enableStationMarkAll = enableStationMarkAll,
             showWidgetProductRemark = showWidgetProductRemark,
             useOriginalBrandIcons = useOriginalBrandIcons,
+            autoDeleteScreenshotAfterOcr = autoDeleteScreenshotAfterOcr,
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules,
             excludedCodeTokens = excludedCodeTokens
@@ -307,6 +310,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setUseOriginalBrandIcons(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_USE_ORIGINAL_BRAND_ICONS] = enabled
+        }
+    }
+
+    suspend fun setAutoDeleteScreenshotAfterOcr(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] = enabled
         }
     }
 
@@ -516,6 +525,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_ENABLE_STATION_MARK_ALL = booleanPreferencesKey("enable_station_mark_all")
         private val KEY_SHOW_WIDGET_PRODUCT_REMARK = booleanPreferencesKey("show_widget_product_remark")
         private val KEY_USE_ORIGINAL_BRAND_ICONS = booleanPreferencesKey("use_original_brand_icons")
+        private val KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR = booleanPreferencesKey("auto_delete_screenshot_after_ocr_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
         private val KEY_EXCLUDED_CODE_TOKENS_JSON = stringPreferencesKey("excluded_code_tokens_json_v1")
 

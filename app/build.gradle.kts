@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 35
-        versionCode = 100
-        versionName = "3.5.8"
+        versionCode = 101
+        versionName = "3.5.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -28,6 +28,9 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -35,6 +38,9 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            ndk {
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
         }
     }
 
@@ -48,6 +54,10 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // 压缩打包原生 .so（ONNX Runtime + OpenCV），显著减小 APK 体积且兼容 16 KB 设备安装时解压加载
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -63,8 +73,10 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
+    implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
+    debugImplementation(libs.androidx.ui.tooling)
 
     // Room Local Database
     implementation(libs.androidx.room.runtime)
@@ -76,6 +88,12 @@ dependencies {
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
+
+    // Offline On-Device OCR (RapidOCR PP-OCRv4 via ONNX Runtime, strictly local)
+    // 强制升级底层 ONNX Runtime 1.21.0 & OpenCV 4.12.0 以原生兼容 Android 15+/17 16 KB 内存页对齐
+    implementation(libs.rapidocr.android)
+    implementation(libs.onnxruntime.android)
+    implementation(libs.opencv.android)
 
     testImplementation(libs.junit)
 }

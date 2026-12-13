@@ -570,4 +570,114 @@ class PickupMessageParserTest {
         assertEquals(false, "com.tencent.mm" in allPkgs)
         assertEquals(false, "com.tencent.mobileqq" in allPkgs)
     }
+
+    @Test
+    fun `assembles split ocr blocks by reading order and extracts pickup code`() {
+        val blocks = listOf(
+            io.github.mashirojkb.pickupcode.util.OcrTextBlock(
+                text = "J2-3-4126",
+                left = 260.0,
+                centerY = 182.0,
+                height = 46.0,
+                confidence = 0.98f
+            ),
+            io.github.mashirojkb.pickupcode.util.OcrTextBlock(
+                text = "菜鸟驿站 · 2号房",
+                left = 40.0,
+                centerY = 96.0,
+                height = 36.0,
+                confidence = 0.96f
+            ),
+            io.github.mashirojkb.pickupcode.util.OcrTextBlock(
+                text = "取件码",
+                left = 42.0,
+                centerY = 180.0,
+                height = 42.0,
+                confidence = 0.97f
+            ),
+            io.github.mashirojkb.pickupcode.util.OcrTextBlock(
+                text = "您购买的【无线鼠标】已到站",
+                left = 40.0,
+                centerY = 265.0,
+                height = 34.0,
+                confidence = 0.95f
+            ),
+            io.github.mashirojkb.pickupcode.util.OcrTextBlock(
+                text = "噪点9999",
+                left = 500.0,
+                centerY = 40.0,
+                height = 20.0,
+                confidence = 0.20f
+            )
+        )
+
+        val assembled = io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper.assembleBlocksToText(blocks)
+        assertEquals("菜鸟驿站 · 2号房\n取件码 J2-3-4126\n您购买的【无线鼠标】已到站", assembled)
+
+        val parsed = PickupMessageParser.parse(assembled, defaultRules)
+        assertEquals(1, parsed.size)
+        assertEquals("J2-3-4126", parsed[0].code)
+        assertEquals(2, parsed[0].stationNumber)
+        assertEquals("无线鼠标", parsed[0].productName)
+    }
+
+    @Test
+    fun `parses pinduoduo multi-code app screenshot with return badge and history footer`() {
+        val pddScreenshotText = """
+            17:07:44
+            取快递 投诉反馈
+            2个快递待取，如有未展示快递可添加快递
+            支持退换货 极兔快递 导航 电话
+            东门快递服务点6号房
+            取件码 13-4-2012
+            极兔速递 JT0000111122223
+            尾号0001 的快递
+            取件码 19-4-2031
+            极兔速递 JT0000111122224
+            尾号0001 的快递
+            全选 找人代取 通知站长取件
+            近一周已取出快递
+            取件码 11-2-9999
+        """.trimIndent()
+
+        val results = PickupMessageParser.parseScreenshot(pddScreenshotText, defaultRules)
+        assertEquals(2, results.size)
+        assertEquals(listOf("13-4-2012", "19-4-2031"), results.map { it.code })
+        assertTrue(results.all { it.stationNumber == 6 })
+        assertTrue(results.all { it.productName.isEmpty() })
+    }
+
+    @Test
+    fun `parses multi-station logistics screenshot with per-package product remarks`() {
+        val multiAppScreenshot = """
+            菜鸟驿站 1号快递房
+            取件码 J2-3-4126
+            【百亿补贴】苹果16Pro高清防窥钢化膜2片装...
+            中通快递 75892341234567
+            取件码 J6-3-7038
+            维达超韧抽纸24包整箱实惠装
+            圆通速递 YT2345678901234
+            东门快递服务点6号房
+            取件码
+            382910
+            良品铺子原味虎皮蛋糕卷早餐零食
+            近一周已取出快递
+            取件码 88-1-1234
+        """.trimIndent()
+
+        val results = PickupMessageParser.parseScreenshot(multiAppScreenshot, defaultRules)
+        assertEquals(3, results.size)
+
+        assertEquals("J2-3-4126", results[0].code)
+        assertEquals(1, results[0].stationNumber)
+        assertEquals("苹果16Pro高清防窥钢化膜2片装", results[0].productName)
+
+        assertEquals("J6-3-7038", results[1].code)
+        assertEquals(1, results[1].stationNumber)
+        assertEquals("维达超韧抽纸24包整箱实惠装", results[1].productName)
+
+        assertEquals("382910", results[2].code)
+        assertEquals(6, results[2].stationNumber)
+        assertEquals("良品铺子原味虎皮蛋糕卷早餐零食", results[2].productName)
+    }
 }

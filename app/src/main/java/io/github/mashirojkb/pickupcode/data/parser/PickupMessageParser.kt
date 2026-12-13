@@ -125,6 +125,47 @@ object PickupMessageParser {
         "快递点", "快递站", "代收点", "服务点", "通知", "提醒", "温馨提示", "物流通知", "短信提醒"
     )
 
+    // App 物流截图专用：快递运单号（10~22 位长单号，如 JT0000111122223 / SF1234567890123 / 75892341234567）
+    private val WAYBILL_NUMBER_REGEX = Regex("""(?<![A-Za-z0-9-])[A-Za-z]{0,4}\d{10,22}(?![A-Za-z0-9-])""")
+
+    // App 物流截图专用：历史已取分区标题（遇到后截断下方，避免误抓历史已取列表里的旧码）
+    private val SCREENSHOT_HISTORY_DIVIDER_REGEX = Regex(
+        """(?:近[一二三四五六七两\d]+(?:周|天|个月)|近期|历史|全部)\s*(?:已取出|已取件|已取|已签收|已完成)|^(?:已取出快递|已取件记录|历史包裹|历史取件|已签收包裹|已完成订单)$"""
+    )
+
+    // App 物流截图专用：独立取件码标签行（下一行常为大号裸码，如 "取件码\n382910"）
+    private val SCREENSHOT_CODE_LABEL_ONLY_REGEX = Regex(
+        """^(?:取件码|提货码|取货码|自提码|提取码|取件编号|开箱密码|取件密码|提货密码|货架号)\s*[:：]?$"""
+    )
+
+    // App 物流截图专用：状态栏与系统 UI 噪声行
+    private val SCREENSHOT_STATUS_BAR_REGEX = Regex(
+        """^(?:\d{1,2}:\d{2}(?::\d{2})?|\d+(?:\.\d+)?\s*[KMGT]?B/s|[45]G|VPN|HD|Wi-?Fi|\d{1,3}%?|[•·….\-_/\s]+)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // App 物流截图专用：物流公司 / 驿站 UI 按钮与提示噪声词（不作为商品名称备注）
+    private val SCREENSHOT_NON_PRODUCT_KEYWORDS = listOf(
+        "取快递", "投诉反馈", "未展示", "添加快递", "支持退换货", "退换货", "导航", "电话",
+        "全选", "找人代取", "通知站长", "身份码", "个人中心", "我的快递", "待取快递", "待取包裹",
+        "个快递待取", "件待取", "尾号", "的快递", "已到站", "已入库", "已放至", "已存放",
+        "已到达", "营业时间", "扫码取件", "去取件", "一键取件", "一键核销", "查看物流",
+        "物流详情", "复制单号", "复制取件码", "联系驿站", "联系快递", "联系客服", "打电话",
+        "快递柜", "代收点", "服务点", "驿站", "号房", "快递房", "菜鸟裹裹", "菜鸟APP",
+        "多多买菜", "极兔速递", "极兔快递", "中通快递", "圆通速递", "圆通快递", "申通快递",
+        "韵达快递", "顺丰速运", "顺丰快递", "京东快递", "京东物流", "中国邮政", "邮政EMS",
+        "德邦快递", "百世快递", "兔喜生活", "兔喜快递", "丰巢", "近邻宝", "妈妈驿站",
+        "熊猫快收", "速递易", "取件码", "提货码", "取货码", "自提码", "运单号", "快递单号",
+        "单号", "请凭", "请及时", "温馨提示", "查看更多", "点击查看", "已取出", "已签收",
+        "已出库", "已取件", "派送中", "运输中", "揽收", "签收", "核销", "预计", "免费保管",
+        "超时", "滞留", "代收", "自提", "货架", "共", "实付款", "合计", "下单时间", "付款时间"
+    )
+
+    // App 物流截图专用：商品标题常见营销前缀清洗
+    private val SCREENSHOT_PRODUCT_PREFIX_REGEX = Regex(
+        """^(?:\s*(?:【[^】]{1,8}】|\[[^\]]{1,8}\]|百亿补贴|官方立减|品牌直降|旗舰店|官方旗舰|天猫超市|京东自营|小时达|次日达|包邮|新品|热销|爆款|秒杀|立减|满减|买一送一|顺丰包邮|假一赔十)\s*)+"""
+    )
+
     /**
      * 判断文本是否通过前置过滤（不含干扰词且包含取件强特征）
      */
@@ -174,6 +215,265 @@ object PickupMessageParser {
                 rawMessage = text
             )
         }
+    }
+
+    /**
+     * 面向 App 物流截图（拼多多「取快递」、菜鸟、淘宝、京东、抖音、微信聊天等）的专用多包裹解析器：
+     * 1. 不受 App 界面标签（如「支持退换货」「投诉反馈」）误杀，遇到「近一周已取出快递」等历史分区行时自动截断下方；
+     * 2. 自上而下按驿站组头动态分段，同一张长截图含多个驿站与多个取件码时各自精准归类；
+     * 3. 在每个包裹的局部行窗口内独立提取商品名称并自动备注（严格过滤物流公司/运单号/按钮提示文案）。
+     */
+    fun parseScreenshot(
+        rawText: String,
+        stationRules: List<StationRule>,
+        excludedCodeTokens: List<String> = emptyList()
+    ): List<ParsedPickupResult> {
+        val trimmed = rawText.trim()
+        if (trimmed.length < 4) return emptyList()
+
+        val combinedExclusions = buildEffectiveExclusions(stationRules, excludedCodeTokens)
+        val rawLines = trimmed.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        // 1. 截断底部「已取出/历史包裹」分区，并剔除状态栏与验证码行
+        val activeLines = mutableListOf<String>()
+        for (line in rawLines) {
+            if (SCREENSHOT_HISTORY_DIVIDER_REGEX.containsMatchIn(line)) {
+                break
+            }
+            if (SCREENSHOT_STATUS_BAR_REGEX.matches(line)) continue
+            if (EXCLUDE_VERIFICATION_KEYWORDS.any { line.contains(it, ignoreCase = true) }) continue
+            activeLines.add(line)
+        }
+        if (activeLines.isEmpty()) return emptyList()
+
+        // 2. 预计算每行的驿站匹配与取件码命中（兼容「取件码」标签与码值分两行排布）
+        val lineStations = activeLines.map { line -> matchStation(line, stationRules) }
+        val lineCodes = MutableList<List<String>>(activeLines.size) { emptyList() }
+        val consumedAsCrossLineCode = BooleanArray(activeLines.size)
+
+        for (i in activeLines.indices) {
+            if (consumedAsCrossLineCode[i]) continue
+            val line = activeLines[i]
+            val extracted = extractPickupCodesFromScreenshotLine(line, combinedExclusions)
+            if (extracted.isNotEmpty()) {
+                lineCodes[i] = extracted
+                continue
+            }
+            if (SCREENSHOT_CODE_LABEL_ONLY_REGEX.matches(line) && i + 1 < activeLines.size) {
+                val mergedPair = "$line ${activeLines[i + 1]}"
+                val crossExtracted = extractPickupCodesFromScreenshotLine(mergedPair, combinedExclusions)
+                if (crossExtracted.isNotEmpty()) {
+                    lineCodes[i + 1] = crossExtracted
+                    consumedAsCrossLineCode[i + 1] = true
+                }
+            }
+        }
+
+        val codeLineIndices = lineCodes.indices.filter { lineCodes[it].isNotEmpty() }
+        if (codeLineIndices.isEmpty()) {
+            // 兜底：若截图本身是纯聊天/短信截图但无行内命中，做去标签后的通用解析兜底
+            val cleanedWhole = activeLines.joinToString("\n")
+            val fallbackCodes = extractPickupCodes(
+                WAYBILL_NUMBER_REGEX.replace(cleanedWhole, " "),
+                combinedExclusions
+            )
+            if (fallbackCodes.isEmpty()) return emptyList()
+            val (fallbackStation, fallbackRaw) = matchStation(cleanedWhole, stationRules)
+            val fallbackProduct = extractProductName(cleanedWhole)
+            return fallbackCodes.map { code ->
+                ParsedPickupResult(
+                    code = code,
+                    stationNumber = fallbackStation,
+                    stationRawName = fallbackRaw,
+                    productName = fallbackProduct,
+                    rawMessage = cleanedWhole
+                )
+            }
+        }
+
+        val cleanedFullText = activeLines.joinToString("\n")
+        val allFoundCodesUpper = codeLineIndices.flatMap { lineCodes[it] }.map { it.uppercase() }.toSet()
+        val usedProductLines = mutableSetOf<Int>()
+        val results = mutableListOf<ParsedPickupResult>()
+        val seenCodeKeys = linkedSetOf<String>()
+
+        // 3. 为每个取件码行确定归属驿站与独立商品备注
+        for (posIdx in codeLineIndices.indices) {
+            val lineIdx = codeLineIndices[posIdx]
+            val prevCodeLineIdx = if (posIdx > 0) codeLineIndices[posIdx - 1] else -1
+            val nextCodeLineIdx = if (posIdx + 1 < codeLineIndices.size) codeLineIndices[posIdx + 1] else activeLines.size
+
+            // 驿站归属：优先本行 -> 向上最近驿站组头 -> 向下至下一个码行之前的驿站行（适配码在上/驿站在下的卡片）
+            val (stationNum, stationRaw) = resolveScreenshotStationForLine(
+                lineIdx = lineIdx,
+                nextCodeLineIdx = nextCodeLineIdx,
+                lineStations = lineStations
+            )
+
+            // 确定该包裹的局部文本窗口（不跨越上一个/下一个取件码行，且不跨越新的驿站组头）
+            val windowStart = findPackageWindowStart(
+                lineIdx = lineIdx,
+                prevCodeLineIdx = prevCodeLineIdx,
+                lineStations = lineStations
+            )
+            val windowEnd = findPackageWindowEnd(
+                lineIdx = lineIdx,
+                nextCodeLineIdx = nextCodeLineIdx,
+                lineStations = lineStations
+            )
+
+            val packageProduct = extractScreenshotProductInWindow(
+                activeLines = activeLines,
+                windowStart = windowStart,
+                windowEnd = windowEnd,
+                codeLineIdx = lineIdx,
+                lineStations = lineStations,
+                allCodesUpper = allFoundCodesUpper,
+                usedProductLines = usedProductLines
+            )
+
+            for (code in lineCodes[lineIdx]) {
+                val dedupKey = "${stationNum}|$code"
+                if (seenCodeKeys.add(dedupKey)) {
+                    results.add(
+                        ParsedPickupResult(
+                            code = code,
+                            stationNumber = stationNum,
+                            stationRawName = stationRaw,
+                            productName = packageProduct,
+                            rawMessage = cleanedFullText
+                        )
+                    )
+                }
+            }
+        }
+
+        return results
+    }
+
+    private fun extractPickupCodesFromScreenshotLine(
+        line: String,
+        excludedCodeTokens: List<String>
+    ): List<String> {
+        val withoutWaybills = WAYBILL_NUMBER_REGEX.replace(line, " ")
+        return extractPickupCodes(withoutWaybills, excludedCodeTokens)
+    }
+
+    private fun resolveScreenshotStationForLine(
+        lineIdx: Int,
+        nextCodeLineIdx: Int,
+        lineStations: List<Pair<Int, String>>
+    ): Pair<Int, String> {
+        if (lineStations[lineIdx].first > 0) {
+            return lineStations[lineIdx]
+        }
+        for (i in lineIdx - 1 downTo 0) {
+            if (lineStations[i].first > 0) {
+                return lineStations[i]
+            }
+        }
+        val forwardLimit = minOf(nextCodeLineIdx, lineIdx + 3)
+        for (i in lineIdx + 1 until forwardLimit) {
+            if (lineStations[i].first > 0) {
+                return lineStations[i]
+            }
+        }
+        return 0 to ""
+    }
+
+    private fun findPackageWindowStart(
+        lineIdx: Int,
+        prevCodeLineIdx: Int,
+        lineStations: List<Pair<Int, String>>
+    ): Int {
+        val minStart = maxOf(prevCodeLineIdx + 1, lineIdx - 2)
+        var start = lineIdx
+        for (i in lineIdx - 1 downTo minStart) {
+            if (lineStations[i].first > 0) break
+            start = i
+        }
+        return start
+    }
+
+    private fun findPackageWindowEnd(
+        lineIdx: Int,
+        nextCodeLineIdx: Int,
+        lineStations: List<Pair<Int, String>>
+    ): Int {
+        val maxEnd = minOf(nextCodeLineIdx, lineIdx + 4)
+        var end = lineIdx + 1
+        for (i in lineIdx + 1 until maxEnd) {
+            if (lineStations[i].first > 0 && i > lineIdx + 1) break
+            end = i + 1
+        }
+        return end
+    }
+
+    private fun extractScreenshotProductInWindow(
+        activeLines: List<String>,
+        windowStart: Int,
+        windowEnd: Int,
+        codeLineIdx: Int,
+        lineStations: List<Pair<Int, String>>,
+        allCodesUpper: Set<String>,
+        usedProductLines: MutableSet<Int>
+    ): String {
+        val windowText = activeLines.subList(windowStart, windowEnd).joinToString("\n")
+        val explicit = extractProductName(windowText)
+        if (explicit.isNotBlank()) return explicit
+
+        // 按距离当前取件码行由近到远搜索（优先取件码下方紧邻行，其次上方紧邻行）
+        val candidateIndices = buildList {
+            for (i in (codeLineIdx + 1) until windowEnd) add(i)
+            for (i in (codeLineIdx - 1) downTo windowStart) add(i)
+        }
+        for (idx in candidateIndices) {
+            if (idx in usedProductLines) continue
+            if (lineStations[idx].first > 0) continue
+            val candidate = extractCleanScreenshotProductLine(activeLines[idx], allCodesUpper)
+            if (candidate.isNotBlank()) {
+                usedProductLines.add(idx)
+                return candidate
+            }
+        }
+        return ""
+    }
+
+    private fun extractCleanScreenshotProductLine(
+        rawLine: String,
+        allCodesUpper: Set<String>
+    ): String {
+        val trimmed = rawLine.trim()
+        if (trimmed.length < 2) return ""
+        if (SCREENSHOT_STATUS_BAR_REGEX.matches(trimmed)) return ""
+        if (WAYBILL_NUMBER_REGEX.containsMatchIn(trimmed)) return ""
+        if (TIME_RANGE_REGEX.containsMatchIn(trimmed) || PHONE_REGEX.containsMatchIn(trimmed)) return ""
+        if (TAIL_NUMBER_REGEX.containsMatchIn(trimmed)) return ""
+        if (allCodesUpper.any { trimmed.contains(it, ignoreCase = true) }) return ""
+        if (SCREENSHOT_NON_PRODUCT_KEYWORDS.any { trimmed.contains(it, ignoreCase = true) }) return ""
+
+        // 清洗电商角标与前后标点/省略号
+        var cleaned = SCREENSHOT_PRODUCT_PREFIX_REGEX.replace(trimmed, "")
+            .trim()
+            .trim('·', '•', '|', '/', '-', '—', ':', '：', '(', ')', '（', '）', '[', ']', '【', '】')
+            .trimEnd('.', '…', '。', ' ', '\t')
+            .trim()
+
+        if (cleaned.length < 2) return ""
+        val cjkCount = cleaned.count { ch -> ch in '\u4e00'..'\u9fff' }
+        if (cjkCount < 2) return ""
+        // 排除纯价格/件数行（如 "￥29.9"、"共2件"）
+        if (cleaned.startsWith("￥") || cleaned.startsWith("¥")) return ""
+        if (Regex("""^\d+(?:\.\d+)?\s*(?:元|件|个|袋|盒|包|瓶|斤|克|kg)$""", RegexOption.IGNORE_CASE).matches(cleaned)) {
+            return ""
+        }
+
+        if (cleaned.length > 24) {
+            cleaned = cleaned.take(24).trimEnd('.', '…', ' ', '，', ',')
+        }
+        return cleaned
     }
 
     private fun buildEffectiveExclusions(

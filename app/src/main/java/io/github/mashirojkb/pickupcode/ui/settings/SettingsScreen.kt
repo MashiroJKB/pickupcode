@@ -127,6 +127,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -204,6 +205,7 @@ fun SettingsScreen(
     onToggleStationMarkAll: (Boolean) -> Unit = {},
     onToggleWidgetProductRemark: (Boolean) -> Unit = {},
     onToggleUseOriginalBrandIcons: (Boolean) -> Unit = {},
+    onToggleAutoDeleteScreenshotAfterOcr: (Boolean) -> Unit = {},
     onReorderIdentityCodes: (List<IdentityCodeType>) -> Unit = {},
     onReorderHomeSections: (List<HomeSectionType>) -> Unit,
     onAddStation: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
@@ -222,6 +224,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isInspectionMode = LocalInspectionMode.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -232,20 +235,24 @@ fun SettingsScreen(
     val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
 
-    val appVersionName = remember(context) {
-        try {
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    context.packageName,
-                    PackageManager.PackageInfoFlags.of(0)
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0)
+    val appVersionName = remember(context, isInspectionMode) {
+        if (isInspectionMode) {
+            "3.5.9"
+        } else {
+            try {
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.packageManager.getPackageInfo(
+                        context.packageName,
+                        PackageManager.PackageInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                }
+                info.versionName.orEmpty().ifBlank { "3.5.9" }
+            } catch (_: Exception) {
+                "3.5.9"
             }
-            info.versionName.orEmpty().ifBlank { "3.5.8" }
-        } catch (_: Exception) {
-            "3.5.8"
         }
     }
 
@@ -256,8 +263,10 @@ fun SettingsScreen(
     var showExcludedTokensDialog by remember { mutableStateOf(false) }
     var showResetRulesConfirmDialog by remember { mutableStateOf(false) }
     var showSupportPosterDialog by remember { mutableStateOf(false) }
-    var activeAppIconStyle by remember(context) {
-        mutableStateOf(AppIconManager.getActiveIconStyle(context))
+    var activeAppIconStyle by remember(context, isInspectionMode) {
+        mutableStateOf(
+            if (isInspectionMode) AppIconStyle.HARA else AppIconManager.getActiveIconStyle(context)
+        )
     }
 
     val itemSpacingPx = 0f
@@ -647,6 +656,58 @@ fun SettingsScreen(
                             onCheckedChange = { enabled ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onToggleUseOriginalBrandIcons(enabled)
+                            }
+                        )
+                    }
+
+                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleAutoDeleteScreenshotAfterOcr(!settings.autoDeleteScreenshotAfterOcr)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            AppleSettingsIconBadge(
+                                icon = Icons.Rounded.DeleteOutline,
+                                containerColor = deleteRed
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "识别后自动删除原图",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = "截图识别成功后请求系统删除原图",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        LiquidSwitch(
+                            checked = settings.autoDeleteScreenshotAfterOcr,
+                            onCheckedChange = { enabled ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleAutoDeleteScreenshotAfterOcr(enabled)
                             }
                         )
                     }

@@ -3,6 +3,7 @@ package io.github.mashirojkb.pickupcode.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,7 @@ import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
+import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -58,6 +60,10 @@ class PickupViewModel(
     // 多选勾选的记录 ID 集合
     private val _selectedItemIds = MutableStateFlow<Set<Long>>(emptySet())
     val selectedItemIds: StateFlow<Set<Long>> = _selectedItemIds.asStateFlow()
+
+    // 本地截图 OCR 识别状态（用于按钮加载态与防重复触发）
+    private val _isRecognizingScreenshot = MutableStateFlow(false)
+    val isRecognizingScreenshot: StateFlow<Boolean> = _isRecognizingScreenshot.asStateFlow()
 
     // 系统 Toast 瞬态提示事件流（所有临时反馈统一通过原生 Toast 展示，避免悬浮胶囊遮挡界面）
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
@@ -301,6 +307,48 @@ class PickupViewModel(
         }
     }
 
+    fun recognizeScreenshotAndIngest(
+        context: Context,
+        imageUri: Uri,
+        preferredStationNumber: Int? = null,
+        onFinished: (addedCount: Int, recognizedText: String) -> Unit = { _, _ -> }
+    ) {
+        if (_isRecognizingScreenshot.value) {
+            showToast("正在离线识别截图，请稍候…")
+            return
+        }
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _isRecognizingScreenshot.value = true
+            try {
+                val ocrResult = ScreenshotOcrHelper.recognizeFromUri(appContext, imageUri)
+                val recognizedText = ocrResult.text.trim()
+                if (recognizedText.isEmpty()) {
+                    showToast("未在截图中识别到文字内容")
+                    onFinished(0, "")
+                    return@launch
+                }
+                val count = repository.ingestRawMessage(
+                    rawText = recognizedText,
+                    source = PickupItemEntity.SOURCE_MANUAL,
+                    senderOrPackage = "screenshot_ocr",
+                    preferredStationNumber = preferredStationNumber
+                )
+                if (count > 0) {
+                    showToast("截图识别成功：提取 $count 个取件码")
+                } else {
+                    showToast("未在截图中识别到新的有效取件码")
+                }
+                onFinished(count, recognizedText)
+            } catch (_: Exception) {
+                showToast("截图识别失败，请换一张清晰截图重试")
+                onFinished(0, "")
+            } finally {
+                _isRecognizingScreenshot.value = false
+            }
+        }
+    }
+
     fun addManualPickupCode(code: String, stationNumber: Int, productName: String) {
         val cleanCode = code.trim().uppercase()
         if (cleanCode.isEmpty()) return
@@ -425,6 +473,13 @@ class PickupViewModel(
         viewModelScope.launch {
             settingsDataStore.setUseOriginalBrandIcons(enabled)
             showToast(if (enabled) "已开启：共用原图标" else "已关闭：共用原图标")
+        }
+    }
+
+    fun setAutoDeleteScreenshotAfterOcr(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setAutoDeleteScreenshotAfterOcr(enabled)
+            showToast(if (enabled) "已开启：识别后自动删除原图" else "已关闭：识别后自动删除原图")
         }
     }
 

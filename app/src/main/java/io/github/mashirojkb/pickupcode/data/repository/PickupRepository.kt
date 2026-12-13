@@ -57,11 +57,19 @@ class PickupRepository(
         }
         val stationRules = preloadedStationRules ?: settingsSnapshot!!.stationRules
         val excludedCodeTokens = preloadedExcludedTokens ?: settingsSnapshot!!.excludedCodeTokens
-        val parsedList = PickupMessageParser.parse(
-            rawText = rawText,
-            stationRules = stationRules,
-            excludedCodeTokens = excludedCodeTokens
-        )
+        val parsedList = if (senderOrPackage == "screenshot_ocr") {
+            PickupMessageParser.parseScreenshot(
+                rawText = rawText,
+                stationRules = stationRules,
+                excludedCodeTokens = excludedCodeTokens
+            )
+        } else {
+            PickupMessageParser.parse(
+                rawText = rawText,
+                stationRules = stationRules,
+                excludedCodeTokens = excludedCodeTokens
+            )
+        }
         if (parsedList.isEmpty()) return@withContext 0
 
         val effectiveParsedList = if (preferredStationNumber != null) {
@@ -74,7 +82,11 @@ class PickupRepository(
         } else {
             parsedList
         }
-        val effectiveSender = if (preferredStationNumber != null && source == PickupItemEntity.SOURCE_MANUAL) {
+        val effectiveSender = if (
+            preferredStationNumber != null &&
+            source == PickupItemEntity.SOURCE_MANUAL &&
+            senderOrPackage != "screenshot_ocr"
+        ) {
             "user"
         } else {
             senderOrPackage

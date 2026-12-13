@@ -1,11 +1,13 @@
 package io.github.mashirojkb.pickupcode
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader as AndroidShader
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -15,8 +17,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -29,18 +38,26 @@ import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -99,14 +116,18 @@ import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingStep
 import io.github.mashirojkb.pickupcode.ui.home.StationCountSetupDialog
 import io.github.mashirojkb.pickupcode.ui.home.copyPickupCodeToClipboard
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
+import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdrop
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdropState
 import io.github.mashirojkb.pickupcode.ui.theme.LocalLiquidGlassBackdropState
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeTheme
+import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import io.github.mashirojkb.pickupcode.util.PickupShareHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsState
+import io.github.mashirojkb.pickupcode.util.ScreenshotDeleteOutcome
+import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -121,11 +142,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private var openHomeSignal by mutableIntStateOf(0)
+    private var sharedImageUri by mutableStateOf<Uri?>(null)
+    private var sharedImageSignal by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         enableHighRefreshRate()
+        dispatchIncomingSharedImage(intent)
 
         setContent {
             val isDark = isSystemInDarkTheme()
@@ -146,7 +170,10 @@ class MainActivity : ComponentActivity() {
             PickupCodeTheme(darkTheme = isDark) {
                 PickupMainApp(
                     viewModel = viewModel,
-                    openHomeSignal = openHomeSignal
+                    openHomeSignal = openHomeSignal,
+                    sharedImageUri = sharedImageUri,
+                    sharedImageSignal = sharedImageSignal,
+                    onConsumeSharedImage = { sharedImageUri = null }
                 )
             }
         }
@@ -156,6 +183,27 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         openHomeSignal++
+        dispatchIncomingSharedImage(intent)
+    }
+
+    private fun dispatchIncomingSharedImage(incomingIntent: Intent?) {
+        val uri = extractSharedImageUri(incomingIntent) ?: return
+        sharedImageUri = uri
+        sharedImageSignal++
+        incomingIntent?.removeExtra(Intent.EXTRA_STREAM)
+    }
+
+    private fun extractSharedImageUri(incomingIntent: Intent?): Uri? {
+        if (incomingIntent == null) return null
+        if (incomingIntent.action != Intent.ACTION_SEND) return null
+        val mime = incomingIntent.type.orEmpty()
+        if (!mime.startsWith("image/")) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            incomingIntent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            incomingIntent.getParcelableExtra(Intent.EXTRA_STREAM)
+        } ?: incomingIntent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
     }
 
     override fun onResume() {
@@ -201,7 +249,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun PickupMainApp(
     viewModel: PickupViewModel,
-    openHomeSignal: Int = 0
+    openHomeSignal: Int = 0,
+    sharedImageUri: Uri? = null,
+    sharedImageSignal: Int = 0,
+    onConsumeSharedImage: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -212,6 +263,7 @@ fun PickupMainApp(
     val settings by viewModel.settingsState.collectAsState()
     val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsState()
     val selectedItemIds by viewModel.selectedItemIds.collectAsState()
+    val isRecognizingScreenshot by viewModel.isRecognizingScreenshot.collectAsState()
     val latestItemsLoaded by rememberUpdatedState(isItemsLoaded)
     val latestSettings by rememberUpdatedState(settings)
 
@@ -317,7 +369,69 @@ fun PickupMainApp(
     var activeLongPressItem by remember { mutableStateOf<PickupItemEntity?>(null) }
     var showAddOrPasteDialog by remember { mutableStateOf(false) }
     var quickAddTargetStation by remember { mutableStateOf<Int?>(null) }
+    var pendingOcrTargetStation by remember { mutableStateOf<Int?>(null) }
     var showStationCountSetupDialog by remember { mutableStateOf(false) }
+
+    val screenshotDeleteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.showToast("已删除原截图")
+        }
+    }
+
+    val maybeDeleteScreenshotAfterOcr: (Uri) -> Unit = { imageUri ->
+        if (latestSettings.autoDeleteScreenshotAfterOcr) {
+            when (val outcome = ScreenshotOcrHelper.prepareDeleteOriginalImage(context, imageUri)) {
+                ScreenshotDeleteOutcome.DeletedDirectly -> {
+                    viewModel.showToast("已删除原截图")
+                }
+                is ScreenshotDeleteOutcome.RequiresConfirmation -> {
+                    runCatching {
+                        screenshotDeleteLauncher.launch(
+                            IntentSenderRequest.Builder(outcome.intentSender).build()
+                        )
+                    }
+                }
+                ScreenshotDeleteOutcome.UnsupportedSource -> Unit
+            }
+        }
+    }
+
+    val screenshotPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { pickedUri ->
+        val targetStation = pendingOcrTargetStation
+        pendingOcrTargetStation = null
+        if (pickedUri != null) {
+            viewModel.recognizeScreenshotAndIngest(
+                context = context,
+                imageUri = pickedUri,
+                preferredStationNumber = targetStation
+            ) { addedCount, _ ->
+                if (addedCount > 0) {
+                    showAddOrPasteDialog = false
+                    quickAddTargetStation = null
+                    if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
+                    maybeDeleteScreenshotAfterOcr(pickedUri)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(sharedImageSignal, sharedImageUri) {
+        val uri = sharedImageUri ?: return@LaunchedEffect
+        onConsumeSharedImage()
+        if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
+        viewModel.recognizeScreenshotAndIngest(
+            context = context,
+            imageUri = uri
+        ) { addedCount, _ ->
+            if (addedCount > 0) {
+                maybeDeleteScreenshotAfterOcr(uri)
+            }
+        }
+    }
     var showPickedUpHistoryDialog by remember { mutableStateOf(false) }
 
     // 首次打开与按需触发的权限引导状态（短信读取 + 通知读取，适配 Android 15/16 受限设置与各 ROM 指引）
@@ -924,6 +1038,7 @@ fun PickupMainApp(
                                                 onToggleStationMarkAll = viewModel::setEnableStationMarkAll,
                                                 onToggleWidgetProductRemark = viewModel::setShowWidgetProductRemark,
                                                 onToggleUseOriginalBrandIcons = viewModel::setUseOriginalBrandIcons,
+                                                onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
                                                 onReorderIdentityCodes = viewModel::reorderIdentityCodes,
                                                 onReorderHomeSections = viewModel::reorderHomeSections,
                                                 onAddStation = viewModel::addStationRule,
@@ -978,6 +1093,38 @@ fun PickupMainApp(
                 )
             }
         }
+        }
+
+        // 系统分享截图直出识别时的顶部轻量状态胶囊（仅在未打开添加弹窗时显示）
+        AnimatedVisibility(
+            visible = isRecognizingScreenshot && !showAddOrPasteDialog,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(tween(180)),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .liquidGlass(cornerRadius = AppleCorners.Pill)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 2.2.dp,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "正在本地离线识别截图…",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
         }
 
         // 层级 3：同窗口 120Hz 弹窗覆盖层（借鉴 Miuix OverlayDialog，零独立窗口黑幕闪烁）
@@ -1040,18 +1187,31 @@ fun PickupMainApp(
         )
     }
 
-    // 4. 添加取件码弹窗（支持从首页快递房卡片右上角「+」直接归入该快递房）
+    // 4. 添加取件码弹窗（支持手动输入、粘贴短信解析、离线截图识别）
     if (showAddOrPasteDialog) {
         AddOrPastePickupDialog(
             stationRules = settings.stationRules,
             initialStationNumber = quickAddTargetStation,
+            isRecognizingScreenshot = isRecognizingScreenshot,
             onDismiss = {
-                showAddOrPasteDialog = false
-                quickAddTargetStation = null
+                if (!isRecognizingScreenshot) {
+                    showAddOrPasteDialog = false
+                    quickAddTargetStation = null
+                }
             },
             onPasteParse = { rawText, preferredStation ->
                 viewModel.pasteAndParseSms(rawText, preferredStation)
                 if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
+            },
+            onEnterScreenshotTab = {
+                ScreenshotOcrHelper.warmupAsync(context)
+            },
+            onPickScreenshot = { preferredStation ->
+                ScreenshotOcrHelper.warmupAsync(context)
+                pendingOcrTargetStation = preferredStation
+                screenshotPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
             },
             onManualAdd = { code, stationNumber, productName ->
                 viewModel.addManualPickupCode(code, stationNumber, productName)

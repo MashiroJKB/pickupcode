@@ -1,6 +1,6 @@
 # 「取件码」（`PickupCode`）Android 原生应用完整产品与技术规范文档（PRD）
 
-> **目标版本**：`3.5.8`（`versionCode = 100`）  
+> **目标版本**：`3.5.9`（`versionCode = 101`）  
 > **文档定位**：本文档为面向 AI 编码引擎与原生 Android 工程师的**1:1 复现级完整工程规格说明书**，完整沉淀了产品定位、视觉规范、交互细节、动画参数、解析引擎、桌面生态及全部已知避坑约束，阅读本文档即可从零完整重构出一模一样的应用程序。
 
 ---
@@ -19,7 +19,7 @@
 3. **禁止展示或识别快递品牌/代收点别名**：不识别、不存储、不显示任何快递品牌（如“中通快递”、“京东快递”）或代收点名称；数据库预留字段 `expressCompany` 始终置空 `""`。
 
 ### 1.2 明确排除项（禁止擅自添加）
-- **不要**包含「截图解析 / OCR / 照片选择器（Photo Picker） / ML Kit」等任何图片识别功能（维持极致轻量化与零多余三方重型依赖，Release 安装包体积约 `3.4 MB`）。
+- **不要**接入任何云端 OCR 接口或申请相册/外部存储权限；离线截图识别必须基于纯本地开源引擎（RapidOCR PP-OCRv4 + ONNX Runtime），严格走系统零权限 `PickVisualMedia` 与 `ACTION_SEND` `image/*`，删除原图仅通过 `MediaStore.createDeleteRequest`。
 - **不要**在取件码卡片、弹窗或分享图片中计算并展示「已到 N 天 / 滞留天数」标签。
 - **不要**保留「以文本分享」或「仅复制文本」的分享入口；分享弹窗仅保留**「以图片分享」**。
 - **不要**监听白名单之外的聊天/系统通知；可选的 `PickupNotificationListenerService` 必须严格受「系统通知使用权 + 内置快递/电商白名单」双重约束，首次打开与应用短信权限在同一弹窗分步引导，授权后在设置页自动隐藏，并纯本地复用短信规则与去重合并逻辑。
@@ -32,7 +32,7 @@
 
 ### 2.1 SDK 与核心依赖版本
 - **包名（`applicationId` / `namespace`）**：`io.github.mashirojkb.pickupcode`
-- **版本配置**：`versionCode = 100`，`versionName = "3.5.8"`
+- **版本配置**：`versionCode = 101`，`versionName = "3.5.9"`
 - **SDK 配置**：`minSdk = 29`（Android 10）、`targetSdk = 35`、`compileSdk = 37`、`buildToolsVersion = "36.0.0"`、`JavaVersion.VERSION_17`
 - **Gradle 与插件版本**（`gradle/libs.versions.toml`）：
   - AGP：`9.5.1`（`com.android.application`）
@@ -43,8 +43,9 @@
   - Activity Compose：`1.9.3`
   - Lifecycle Runtime KTX / Runtime Compose / ViewModel Compose：`2.8.7`
   - Room Runtime / Room KTX / Room Compiler (KSP)：`2.7.2`
-  - DataStore Preferences：`1.1.1`
+  - DataStore Preferences：`1.1.7`
   - Kotlinx Coroutines Android：`1.9.0`
+  - RapidOCR Android（PP-OCRv4）：`1.0.0`（底层强制升级 `onnxruntime-android:1.22.0` + `opencv:4.12.0` 全面支持 Android 16 KB 内存页对齐）
   - JUnit：`4.13.2`
 - **Release 构建与优化配置**（`app/build.gradle.kts`）：
   - 开启 `isMinifyEnabled = true` 与 `isShrinkResources = true`，使用 `proguard-android-optimize.txt` + `proguard-rules.pro`（保留 `io.github.mashirojkb.pickupcode.data.**` 实体类防 R8 混淆）。
