@@ -23,10 +23,15 @@ import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
 import io.github.mashirojkb.pickupcode.ui.components.computeCheckmarkStrokeFraction
 import io.github.mashirojkb.pickupcode.ui.components.computeRollingDigitDirection
 import io.github.mashirojkb.pickupcode.ui.components.resolveBrandCornerBadge
+import io.github.mashirojkb.pickupcode.util.AppIconCategory
 import io.github.mashirojkb.pickupcode.util.AppIconStyle
 import io.github.mashirojkb.pickupcode.util.PickupShareHelper
 import io.github.mashirojkb.pickupcode.util.buildIconAliasSwitchPlan
+import io.github.mashirojkb.pickupcode.util.filterAppIcons
+import io.github.mashirojkb.pickupcode.util.groupAppIconsByCategory
+import io.github.mashirojkb.pickupcode.util.pickNextRandomAppIconStyle
 import io.github.mashirojkb.pickupcode.util.resolveAppIconStyleFromStates
+import io.github.mashirojkb.pickupcode.util.shouldRotateDailyAppIcon
 import io.github.mashirojkb.pickupcode.ui.components.computeLensRectPx
 import io.github.mashirojkb.pickupcode.ui.components.computeLiquidSwitchThumbGeometry
 import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
@@ -804,38 +809,74 @@ class IdentityCodeConfigTest {
     }
 
     @Test
-    fun `validates dynamic app icon alias resolution and enable-before-disable switch plan`() {
-        // 1. 首次安装全部 DEFAULT 状态默认解析为原研哉（HARA）
-        val initialDefault = mapOf(
-            AppIconStyle.HARA to PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
-            AppIconStyle.MONDRIAN to PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+    fun `validates 63 artist app icons categories, search filtering, alias resolution, and switch plan`() {
+        // 1. 63 款图标完整归属 6 大艺术流派，无重复 alias，原研哉默认归属平面与工业首位、蒙德里安归属几何与错视首位
+        assertEquals(63, AppIconStyle.entries.size)
+        assertEquals(63, AppIconStyle.entries.map { it.aliasClassName }.toSet().size)
+        assertEquals(6, AppIconCategory.entries.size)
+        assertEquals(
+            mapOf(
+                AppIconCategory.GRAPHIC_INDUSTRIAL to 15,
+                AppIconCategory.GEOMETRIC_OP to 16,
+                AppIconCategory.POP_STREET to 10,
+                AppIconCategory.COLOR_SURREAL to 12,
+                AppIconCategory.ARCHITECTURE to 5,
+                AppIconCategory.EASTERN_CLASSIC to 5
+            ),
+            AppIconCategory.entries.associateWith { it.styles().size }
         )
+        assertEquals(AppIconStyle.HARA, AppIconCategory.GRAPHIC_INDUSTRIAL.styles().first())
+        assertTrue(AppIconStyle.HARA.isDefault)
+        assertFalse(AppIconStyle.MONDRIAN.isDefault)
+        assertEquals(AppIconStyle.MONDRIAN, AppIconCategory.GEOMETRIC_OP.styles().first())
+
+        // 2. 流派筛选、关键词搜索与分组排序校验
+        assertEquals(63, filterAppIcons(selectedCategory = null, query = "").size)
+        assertEquals(5, filterAppIcons(selectedCategory = AppIconCategory.EASTERN_CLASSIC, query = "").size)
+        assertEquals(listOf(AppIconStyle.VANGOGH), filterAppIcons(selectedCategory = null, query = "梵高"))
+        assertEquals(listOf(AppIconStyle.KLEIN), filterAppIcons(selectedCategory = AppIconCategory.COLOR_SURREAL, query = "克莱因"))
+        val grouped = groupAppIconsByCategory(AppIconStyle.entries)
+        assertEquals(AppIconCategory.entries, grouped.map { it.first })
+        assertEquals(63, grouped.sumOf { it.second.size })
+
+        // 3. 首次安装全部 DEFAULT 状态默认解析为原研哉（HARA）
+        val initialDefault = AppIconStyle.entries.associateWith { PackageManager.COMPONENT_ENABLED_STATE_DEFAULT }
         assertEquals(AppIconStyle.HARA, resolveAppIconStyleFromStates(initialDefault))
 
-        // 2. 切换至蒙德里安后准确解析为 MONDRIAN
-        val mondrianActive = mapOf(
-            AppIconStyle.HARA to PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            AppIconStyle.MONDRIAN to PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        )
+        // 4. 切换至任意艺术家（如蒙德里安、梵高）后准确解析
+        val mondrianActive = AppIconStyle.entries.associateWith {
+            if (it == AppIconStyle.MONDRIAN) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
         assertEquals(AppIconStyle.MONDRIAN, resolveAppIconStyleFromStates(mondrianActive))
 
-        // 3. 切换计划严格保证「先 ENABLE 目标，再 DISABLE 其余」防止桌面图标真空消失
+        val vanGoghActive = AppIconStyle.entries.associateWith {
+            if (it == AppIconStyle.VANGOGH) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+        assertEquals(AppIconStyle.VANGOGH, resolveAppIconStyleFromStates(vanGoghActive))
+
+        // 5. 切换计划严格保证「先 ENABLE 目标，再 DISABLE 其余 62 项」防止桌面图标真空消失
         val toMondrian = buildIconAliasSwitchPlan(AppIconStyle.MONDRIAN)
-        assertEquals(
-            listOf(
-                AppIconStyle.MONDRIAN to PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                AppIconStyle.HARA to PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            ),
-            toMondrian
-        )
+        assertEquals(63, toMondrian.size)
+        assertEquals(AppIconStyle.MONDRIAN to PackageManager.COMPONENT_ENABLED_STATE_ENABLED, toMondrian.first())
+        assertTrue(toMondrian.drop(1).all { it.first != AppIconStyle.MONDRIAN && it.second == PackageManager.COMPONENT_ENABLED_STATE_DISABLED })
 
         val toHara = buildIconAliasSwitchPlan(AppIconStyle.HARA)
-        assertEquals(
-            listOf(
-                AppIconStyle.HARA to PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                AppIconStyle.MONDRIAN to PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            ),
-            toHara
-        )
+        assertEquals(63, toHara.size)
+        assertEquals(AppIconStyle.HARA to PackageManager.COMPONENT_ENABLED_STATE_ENABLED, toHara.first())
+        assertTrue(toHara.drop(1).all { it.first != AppIconStyle.HARA && it.second == PackageManager.COMPONENT_ENABLED_STATE_DISABLED })
+
+        // 6. 每日随机轮换判定与抽选去重校验
+        assertFalse(shouldRotateDailyAppIcon(enabled = false, lastRotateDate = "2026-12-14", todayDate = "2026-12-15"))
+        assertFalse(shouldRotateDailyAppIcon(enabled = true, lastRotateDate = "2026-12-15", todayDate = "2026-12-15"))
+        assertTrue(shouldRotateDailyAppIcon(enabled = true, lastRotateDate = "2026-12-14", todayDate = "2026-12-15"))
+        assertTrue(shouldRotateDailyAppIcon(enabled = true, lastRotateDate = "", todayDate = "2026-12-15"))
+
+        val seeded = kotlin.random.Random(42)
+        repeat(30) {
+            val next = pickNextRandomAppIconStyle(AppIconStyle.HARA, seeded)
+            assertNotEquals(AppIconStyle.HARA, next)
+        }
     }
 }

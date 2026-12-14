@@ -483,6 +483,27 @@ class PickupViewModel(
         }
     }
 
+    fun setDailyRandomAppIcon(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setDailyRandomAppIcon(
+                enabled = enabled,
+                todayDate = io.github.mashirojkb.pickupcode.util.AppIconManager.currentLocalDateKey()
+            )
+            showToast(
+                if (enabled) "已开启每日随机轮换，明日起退回桌面自动换新图标"
+                else "已关闭：每日随机轮换图标"
+            )
+        }
+    }
+
+    fun markDailyIconRotatedToday(
+        dateKey: String = io.github.mashirojkb.pickupcode.util.AppIconManager.currentLocalDateKey()
+    ) {
+        viewModelScope.launch {
+            settingsDataStore.markDailyIconRotated(dateKey)
+        }
+    }
+
     fun markNotificationAccessPrompted() {
         viewModelScope.launch {
             settingsDataStore.setNotificationAccessPrompted(true)

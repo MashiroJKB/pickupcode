@@ -174,7 +174,6 @@ import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
-import io.github.mashirojkb.pickupcode.util.AppIconManager
 import io.github.mashirojkb.pickupcode.util.AppIconStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -206,6 +205,8 @@ fun SettingsScreen(
     onToggleWidgetProductRemark: (Boolean) -> Unit = {},
     onToggleUseOriginalBrandIcons: (Boolean) -> Unit = {},
     onToggleAutoDeleteScreenshotAfterOcr: (Boolean) -> Unit = {},
+    activeAppIconStyle: AppIconStyle = AppIconStyle.HARA,
+    onOpenAppIconPicker: () -> Unit = {},
     onReorderIdentityCodes: (List<IdentityCodeType>) -> Unit = {},
     onReorderHomeSections: (List<HomeSectionType>) -> Unit,
     onAddStation: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
@@ -237,7 +238,7 @@ fun SettingsScreen(
 
     val appVersionName = remember(context, isInspectionMode) {
         if (isInspectionMode) {
-            "3.6.0"
+            "3.6.1"
         } else {
             try {
                 val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -249,9 +250,9 @@ fun SettingsScreen(
                     @Suppress("DEPRECATION")
                     context.packageManager.getPackageInfo(context.packageName, 0)
                 }
-                info.versionName.orEmpty().ifBlank { "3.6.0" }
+                info.versionName.orEmpty().ifBlank { "3.6.1" }
             } catch (_: Exception) {
-                "3.6.0"
+                "3.6.1"
             }
         }
     }
@@ -263,11 +264,6 @@ fun SettingsScreen(
     var showExcludedTokensDialog by remember { mutableStateOf(false) }
     var showResetRulesConfirmDialog by remember { mutableStateOf(false) }
     var showSupportPosterDialog by remember { mutableStateOf(false) }
-    var activeAppIconStyle by remember(context, isInspectionMode) {
-        mutableStateOf(
-            if (isInspectionMode) AppIconStyle.HARA else AppIconManager.getActiveIconStyle(context)
-        )
-    }
 
     val itemSpacingPx = 0f
     val overdragLimitPx = remember(density) { with(density) { 6.dp.toPx() } }
@@ -714,15 +710,21 @@ fun SettingsScreen(
 
                     AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
 
-                    // 应用桌面图标切换（原研哉 M2 / 蒙德里安 D2-A）
-                    Column(
+                    // 应用桌面图标入口：单行展示当前图标，点击推入 64 款分类二级页
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenAppIconPicker()
+                            }
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.weight(1f)
                         ) {
                             AppleSettingsIconBadge(
                                 icon = Icons.Rounded.Palette,
@@ -734,158 +736,54 @@ fun SettingsScreen(
                                     text = "应用图标",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    softWrap = false,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(1.dp))
                                 Text(
-                                    text = "点击切换，返回桌面稍候生效",
+                                    text = if (settings.dailyRandomAppIcon) {
+                                        "每日随机轮换已开启 · ${AppIconStyle.entries.size} 款大师图标"
+                                    } else {
+                                        "${AppIconStyle.entries.size} 款艺术大师纯矢量图标"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    softWrap = false,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            AppIconStyle.entries.forEach { style ->
-                                val isSelected = activeAppIconStyle == style
-                                val optionShape = remember {
-                                    AppleContinuousCornerShape(AppleCorners.InnerCard)
-                                }
-                                val optionBg by animateColorAsState(
-                                    targetValue = if (isSelected) {
-                                        blueAccent.copy(alpha = if (isDark) 0.16f else 0.09f)
-                                    } else {
-                                        if (isDark) Color(0xFF2C2C2E) else Color(0xFFF5F5F7)
-                                    },
-                                    animationSpec = tween(durationMillis = 200),
-                                    label = "app_icon_card_bg"
-                                )
-                                val optionBorder by animateColorAsState(
-                                    targetValue = if (isSelected) {
-                                        blueAccent
-                                    } else {
-                                        if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-                                    },
-                                    animationSpec = tween(durationMillis = 200),
-                                    label = "app_icon_card_border"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .background(color = optionBg, shape = optionShape)
-                                        .border(
-                                            width = if (isSelected) 1.5.dp else 0.75.dp,
-                                            color = optionBorder,
-                                            shape = optionShape
-                                        )
-                                        .clip(optionShape)
-                                        .appleBounceClick(pressedScale = 0.965f, highlightAlpha = 0.05f) {
-                                            if (activeAppIconStyle != style) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                val switched = AppIconManager.switchAppIcon(context, style)
-                                                activeAppIconStyle = style
-                                                if (switched) {
-                                                    onFeedbackMessage("已切换为「${style.displayName}」图标，返回桌面稍候生效")
-                                                }
-                                            }
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                                ) {
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = isSelected,
-                                        enter = scaleIn(
-                                            initialScale = 0.6f,
-                                            animationSpec = CONTROL_POP_SPRING
-                                        ) + fadeIn(tween(150)),
-                                        exit = scaleOut(
-                                            targetScale = 0.6f,
-                                            animationSpec = tween(120)
-                                        ) + fadeOut(tween(120)),
-                                        modifier = Modifier.align(Alignment.TopEnd)
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .background(color = blueAccent, shape = CircleShape)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = "已选中",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        val previewIconShape = remember {
-                                            AppleContinuousCornerShape(14.dp)
-                                        }
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(56.dp)
-                                                .background(color = Color.White, shape = previewIconShape)
-                                                .border(
-                                                    width = 0.5.dp,
-                                                    color = if (isDark) {
-                                                        Color.White.copy(alpha = 0.14f)
-                                                    } else {
-                                                        Color.Black.copy(alpha = 0.08f)
-                                                    },
-                                                    shape = previewIconShape
-                                                )
-                                                .clip(previewIconShape)
-                                        ) {
-                                            Image(
-                                                painter = painterResource(id = style.foregroundDrawableRes),
-                                                contentDescription = style.displayName,
-                                                contentScale = ContentScale.Fit,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .graphicsLayer(
-                                                        scaleX = 1.44f,
-                                                        scaleY = 1.44f
-                                                    )
-                                            )
-                                        }
-
-                                        Spacer(modifier = Modifier.height(8.dp))
-
-                                        Text(
-                                            text = style.displayName,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            softWrap = false,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(1.dp))
-                                        Text(
-                                            text = style.subtitle,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            softWrap = false,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
+                            AppIconArtworkThumb(
+                                style = activeAppIconStyle,
+                                size = 30.dp,
+                                cornerRadius = 7.5.dp,
+                                isDark = isDark
+                            )
+                            Text(
+                                text = activeAppIconStyle.displayName,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                softWrap = false,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                                contentDescription = "选择应用图标",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
                     }
                 }

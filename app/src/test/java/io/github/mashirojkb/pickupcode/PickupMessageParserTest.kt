@@ -1,6 +1,7 @@
 package io.github.mashirojkb.pickupcode
 
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
+import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -713,5 +714,49 @@ class PickupMessageParserTest {
         assertEquals("22-2-1032", results[0].code)
         assertEquals(2, results[0].stationNumber)
         assertEquals("降噪无线蓝牙耳机标准版", results[0].productName)
+    }
+
+    @Test
+    fun `parses pinduoduo smart light station tail-number pickup sms without false hotline masking or duplicate tail codes`() {
+        // 1. 真实 GitHub issue 短信：95 开头的 5 位尾号 95012 不被 95xxx 客服热线误杀，且自动去重仅提取 1 条
+        val issueSms = "【多多代收点】尾号95012包裹已到xx小区xx栋拼多多服务站（），到店输入95012或扫码亮灯取货"
+        val defaultParsed = PickupMessageParser.parse(issueSms, defaultRules)
+        assertEquals(1, defaultParsed.size)
+        assertEquals("95012", defaultParsed[0].code)
+        assertEquals(0, defaultParsed[0].stationNumber)
+        // 位置关键词建议包含“拼多多服务站”相关词条，方便用户一键归类
+        val suggestions = PickupMessageParser.suggestStationKeywords(issueSms)
+        assertTrue(suggestions.any { it.contains("拼多多服务站") })
+
+        // 用户配置对应拼多多服务站规则后精准归类
+        val customRules = defaultRules + StationRule(
+            stationNumber = 7,
+            displayName = "拼多多服务站",
+            keywords = listOf("拼多多服务站")
+        )
+        val matched = PickupMessageParser.parse(issueSms, customRules)
+        assertEquals(1, matched.size)
+        assertEquals("95012", matched[0].code)
+        assertEquals(7, matched[0].stationNumber)
+
+        // 2. 4 位尾号到店输入变体 & 无“到店输入”字样的纯亮灯尾号变体
+        val fourDigitLightSms = "【拼多多服务站】尾号0001包裹已到东门3号服务站，到店输入0001或扫码亮灯取货"
+        val fourDigitParsed = PickupMessageParser.parse(fourDigitLightSms, defaultRules)
+        assertEquals(1, fourDigitParsed.size)
+        assertEquals("0001", fourDigitParsed[0].code)
+        assertEquals(3, fourDigitParsed[0].stationNumber)
+
+        val scanOnlyTailSms = "【多多代收点】尾号95012包裹已到xx小区xx栋拼多多服务站，请到店扫码亮灯取货"
+        val scanOnlyParsed = PickupMessageParser.parse(scanOnlyTailSms, customRules)
+        assertEquals(1, scanOnlyParsed.size)
+        assertEquals("95012", scanOnlyParsed[0].code)
+        assertEquals(7, scanOnlyParsed[0].stationNumber)
+
+        // 3. 防回归：短信中已有传统取件码时，绝不把其中的“尾号0001”或客服热线“致电95338”误抽成取件码
+        val traditionalWithTailAndHotline = "【多多代收点】尾号0001包裹已到2号房，取货码12-3-4008，如有疑问请致电95338。"
+        val traditionalParsed = PickupMessageParser.parse(traditionalWithTailAndHotline, defaultRules)
+        assertEquals(1, traditionalParsed.size)
+        assertEquals("12-3-4008", traditionalParsed[0].code)
+        assertEquals(2, traditionalParsed[0].stationNumber)
     }
 }

@@ -10,9 +10,11 @@ import io.github.mashirojkb.pickupcode.ui.home.HomeScreen
 import io.github.mashirojkb.pickupcode.ui.home.RawMessageDetailDialog
 import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingPermissionDialog
 import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingStep
+import io.github.mashirojkb.pickupcode.ui.settings.AppIconPickerScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdrop
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeTheme
+import io.github.mashirojkb.pickupcode.util.AppIconStyle
 import io.github.mashirojkb.pickupcode.util.RomRestrictedGuide
 
 /**
@@ -265,6 +267,41 @@ private fun SettingsScreenLightPreview() {
 @Composable
 private fun SettingsScreenDarkUnauthPreview() {
     PreviewSettingsContent(hasSmsPermission = false, hasNotificationAccess = false)
+}
+
+@Preview(
+    name = "二级页 · 应用图标画廊（浅色）",
+    group = "设置页",
+    showSystemUi = true,
+    device = "spec:width=412dp,height=915dp,dpi=420"
+)
+@Composable
+private fun AppIconPickerLightPreview() {
+    PickupCodeTheme {
+        AppIconPickerScreen(
+            activeStyle = AppIconStyle.HARA,
+            onApplyStyle = {},
+            onBack = {}
+        )
+    }
+}
+
+@Preview(
+    name = "二级页 · 应用图标画廊（深色）",
+    group = "设置页",
+    showSystemUi = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    device = "spec:width=412dp,height=915dp,dpi=420"
+)
+@Composable
+private fun AppIconPickerDarkPreview() {
+    PickupCodeTheme {
+        AppIconPickerScreen(
+            activeStyle = AppIconStyle.VANGOGH,
+            onApplyStyle = {},
+            onBack = {}
+        )
+    }
 }
 
 @Preview(

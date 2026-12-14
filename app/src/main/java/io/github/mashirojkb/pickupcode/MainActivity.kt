@@ -24,7 +24,9 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.core.CubicBezierEasing
@@ -115,6 +117,7 @@ import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingPermissionDialog
 import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingStep
 import io.github.mashirojkb.pickupcode.ui.home.StationCountSetupDialog
 import io.github.mashirojkb.pickupcode.ui.home.copyPickupCodeToClipboard
+import io.github.mashirojkb.pickupcode.ui.settings.AppIconPickerScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdrop
@@ -123,7 +126,10 @@ import io.github.mashirojkb.pickupcode.ui.theme.LocalLiquidGlassBackdropState
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeTheme
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
+import io.github.mashirojkb.pickupcode.util.AppIconManager
 import io.github.mashirojkb.pickupcode.util.PickupShareHelper
+import io.github.mashirojkb.pickupcode.util.pickNextRandomAppIconStyle
+import io.github.mashirojkb.pickupcode.util.shouldRotateDailyAppIcon
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsState
 import io.github.mashirojkb.pickupcode.util.ScreenshotDeleteOutcome
@@ -280,6 +286,10 @@ fun PickupMainApp(
     val coroutineScope = rememberCoroutineScope()
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     val showSettingsScreen = currentTab == AppTab.SETTINGS
+    var showAppIconPickerScreen by rememberSaveable { mutableStateOf(false) }
+    var activeAppIconStyle by remember(context) {
+        mutableStateOf(AppIconManager.getActiveIconStyle(context))
+    }
     var isShareSelectionMode by remember { mutableStateOf(false) }
     var shareSelectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showShareMethodDialog by remember { mutableStateOf(false) }
@@ -343,13 +353,19 @@ fun PickupMainApp(
     }
 
     LaunchedEffect(openHomeSignal) {
-        if (openHomeSignal > 0 && currentTab != AppTab.HOME) {
-            navigateToTab(AppTab.HOME)
+        if (openHomeSignal > 0) {
+            showAppIconPickerScreen = false
+            if (currentTab != AppTab.HOME) {
+                navigateToTab(AppTab.HOME)
+            }
         }
     }
 
-    BackHandler(enabled = showSettingsScreen) {
+    BackHandler(enabled = showSettingsScreen && !showAppIconPickerScreen) {
         navigateToTab(AppTab.HOME)
+    }
+    BackHandler(enabled = showAppIconPickerScreen) {
+        showAppIconPickerScreen = false
     }
     BackHandler(enabled = !showSettingsScreen && isShareSelectionMode) {
         isShareSelectionMode = false
@@ -636,10 +652,28 @@ fun PickupMainApp(
         }
     }
 
-    // 每次返回应用刷新短信/通知权限与受限设置状态：自动衔接下一步或收起弹窗
+    // 每次返回应用刷新短信/通知权限与受限设置状态：自动衔接下一步或收起弹窗；
+    // 退回桌面（ON_STOP 且非配置变更）时执行无感每日随机轮换图标，避免前台看取件码时触发国产 ROM 重建进程
+    val latestDailyRandomEnabled by rememberUpdatedState(settings.dailyRandomAppIcon)
+    val latestLastRotateDate by rememberUpdatedState(settings.lastDailyIconRotateDate)
+    val latestSettingsLoaded by rememberUpdatedState(isSettingsLoaded)
+    val latestActiveIconStyle by rememberUpdatedState(activeAppIconStyle)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                val isChangingConfig = (context as? Activity)?.isChangingConfigurations == true
+                if (!isChangingConfig && latestSettingsLoaded) {
+                    val todayKey = AppIconManager.currentLocalDateKey()
+                    if (shouldRotateDailyAppIcon(latestDailyRandomEnabled, latestLastRotateDate, todayKey)) {
+                        val nextStyle = pickNextRandomAppIconStyle(latestActiveIconStyle)
+                        AppIconManager.switchAppIcon(context, nextStyle)
+                        activeAppIconStyle = nextStyle
+                        viewModel.markDailyIconRotatedToday(todayKey)
+                    }
+                }
+            }
             if (event == Lifecycle.Event.ON_RESUME) {
+                activeAppIconStyle = AppIconManager.getActiveIconStyle(context)
                 val smsNow = checkSmsPermission(context)
                 val wasSmsGranted = hasSmsPermission
                 hasSmsPermission = smsNow
@@ -1039,6 +1073,8 @@ fun PickupMainApp(
                                                 onToggleWidgetProductRemark = viewModel::setShowWidgetProductRemark,
                                                 onToggleUseOriginalBrandIcons = viewModel::setUseOriginalBrandIcons,
                                                 onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
+                                                activeAppIconStyle = activeAppIconStyle,
+                                                onOpenAppIconPicker = { showAppIconPickerScreen = true },
                                                 onReorderIdentityCodes = viewModel::reorderIdentityCodes,
                                                 onReorderHomeSections = viewModel::reorderHomeSections,
                                                 onAddStation = viewModel::addStationRule,
@@ -1093,6 +1129,35 @@ fun PickupMainApp(
                 )
             }
         }
+        }
+
+        // 层级 2.5：应用图标分类挑选全屏二级页（右滑推入、覆盖并自然隐藏底部悬浮导航栏）
+        AnimatedVisibility(
+            visible = showAppIconPickerScreen,
+            enter = slideInHorizontally(
+                initialOffsetX = { fullWidth -> fullWidth },
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+            ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { fullWidth -> fullWidth },
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            ) + fadeOut(animationSpec = tween(durationMillis = 160)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            AppIconPickerScreen(
+                activeStyle = activeAppIconStyle,
+                dailyRandomEnabled = settings.dailyRandomAppIcon,
+                onToggleDailyRandom = viewModel::setDailyRandomAppIcon,
+                onApplyStyle = { targetStyle ->
+                    val switched = AppIconManager.switchAppIcon(context, targetStyle)
+                    activeAppIconStyle = targetStyle
+                    viewModel.markDailyIconRotatedToday()
+                    if (switched) {
+                        viewModel.showToast("已切换为「${targetStyle.displayName}」图标，返回桌面稍候生效")
+                    }
+                },
+                onBack = { showAppIconPickerScreen = false }
+            )
         }
 
         // 系统分享截图直出识别时的顶部轻量状态胶囊（仅在未打开添加弹窗时显示）
