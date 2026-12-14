@@ -680,4 +680,38 @@ class PickupMessageParserTest {
         assertEquals(6, results[2].stationNumber)
         assertEquals("良品铺子原味虎皮蛋糕卷早餐零食", results[2].productName)
     }
+
+    @Test
+    fun `parses douyin logistics detail screenshot and extracts anchored product remark without address or ads`() {
+        val douyinDetailScreenshot = """
+            13:23:37
+            待取件
+            已按预计时间为您准时送达 联系快递员
+            如有疑问，请联系快递员
+            圆通快递 YT0000222233334 复制 物流电话
+            待取件 今天 12:31
+            东门快递服务点2号房
+            某校区东门2号房快递服务中心
+            取件码：22-2-1032 复制
+            联系驿站
+            您的快件已到达【代收点】(东门快递服务点2号房)某校区
+            东门2号房快递服务中心，请及时取件，如有取件...展开
+            查看更多物流信息
+            某某大学示范校区A栋
+            张 138******01 号码保护中 已通过虚拟号码发货
+            示例电商官方自营店 >
+            TWS 5 【自营】降噪无线蓝牙耳机标准版...
+            电光白 TWS 5/官方标配 x1
+            7天无理由退货
+            虞姬数码
+            是耳机壳!也是手机支架
+            70型 恒恬牌 鱼油软胶囊
+        """.trimIndent()
+
+        val results = PickupMessageParser.parseScreenshot(douyinDetailScreenshot, defaultRules)
+        assertEquals(1, results.size)
+        assertEquals("22-2-1032", results[0].code)
+        assertEquals(2, results[0].stationNumber)
+        assertEquals("降噪无线蓝牙耳机标准版", results[0].productName)
+    }
 }

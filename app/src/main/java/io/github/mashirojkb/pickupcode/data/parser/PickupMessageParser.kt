@@ -158,12 +158,44 @@ object PickupMessageParser {
         "熊猫快收", "速递易", "取件码", "提货码", "取货码", "自提码", "运单号", "快递单号",
         "单号", "请凭", "请及时", "温馨提示", "查看更多", "点击查看", "已取出", "已签收",
         "已出库", "已取件", "派送中", "运输中", "揽收", "签收", "核销", "预计", "免费保管",
-        "超时", "滞留", "代收", "自提", "货架", "共", "实付款", "合计", "下单时间", "付款时间"
+        "超时", "滞留", "代收", "自提", "货架", "实付款", "合计", "下单时间", "付款时间",
+        "准时送达", "按预计时间", "如有疑问", "物流电话", "号码保护", "虚拟号码", "隐私号",
+        "无理由退货", "退货包运费", "退货宝", "极速退款", "运费险", "假一赔", "先用后付",
+        "坏果包赔", "晚发赔", "晚必赔", "您的快件", "您的包裹", "联系快递员", "去评价",
+        "再来一单", "申请售后", "确认收货", "延长收货", "我要催单", "猜你喜欢",
+        "为你推荐", "看了又看", "更多推荐", "热销推荐", "精选推荐", "相关推荐"
     )
 
-    // App 物流截图专用：商品标题常见营销前缀清洗
+    // App 物流截图专用：商品标题常见营销前缀清洗（兼容前面混入的商品缩略图短水印碎片）
     private val SCREENSHOT_PRODUCT_PREFIX_REGEX = Regex(
-        """^(?:\s*(?:【[^】]{1,8}】|\[[^\]]{1,8}\]|百亿补贴|官方立减|品牌直降|旗舰店|官方旗舰|天猫超市|京东自营|小时达|次日达|包邮|新品|热销|爆款|秒杀|立减|满减|买一送一|顺丰包邮|假一赔十)\s*)+"""
+        """^(?:\s*(?:【[^】]{1,8}】|\[[^\]]{1,8}\]|百亿补贴|官方补贴|官方立减|品牌直降|旗舰店|官方旗舰|天猫超市|京东自营|小时达|次日达|包邮|新品|热销|爆款|秒杀|立减|满减|买一送一|顺丰包邮|假一赔十|自营)\s*)+"""
+    )
+    private val SCREENSHOT_INLINE_BADGE_REGEX = Regex(
+        """【(?:自营|包邮|百亿补贴|官方|正品|旗舰|京东自营|天猫超市|小时达|次日达|新品|热销|爆款|秒杀|品牌|严选|精选|特惠)】"""
+    )
+
+    // App 物流详情页专用：商品卡片定位强锚点（借鉴开源订单/记账 OCR 规则管道思路）
+    private val SCREENSHOT_STORE_HEADER_REGEX = Regex(
+        """^[\u4e00-\u9fa5A-Za-z0-9·()（）\s]{2,26}(?:自营店|旗舰店|专卖店|专营店|官方店|官方旗舰|专柜店|折扣店|生活馆|优选店|小店|商行|百货|旗舰|超市)\s*[>›»]?$"""
+    )
+    private val SCREENSHOT_QUANTITY_MARKER_REGEX = Regex(
+        """(?:(?<![A-Za-z0-9])[x×X]\s*[1-9]\d{0,2}\b|共\s*[1-9]\d{0,2}\s*件|数量\s*[:：]?\s*[1-9]\d{0,2})"""
+    )
+    private val SCREENSHOT_SERVICE_TAG_REGEX = Regex(
+        """(?:7天无理由|七天无理由|无理由退货|退货包运费|退货宝|极速退款|运费险|假一赔[四十]|坏果包赔|先用后付|晚发赔|晚必赔|破损包退)"""
+    )
+    private val SCREENSHOT_PRICE_MARKER_REGEX = Regex("""[¥￥]\s*\d+(?:\.\d{1,2})?""")
+    private val SCREENSHOT_RECOMMENDATION_DIVIDER_REGEX = Regex(
+        """^(?:猜你喜欢|为你推荐|看了又看|更多推荐|热销推荐|精选推荐|相关推荐|好物推荐)$"""
+    )
+    private val SCREENSHOT_RECIPIENT_MASKED_PHONE_REGEX = Regex(
+        """(?:1[3-9]\d\*{3,6}\d{2,4}|\d{3}\*{3,6}\d{2,4}|号码保护|虚拟号码|隐私号)"""
+    )
+    private val SCREENSHOT_ADDRESS_LINE_REGEX = Regex(
+        """^(?:收\s+)?[\u4e00-\u9fa5A-Za-z0-9#\-（）()]{4,36}(?:省|市|区|县|镇|街道|大道|路|巷|弄|小区|花园|家园|公寓|大厦|广场|校区|大学|学院|宿舍|寝室|教学楼|实验楼|家属院|园区|梅园|兰园|竹园|菊园|桃园|杏园|松园|枫园|桂园|号楼|栋|幢|单元|室)[\u4e00-\u9fa5A-Za-z0-9#\-（）()]{0,12}$"""
+    )
+    private val SCREENSHOT_PURE_SPEC_LINE_REGEX = Regex(
+        """^(?:颜色|尺码|规格|款式|型号|版本|套餐|口味|容量)\s*[:：]"""
     )
 
     /**
@@ -332,7 +364,19 @@ object PickupMessageParser {
                 lineStations = lineStations,
                 allCodesUpper = allFoundCodesUpper,
                 usedProductLines = usedProductLines
-            )
+            ).ifBlank {
+                // 单包裹物流详情页（如抖音/淘宝/拼多多/京东「待取件」详情页）：
+                // 商品卡片位于物流轨迹与收件地址下方，启用店铺名 / 数量 x1 / 价格 / 售后标签强锚点精准定位
+                if (codeLineIndices.size == 1) {
+                    extractAnchoredOrderCardProduct(
+                        activeLines = activeLines,
+                        lineStations = lineStations,
+                        allCodesUpper = allFoundCodesUpper
+                    )
+                } else {
+                    ""
+                }
+            }
 
             for (code in lineCodes[lineIdx]) {
                 val dedupKey = "${stationNum}|$code"
@@ -432,7 +476,11 @@ object PickupMessageParser {
         for (idx in candidateIndices) {
             if (idx in usedProductLines) continue
             if (lineStations[idx].first > 0) continue
-            val candidate = extractCleanScreenshotProductLine(activeLines[idx], allCodesUpper)
+            val candidate = extractCleanScreenshotProductLine(
+                rawLine = activeLines[idx],
+                allCodesUpper = allCodesUpper,
+                isRecipientAddressLine = isLikelyRecipientAddressLine(activeLines, idx)
+            )
             if (candidate.isNotBlank()) {
                 usedProductLines.add(idx)
                 return candidate
@@ -441,23 +489,144 @@ object PickupMessageParser {
         return ""
     }
 
+    /**
+     * 针对单包裹物流详情页（抖音商城 / 淘宝 / 拼多多 / 京东等）的商品卡片强锚点提取：
+     * - 锚点：店铺名行（下方第 1 行）、规格数量行 x1 / ×1（上方 1~2 行）、价格行（上方 1~2 行）、售后保障标签（上方 1~2 行）；
+     * - 严格屏蔽收件地址、打码手机号、店铺名、SKU 规格行以及底部「猜你喜欢」推荐流。
+     */
+    private fun extractAnchoredOrderCardProduct(
+        activeLines: List<String>,
+        lineStations: List<Pair<Int, String>>,
+        allCodesUpper: Set<String>
+    ): String {
+        val searchLimit = activeLines.indexOfFirst { SCREENSHOT_RECOMMENDATION_DIVIDER_REGEX.matches(it) }
+            .takeIf { it >= 0 } ?: activeLines.size
+
+        // 找到订单商品卡片的底界：首次出现售后标签（如「7天无理由退货」）后，下方即为推荐流广告，停止向下越界
+        var cardBottomLimit = searchLimit
+        for (i in 0 until searchLimit) {
+            if (SCREENSHOT_SERVICE_TAG_REGEX.containsMatchIn(activeLines[i])) {
+                cardBottomLimit = minOf(searchLimit, i + 1)
+                break
+            }
+        }
+
+        // 记录所有强锚点行号，用于给对应紧邻的商品标题行打分
+        val storeHeaderIndices = mutableSetOf<Int>()
+        val quantityLineIndices = mutableSetOf<Int>()
+        val serviceTagIndices = mutableSetOf<Int>()
+        val priceLineIndices = mutableSetOf<Int>()
+
+        for (i in 0 until cardBottomLimit) {
+            val line = activeLines[i]
+            if (SCREENSHOT_STORE_HEADER_REGEX.matches(line)) storeHeaderIndices.add(i)
+            if (SCREENSHOT_QUANTITY_MARKER_REGEX.containsMatchIn(line)) quantityLineIndices.add(i)
+            if (SCREENSHOT_SERVICE_TAG_REGEX.containsMatchIn(line)) serviceTagIndices.add(i)
+            if (SCREENSHOT_PRICE_MARKER_REGEX.containsMatchIn(line)) priceLineIndices.add(i)
+        }
+
+        if (storeHeaderIndices.isEmpty() &&
+            quantityLineIndices.isEmpty() &&
+            serviceTagIndices.isEmpty() &&
+            priceLineIndices.isEmpty()
+        ) {
+            return ""
+        }
+
+        var bestCandidate = ""
+        var bestScore = 0
+
+        for (i in 0 until cardBottomLimit) {
+            if (lineStations[i].first > 0) continue
+            if (i in storeHeaderIndices || i in serviceTagIndices) continue
+            val rawLine = activeLines[i]
+            if (isLikelyRecipientAddressLine(activeLines, i)) continue
+
+            val cleaned = extractCleanScreenshotProductLine(
+                rawLine = rawLine,
+                allCodesUpper = allCodesUpper,
+                isRecipientAddressLine = false,
+                allowInlineQuantityStrip = true
+            )
+            if (cleaned.isBlank()) continue
+
+            var score = 0
+            // 紧贴店铺名下方第 1 行（如「示例电商官方自营店 >」下方的「【自营】降噪无线蓝牙耳机标准版...」）
+            if ((i - 1) in storeHeaderIndices) score += 65
+            else if ((i - 2) in storeHeaderIndices) score += 30
+
+            // 紧贴规格/数量行（如「电光白 TWS 5/官方标配 x1」）上方 1 行
+            if ((i + 1) in quantityLineIndices) score += 60
+            else if ((i + 2) in quantityLineIndices) score += 25
+
+            // 紧贴售后标签（如「7天无理由退货」）上方 1~2 行
+            if ((i + 2) in serviceTagIndices) score += 40
+            else if ((i + 1) in serviceTagIndices) score += 25
+
+            // 紧贴价格行上方 1~2 行
+            if ((i + 1) in priceLineIndices) score += 35
+            else if ((i + 2) in priceLineIndices) score += 20
+
+            // 若该行本身带有商品角标（如【自营】【百亿补贴】【包邮】）且非纯规格行，额外加分
+            if (SCREENSHOT_INLINE_BADGE_REGEX.containsMatchIn(rawLine)) score += 25
+            // 若该行本身带有 x1 数量标记或斜杠规格（如「电光白 TWS 5/官方标配 x1」），降低权重让位给上方标题行
+            if (i in quantityLineIndices) score -= 20
+            if (SCREENSHOT_PURE_SPEC_LINE_REGEX.containsMatchIn(rawLine)) score -= 35
+            if (rawLine.contains('/') && !SCREENSHOT_INLINE_BADGE_REGEX.containsMatchIn(rawLine)) score -= 15
+
+            // 至少命中一个强锚点（score >= 30）才采信，杜绝误抓普通界面提示语
+            if (score >= 30 && score > bestScore) {
+                bestScore = score
+                bestCandidate = cleaned
+            }
+        }
+
+        return bestCandidate
+    }
+
+    private fun isLikelyRecipientAddressLine(activeLines: List<String>, index: Int): Boolean {
+        val line = activeLines[index]
+        if (SCREENSHOT_RECIPIENT_MASKED_PHONE_REGEX.containsMatchIn(line)) return true
+        if (SCREENSHOT_ADDRESS_LINE_REGEX.matches(line)) return true
+        // 紧邻打码手机号/虚拟号上方 1 行的文本大概率是收件地址（如「某某大学示范校区A栋」）
+        val nextLine = activeLines.getOrNull(index + 1).orEmpty()
+        if (nextLine.isNotEmpty() && SCREENSHOT_RECIPIENT_MASKED_PHONE_REGEX.containsMatchIn(nextLine)) {
+            return true
+        }
+        return false
+    }
+
     private fun extractCleanScreenshotProductLine(
         rawLine: String,
-        allCodesUpper: Set<String>
+        allCodesUpper: Set<String>,
+        isRecipientAddressLine: Boolean = false,
+        allowInlineQuantityStrip: Boolean = false
     ): String {
         val trimmed = rawLine.trim()
         if (trimmed.length < 2) return ""
+        if (isRecipientAddressLine) return ""
         if (SCREENSHOT_STATUS_BAR_REGEX.matches(trimmed)) return ""
+        if (SCREENSHOT_STORE_HEADER_REGEX.matches(trimmed)) return ""
+        if (SCREENSHOT_RECIPIENT_MASKED_PHONE_REGEX.containsMatchIn(trimmed)) return ""
         if (WAYBILL_NUMBER_REGEX.containsMatchIn(trimmed)) return ""
         if (TIME_RANGE_REGEX.containsMatchIn(trimmed) || PHONE_REGEX.containsMatchIn(trimmed)) return ""
         if (TAIL_NUMBER_REGEX.containsMatchIn(trimmed)) return ""
-        if (allCodesUpper.any { trimmed.contains(it, ignoreCase = true) }) return ""
-        if (SCREENSHOT_NON_PRODUCT_KEYWORDS.any { trimmed.contains(it, ignoreCase = true) }) return ""
+        // 若商品行内出现【自营】/【百亿补贴】/【包邮】等角标，先剥离角标前可能混入的商品缩略图水印短字（如 "官方补贴 【自营】iQOO..."）
+        var working = trimmed
+        val badgeMatch = SCREENSHOT_INLINE_BADGE_REGEX.find(working)
+        if (badgeMatch != null && badgeMatch.range.first in 1..12) {
+            working = working.substring(badgeMatch.range.last + 1).trim()
+        }
+        if (allCodesUpper.any { working.contains(it, ignoreCase = true) }) return ""
+        if (SCREENSHOT_NON_PRODUCT_KEYWORDS.any { working.contains(it, ignoreCase = true) }) return ""
+        if (allowInlineQuantityStrip) {
+            working = SCREENSHOT_QUANTITY_MARKER_REGEX.replace(working, " ").trim()
+        }
 
         // 清洗电商角标与前后标点/省略号
-        var cleaned = SCREENSHOT_PRODUCT_PREFIX_REGEX.replace(trimmed, "")
+        var cleaned = SCREENSHOT_PRODUCT_PREFIX_REGEX.replace(working, "")
             .trim()
-            .trim('·', '•', '|', '/', '-', '—', ':', '：', '(', ')', '（', '）', '[', ']', '【', '】')
+            .trim('·', '•', '|', '/', '-', '—', ':', '：', '(', ')', '（', '）', '[', ']', '【', '】', '>', '›')
             .trimEnd('.', '…', '。', ' ', '\t')
             .trim()
 
@@ -466,7 +635,7 @@ object PickupMessageParser {
         if (cjkCount < 2) return ""
         // 排除纯价格/件数行（如 "￥29.9"、"共2件"）
         if (cleaned.startsWith("￥") || cleaned.startsWith("¥")) return ""
-        if (Regex("""^\d+(?:\.\d+)?\s*(?:元|件|个|袋|盒|包|瓶|斤|克|kg)$""", RegexOption.IGNORE_CASE).matches(cleaned)) {
+        if (Regex("""^(?:共\s*)?\d+(?:\.\d+)?\s*(?:元|件|个|袋|盒|包|瓶|斤|克|kg)$""", RegexOption.IGNORE_CASE).matches(cleaned)) {
             return ""
         }
 
