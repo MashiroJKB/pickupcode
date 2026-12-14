@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/cover.png" alt="取件码 v3.5.10 封面预览" width="100%" />
+  <img src="docs/screenshots/cover.png" alt="取件码 v3.6.0 封面预览" width="100%" />
 </p>
 
 平时买快递，短信里一堆取件码混在验证码和推广中间，打开官方客户端还得先看开屏广告。「取件码」只专注做好“管取件码”这一件事：自动解析本地短信、按快递房归类、桌面小组件一眼看码一键核销，不接入任何广告或统计 SDK。

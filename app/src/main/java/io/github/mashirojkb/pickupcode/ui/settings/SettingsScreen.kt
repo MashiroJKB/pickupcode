@@ -237,7 +237,7 @@ fun SettingsScreen(
 
     val appVersionName = remember(context, isInspectionMode) {
         if (isInspectionMode) {
-            "3.5.10"
+            "3.6.0"
         } else {
             try {
                 val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -249,9 +249,9 @@ fun SettingsScreen(
                     @Suppress("DEPRECATION")
                     context.packageManager.getPackageInfo(context.packageName, 0)
                 }
-                info.versionName.orEmpty().ifBlank { "3.5.10" }
+                info.versionName.orEmpty().ifBlank { "3.6.0" }
             } catch (_: Exception) {
-                "3.5.10"
+                "3.6.0"
             }
         }
     }
