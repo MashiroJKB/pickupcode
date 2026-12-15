@@ -1,6 +1,7 @@
 package io.github.mashirojkb.pickupcode
 
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
+import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -569,5 +570,38 @@ class PickupMessageParserTest {
         assertTrue("com.sf.activity" in allPkgs)
         assertEquals(false, "com.tencent.mm" in allPkgs)
         assertEquals(false, "com.tencent.mobileqq" in allPkgs)
+    }
+
+    @Test
+    fun `parses pinduoduo smart light station tail-number pickup sms without false hotline masking or duplicate tail codes`() {
+        val issueSms = "【多多代收点】尾号95012包裹已到xx小区xx栋拼多多服务站（），到店输入95012或扫码亮灯取货"
+        val defaultParsed = PickupMessageParser.parse(issueSms, defaultRules)
+        assertEquals(1, defaultParsed.size)
+        assertEquals("95012", defaultParsed[0].code)
+        assertEquals(0, defaultParsed[0].stationNumber)
+        val suggestions = PickupMessageParser.suggestStationKeywords(issueSms)
+        assertTrue(suggestions.any { it.contains("拼多多服务站") })
+
+        val customRules = defaultRules + StationRule(
+            stationNumber = 7,
+            displayName = "拼多多服务站",
+            keywords = listOf("拼多多服务站")
+        )
+        val matched = PickupMessageParser.parse(issueSms, customRules)
+        assertEquals(1, matched.size)
+        assertEquals("95012", matched[0].code)
+        assertEquals(7, matched[0].stationNumber)
+
+        val fourDigitLightSms = "【拼多多服务站】尾号0001包裹已到东门3号服务站，到店输入0001或扫码亮灯取货"
+        val fourDigitParsed = PickupMessageParser.parse(fourDigitLightSms, defaultRules)
+        assertEquals(1, fourDigitParsed.size)
+        assertEquals("0001", fourDigitParsed[0].code)
+        assertEquals(3, fourDigitParsed[0].stationNumber)
+
+        val traditionalWithTailAndHotline = "【多多代收点】尾号0001包裹已到2号房，取货码12-3-4008，如有疑问请致电95338。"
+        val traditionalParsed = PickupMessageParser.parse(traditionalWithTailAndHotline, defaultRules)
+        assertEquals(1, traditionalParsed.size)
+        assertEquals("12-3-4008", traditionalParsed[0].code)
+        assertEquals(2, traditionalParsed[0].stationNumber)
     }
 }

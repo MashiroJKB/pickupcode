@@ -63,16 +63,20 @@ object PickupMessageParser {
     // 2. 取件强特征词
     private val STRONG_PICKUP_KEYWORDS = listOf(
         "取件码", "提货码", "取货码", "自提码", "提取码", "取件密码", "开箱密码", "提货密码", "取货密码", "自提密码",
-        "取件编号", "取件号", "包裹码", "开箱码", "货架", "凭", "取件", "自提", "入库", "已放至", "已存放", "已到达",
+        "取件编号", "取件号", "包裹码", "开箱码", "货架", "凭", "取件", "取货", "自提", "入库", "已放至", "已存放", "已到达",
         "快递", "驿站", "号房", "菜鸟", "丰巢", "兔喜", "妈妈驿站",
         "近邻宝", "熊猫快收", "速递易", "快递柜", "快递点", "快递超市", "快递中心",
-        "到站", "待取", "代收点", "服务点"
+        "到站", "待取", "代收点", "服务点", "服务站", "亮灯取货", "亮灯取件", "到店输入"
     )
 
     // 干扰数字掩码正则（时间、日期、手机号、座机、客服热线、尾号、计件/金额、地址门牌）
     private val TIME_RANGE_REGEX = Regex("""(?<![A-Za-z0-9-])\d{1,2}:\d{2}(?:\s*[-~至到]\s*\d{1,2}:\d{2})?(?!\d)""")
     private val DATE_REGEX = Regex("""(?<![A-Za-z0-9-])(?:20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|\d{1,2}月\d{1,2}日)(?!\d)""")
-    private val PHONE_REGEX = Regex("""(?<![A-Za-z0-9-])(?:1[3-9]\d{9}|0\d{2,3}-?\d{7,8}|95\d{3,5}|400-?\d{3}-?\d{4}|100\d{2})(?![A-Za-z0-9-])""")
+    private val PHONE_REGEX = Regex("""(?<![A-Za-z0-9-])(?:1[3-9]\d{9}|0\d{2,3}-?\d{7,8}|400-?\d{3}-?\d{4}|100\d{2})(?![A-Za-z0-9-])""")
+    // 95xxx 客服热线需带电话/客服/致电等前缀，避免误杀 95 开头的 5 位取件尾号（如 95012）
+    private val SERVICE_HOTLINE_95_REGEX = Regex(
+        """(?:客服(?:电话|热线)?|热线|电话|致电|拨打|咨询|详询|投诉|联系|服务电话|官方电话)\s*[:：]?\s*95\d{3,5}(?![A-Za-z0-9-])"""
+    )
     private val TAIL_NUMBER_REGEX = Regex("""(?:手机尾号|尾号|后四位)\s*[:：为是]?\s*\d{4}""")
     private val QUANTITY_REGEX = Regex("""(?<![A-Za-z0-9-])\d+(?:\.\d+)?\s*(?:元|kg(?![A-Za-z])|克|件|个|袋|箱|小时|天|折|号快递房|号快递点|号快递站|号快递超市|号快递中心|号菜鸟驿站|号菜鸟|号代收点|号服务点|号站点|号房|号驿站|号站|号柜|号窗口|号门|号店|号库|号楼|栋|层|室|单元)""")
     // 带横杠的地址门牌/商铺/楼栋号掩码（如 24-101号、24-101室、24-101商铺、XX路24-101、XX小区24-101）
@@ -102,11 +106,22 @@ object PickupMessageParser {
         """^(?:[A-Za-z0-9]{1,5}(?:-[A-Za-z0-9]{1,6})+|[A-Za-z]{1,4}\d{3,8}|\d{3,8}[A-Za-z]{1,3}|\d{4,8})$"""
     )
 
+    // 拼多多驿站 / 智能灯条服务站：非传统货架码的「到店输入 / 亮灯取货」数字码提取（仅常规取件码未命中时兜底）
+    private val SMART_LIGHT_INPUT_CODE_REGEX = Regex(
+        """(?:到店输入|输入尾号|凭尾号|输入取货号|输入取件号|输入)\s*[:：]?\s*([A-Za-z0-9]{4,8})(?=\s*(?:或|/|扫码|亮灯|取货|取件|自提|领取|即可|，|,|。|$))"""
+    )
+    private val SMART_LIGHT_STATION_CONTEXT_REGEX = Regex(
+        """(?:亮灯取货|亮灯取件|扫码亮灯|拼多多服务站|多多代收点|多多买菜)"""
+    )
+    private val SMART_LIGHT_TAIL_CODE_REGEX = Regex(
+        """尾号\s*[:：为是]?\s*(\d{4,6})\s*(?:的)?(?:包裹|快件|快递)"""
+    )
+
     // 内置快递房号兜底正则（支持 1~20 及中文数字一~二十，且仅匹配当前已启用的快递房编号）
     private val STATION_NUMBER_TOKEN = """(?:(?<!\d)(?:20|1\d|[1-9])(?!\d)|(?<![一二三四五六七八九十])(?:二十|十[一二三四五六七八九]|[一二三四五六七八九十]))"""
     private val BUILTIN_STATION_REGEX_LIST = listOf(
-        Regex("""($STATION_NUMBER_TOKEN)\s*(?:号|#)\s*(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|兔喜驿站|兔喜超市|兔喜生活|驿站|快递柜|丰巢柜|丰巢|近邻宝|熊猫快收|速递易|代收点|服务点|站点|菜鸟|兔喜|窗口|库房|超市|房|站|柜|点|门|店|库)"""),
-        Regex("""(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|驿站|快递柜|货架房)\s*#?($STATION_NUMBER_TOKEN)\s*号?""")
+        Regex("""($STATION_NUMBER_TOKEN)\s*(?:号|#)\s*(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|兔喜驿站|兔喜超市|兔喜生活|驿站|快递柜|丰巢柜|丰巢|近邻宝|熊猫快收|速递易|代收点|服务点|服务站|站点|菜鸟|兔喜|窗口|库房|超市|房|站|柜|点|门|店|库)"""),
+        Regex("""(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|驿站|快递柜|货架房|服务站)\s*#?($STATION_NUMBER_TOKEN)\s*号?""")
     )
 
     // 商品名称提取正则（仅提取明确带有“您购买的【...】”等商品描述的文本，绝不提取快递或站点名）
@@ -117,12 +132,12 @@ object PickupMessageParser {
 
     // 供「归类并记住关键词」与「规则模拟测试」使用的驿站位置关键词候选提取正则
     private val SUGGEST_LOCATION_REGEX = Regex(
-        """(?:已到达|已放至|已存放至|已存放|存放于|暂存至|送至|地址\s*[:：]?|请到|请至|到|至|在)\s*([\u4e00-\u9fa5A-Za-z0-9#\-]{2,18}?(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|兔喜驿站|兔喜超市|兔喜生活|驿站|快递柜|丰巢柜|近邻宝|熊猫快收|速递易|代收点|服务点|自提点|自提柜|站点|号房|号柜|超市))"""
+        """(?:已到达|已到|已放至|已存放至|已存放|存放于|暂存至|送至|地址\s*[:：]?|请到|请至|到|至|在)\s*([\u4e00-\u9fa5A-Za-z0-9#\-]{2,18}?(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|兔喜驿站|兔喜超市|兔喜生活|驿站|快递柜|丰巢柜|近邻宝|熊猫快收|速递易|代收点|服务点|服务站|自提点|自提柜|站点|号房|号柜|超市))"""
     )
     private val SUGGEST_BRACKET_SIGNATURE_REGEX = Regex("""【([^】\n]{2,16})】""")
     private val SUGGEST_GENERIC_STOPWORDS = setOf(
         "取件码", "提货码", "取货码", "自提码", "快递", "包裹", "驿站", "快递柜", "快递房",
-        "快递点", "快递站", "代收点", "服务点", "通知", "提醒", "温馨提示", "物流通知", "短信提醒"
+        "快递点", "快递站", "代收点", "服务点", "服务站", "通知", "提醒", "温馨提示", "物流通知", "短信提醒"
     )
 
     /**
@@ -219,6 +234,8 @@ object PickupMessageParser {
         sanitized = TIME_RANGE_REGEX.replace(sanitized, " ")
         sanitized = DATE_REGEX.replace(sanitized, " ")
         sanitized = PHONE_REGEX.replace(sanitized, " ")
+        sanitized = SERVICE_HOTLINE_95_REGEX.replace(sanitized, " ")
+        val sanitizedBeforeTailMask = sanitized
         sanitized = TAIL_NUMBER_REGEX.replace(sanitized, " ")
         sanitized = ADDRESS_HYPHEN_SUFFIX_REGEX.replace(sanitized, " ")
         sanitized = maskAddressPrefixedHyphenCodes(sanitized)
@@ -247,6 +264,28 @@ object PickupMessageParser {
         if (extractedCodes.isEmpty()) {
             for (hyphenMatch in HYPHENATED_CODE_REGEX.findAll(sanitized)) {
                 val candidate = hyphenMatch.value.trim()
+                val upper = candidate.uppercase()
+                if (upper !in exactExcludedUpper && isValidPickupCodeToken(candidate)) {
+                    extractedCodes.add(upper)
+                }
+            }
+        }
+
+        // 策略 C（拼多多服务站 / 亮灯取货驿站专用兜底）：
+        // 仅当常规取件码与货架横杠码均未命中时，识别「到店输入 95012 或扫码亮灯取货」及拼多多驿站包裹尾号，
+        // 绝不干扰已有传统取件码短信中的“尾号xxxx的快递”。
+        if (extractedCodes.isEmpty()) {
+            for (inputMatch in SMART_LIGHT_INPUT_CODE_REGEX.findAll(sanitized)) {
+                val candidate = inputMatch.groupValues[1].trim()
+                val upper = candidate.uppercase()
+                if (upper !in exactExcludedUpper && isValidPickupCodeToken(candidate)) {
+                    extractedCodes.add(upper)
+                }
+            }
+        }
+        if (extractedCodes.isEmpty() && SMART_LIGHT_STATION_CONTEXT_REGEX.containsMatchIn(sanitizedBeforeTailMask)) {
+            for (tailMatch in SMART_LIGHT_TAIL_CODE_REGEX.findAll(sanitizedBeforeTailMask)) {
+                val candidate = tailMatch.groupValues[1].trim()
                 val upper = candidate.uppercase()
                 if (upper !in exactExcludedUpper && isValidPickupCodeToken(candidate)) {
                     extractedCodes.add(upper)
