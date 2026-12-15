@@ -143,9 +143,31 @@ object PickupMessageParser {
     // App 物流截图专用：快递运单号（10~22 位长单号，如 JT0000111122223 / SF1234567890123 / 75892341234567）
     private val WAYBILL_NUMBER_REGEX = Regex("""(?<![A-Za-z0-9-])[A-Za-z]{0,4}\d{10,22}(?![A-Za-z0-9-])""")
 
-    // App 物流截图专用：历史已取分区标题（遇到后截断下方，避免误抓历史已取列表里的旧码）
+    // App 物流截图专用：历史已取 / 未到站分区标题（遇到后截断下方，避免误抓历史已取或运输中列表）
     private val SCREENSHOT_HISTORY_DIVIDER_REGEX = Regex(
-        """(?:近[一二三四五六七两\d]+(?:周|天|个月)|近期|历史|全部)\s*(?:已取出|已取件|已取|已签收|已完成)|^(?:已取出快递|已取件记录|历史包裹|历史取件|已签收包裹|已完成订单)$"""
+        """(?:近[一二三四五六七两\d]+(?:周|天|个月)|近期|历史|全部)\s*(?:已取出|已取件|已取|已签收|已完成)|^(?:已取出快递|已取件记录|历史包裹|历史取件|已签收包裹|已完成订单)$|^(?:运输中|派送中|待发货)\s*[·•・:：]\s*\d+$"""
+    )
+
+    // App 物流截图专用：包裹卡片底部按钮/下一卡片分界行（遇到后截断当前包裹窗口，防止跨卡片串备注）
+    private val SCREENSHOT_PACKAGE_CARD_END_REGEX = Regex(
+        """^(?:身份码取件|去取件|扫码取件|找人代取|通知站长取件|联系驿站|一键取件|代收点(?:\s+代收点)?\s*[>›»]?)$"""
+    )
+
+    // App 物流截图专用：电商平台图标水印/来源前缀（如菜鸟卡片蓝箱上的「拼多多」或「天猫 | 示例品牌...」）
+    private val SCREENSHOT_PLATFORM_ONLY_REGEX = Regex(
+        """^(?:拼多多|淘宝|天猫|京东|抖音|抖音电商|唯品会|闲鱼|小红书|得物|苏宁|苏宁易购|快手|美团|考拉|亚马逊|1688|微信)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val SCREENSHOT_PLATFORM_PREFIX_REGEX = Regex(
+        """^(?:拼多多|淘宝|天猫|京东|抖音|抖音电商|唯品会|闲鱼|小红书|得物|苏宁|苏宁易购|快手|美团)\s*[|｜/·•・:\s]+"""
+    )
+
+    // App 物流截图专用：允许紧邻取件码行下方的单字包裹备注（如「茶」「书」「鞋」），但排除常见 UI 单字噪声
+    private val SCREENSHOT_SINGLE_CHAR_UI_STOPWORDS = setOf(
+        '收', '寄', '取', '件', '查', '全', '去', '看', '点', '号', '房', '站', '码',
+        '新', '旧', '热', '多', '少', '无', '有', '是', '否', '开', '关', '在', '到',
+        '已', '未', '待', '中', '共', '第', '个', '条', '元', '天', '我', '你', '他',
+        '的', '了', '和', '或', '与', '及', '请', '可', '按', '扫', '查', '寄', '发'
     )
 
     // App 物流截图专用：独立取件码标签行（下一行常为大号裸码，如 "取件码\n382910"）
@@ -163,9 +185,11 @@ object PickupMessageParser {
     private val SCREENSHOT_NON_PRODUCT_KEYWORDS = listOf(
         "取快递", "投诉反馈", "未展示", "添加快递", "支持退换货", "退换货", "导航", "电话",
         "全选", "找人代取", "通知站长", "身份码", "个人中心", "我的快递", "待取快递", "待取包裹",
-        "个快递待取", "件待取", "尾号", "的快递", "已到站", "已入库", "已放至", "已存放",
-        "已到达", "营业时间", "扫码取件", "去取件", "一键取件", "一键核销", "查看物流",
+        "个快递待取", "件待取", "尾号", "的快递", "已到站", "已入库", "今日入站", "昨日入站", "已入站", "已放至", "已存放",
+        "已到达", "营业时间", "扫码取件", "身份码取件", "去取件", "一键取件", "一键核销", "查看物流",
         "物流详情", "复制单号", "复制取件码", "联系驿站", "联系快递", "联系客服", "打电话",
+        "到站包裹", "查包裹", "寄退包裹", "包裹管理", "去寄件", "叫闪送", "扫一扫", "取包裹", "寄包裹",
+        "裹酱", "笔笔返", "同城闪送", "可能是大重件", "大重件", "待发货", "菜鸟速递",
         "快递柜", "代收点", "服务点", "服务站", "亮灯取货", "亮灯取件", "扫码亮灯", "到店输入", "驿站", "号房", "快递房", "菜鸟裹裹", "菜鸟APP",
         "多多买菜", "极兔速递", "极兔快递", "中通快递", "圆通速递", "圆通快递", "申通快递",
         "韵达快递", "顺丰速运", "顺丰快递", "京东快递", "京东物流", "中国邮政", "邮政EMS",
@@ -366,6 +390,7 @@ object PickupMessageParser {
                 lineStations = lineStations
             )
             val windowEnd = findPackageWindowEnd(
+                activeLines = activeLines,
                 lineIdx = lineIdx,
                 nextCodeLineIdx = nextCodeLineIdx,
                 lineStations = lineStations
@@ -457,6 +482,7 @@ object PickupMessageParser {
     }
 
     private fun findPackageWindowEnd(
+        activeLines: List<String>,
         lineIdx: Int,
         nextCodeLineIdx: Int,
         lineStations: List<Pair<Int, String>>
@@ -465,6 +491,7 @@ object PickupMessageParser {
         var end = lineIdx + 1
         for (i in lineIdx + 1 until maxEnd) {
             if (lineStations[i].first > 0 && i > lineIdx + 1) break
+            if (SCREENSHOT_PACKAGE_CARD_END_REGEX.matches(activeLines[i])) break
             end = i + 1
         }
         return end
@@ -491,10 +518,13 @@ object PickupMessageParser {
         for (idx in candidateIndices) {
             if (idx in usedProductLines) continue
             if (lineStations[idx].first > 0) continue
+            // 紧邻取件码行下方 1~2 行允许单字汉字备注（如菜鸟卡片里的「茶」「书」「鞋」）
+            val allowSingleCjk = idx in (codeLineIdx + 1)..(codeLineIdx + 2)
             val candidate = extractCleanScreenshotProductLine(
                 rawLine = activeLines[idx],
                 allCodesUpper = allCodesUpper,
-                isRecipientAddressLine = isLikelyRecipientAddressLine(activeLines, idx)
+                isRecipientAddressLine = isLikelyRecipientAddressLine(activeLines, idx),
+                allowSingleCjkChar = allowSingleCjk
             )
             if (candidate.isNotBlank()) {
                 usedProductLines.add(idx)
@@ -615,12 +645,15 @@ object PickupMessageParser {
         rawLine: String,
         allCodesUpper: Set<String>,
         isRecipientAddressLine: Boolean = false,
-        allowInlineQuantityStrip: Boolean = false
+        allowInlineQuantityStrip: Boolean = false,
+        allowSingleCjkChar: Boolean = false
     ): String {
         val trimmed = rawLine.trim()
-        if (trimmed.length < 2) return ""
+        val minLength = if (allowSingleCjkChar) 1 else 2
+        if (trimmed.length < minLength) return ""
         if (isRecipientAddressLine) return ""
         if (SCREENSHOT_STATUS_BAR_REGEX.matches(trimmed)) return ""
+        if (SCREENSHOT_PLATFORM_ONLY_REGEX.matches(trimmed)) return ""
         if (SCREENSHOT_STORE_HEADER_REGEX.matches(trimmed)) return ""
         if (SCREENSHOT_RECIPIENT_MASKED_PHONE_REGEX.containsMatchIn(trimmed)) return ""
         if (WAYBILL_NUMBER_REGEX.containsMatchIn(trimmed)) return ""
@@ -632,6 +665,9 @@ object PickupMessageParser {
         if (badgeMatch != null && badgeMatch.range.first in 1..12) {
             working = working.substring(badgeMatch.range.last + 1).trim()
         }
+        // 剥离菜鸟等 App 卡片内的电商平台前缀（如「拼多多 茶」「天猫 | 示例品牌...」）
+        working = SCREENSHOT_PLATFORM_PREFIX_REGEX.replace(working, "").trim()
+        if (working.length < minLength || SCREENSHOT_PLATFORM_ONLY_REGEX.matches(working)) return ""
         if (allCodesUpper.any { working.contains(it, ignoreCase = true) }) return ""
         if (SCREENSHOT_NON_PRODUCT_KEYWORDS.any { working.contains(it, ignoreCase = true) }) return ""
         if (allowInlineQuantityStrip) {
@@ -641,13 +677,18 @@ object PickupMessageParser {
         // 清洗电商角标与前后标点/省略号
         var cleaned = SCREENSHOT_PRODUCT_PREFIX_REGEX.replace(working, "")
             .trim()
-            .trim('·', '•', '|', '/', '-', '—', ':', '：', '(', ')', '（', '）', '[', ']', '【', '】', '>', '›')
+            .trim('·', '•', '|', '｜', '/', '-', '—', ':', '：', '(', ')', '（', '）', '[', ']', '【', '】', '>', '›')
             .trimEnd('.', '…', '。', ' ', '\t')
             .trim()
 
-        if (cleaned.length < 2) return ""
+        if (cleaned.length < minLength) return ""
         val cjkCount = cleaned.count { ch -> ch in '\u4e00'..'\u9fff' }
-        if (cjkCount < 2) return ""
+        if (allowSingleCjkChar && cleaned.length == 1) {
+            val ch = cleaned[0]
+            if (ch !in '\u4e00'..'\u9fff' || ch in SCREENSHOT_SINGLE_CHAR_UI_STOPWORDS) return ""
+            return cleaned
+        }
+        if (cleaned.length < 2 || cjkCount < 2) return ""
         // 排除纯价格/件数行（如 "￥29.9"、"共2件"）
         if (cleaned.startsWith("￥") || cleaned.startsWith("¥")) return ""
         if (Regex("""^(?:共\s*)?\d+(?:\.\d+)?\s*(?:元|件|个|袋|盒|包|瓶|斤|克|kg)$""", RegexOption.IGNORE_CASE).matches(cleaned)) {

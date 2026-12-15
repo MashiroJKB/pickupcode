@@ -759,4 +759,87 @@ class PickupMessageParserTest {
         assertEquals("12-3-4008", traditionalParsed[0].code)
         assertEquals(2, traditionalParsed[0].stationNumber)
     }
+
+    @Test
+    fun `parses cainiao app arrived screenshot with single-char remark and platform icon label without leaking next card`() {
+        val rulesWithStation7 = defaultRules + StationRule(
+            stationNumber = 7,
+            displayName = "7号房",
+            keywords = listOf("7号房")
+        )
+
+        // 1. 菜鸟 APP 实图排布 A：「12-3-2006」下方紧邻单字备注「茶」与左图水印「拼多多」分行出现
+        val cainiaoShotSeparateLines = """
+            15:44:37
+            包裹管理 去寄件 叫闪送 扫一扫 身份码
+            查包裹 寄退包裹·0
+            全部·9 待取件·2 派送中·0 运输中·3 待发货·0
+            到站包裹·2
+            菜鸟驿站 东门7号房菜鸟驿站 >
+            12-3-2006
+            茶
+            拼多多
+            中通快递 | 今日入站
+            身份码取件
+            代收点 代收点 >
+            待取件
+            天猫 | 示例糕点零食礼盒装
+            可能是大重件 菜鸟速递 | 已入站1天
+            去取件
+            运输中·3
+            运输中
+            冰红茶
+        """.trimIndent()
+        val resA = PickupMessageParser.parseScreenshot(cainiaoShotSeparateLines, rulesWithStation7)
+        assertEquals(1, resA.size)
+        assertEquals("12-3-2006", resA[0].code)
+        assertEquals(7, resA[0].stationNumber)
+        assertEquals("茶", resA[0].productName)
+
+        // 2. 菜鸟 APP 排布 B：「拼多多」排在「茶」之前或与「茶」同水平拼成一行（「拼多多 茶」）
+        val cainiaoShotMergedLine = """
+            到站包裹·2
+            菜鸟驿站 东门7号房菜鸟驿站 >
+            12-3-2006
+            拼多多 茶
+            中通快递 | 今日入站
+            身份码取件
+        """.trimIndent()
+        val resB = PickupMessageParser.parseScreenshot(cainiaoShotMergedLine, rulesWithStation7)
+        assertEquals(1, resB.size)
+        assertEquals("12-3-2006", resB[0].code)
+        assertEquals(7, resB[0].stationNumber)
+        assertEquals("茶", resB[0].productName)
+
+        val cainiaoShotPlatformFirst = """
+            到站包裹·2
+            菜鸟驿站 东门7号房菜鸟驿站 >
+            12-3-2006
+            拼多多
+            茶
+            中通快递 | 今日入站
+            身份码取件
+        """.trimIndent()
+        val resC = PickupMessageParser.parseScreenshot(cainiaoShotPlatformFirst, rulesWithStation7)
+        assertEquals(1, resC.size)
+        assertEquals("茶", resC[0].productName)
+
+        // 3. 菜鸟 APP 排布 C：若第一张卡片没有备注，窗口在「身份码取件」处截断，绝不跨卡片误抓下一张卡片的「示例品牌...」
+        val cainiaoShotNoRemark = """
+            到站包裹·2
+            菜鸟驿站 东门7号房菜鸟驿站 >
+            12-3-2006
+            拼多多
+            中通快递 | 今日入站
+            身份码取件
+            代收点 代收点 >
+            待取件
+            天猫 | 示例糕点零食礼盒装
+            去取件
+        """.trimIndent()
+        val resD = PickupMessageParser.parseScreenshot(cainiaoShotNoRemark, rulesWithStation7)
+        assertEquals(1, resD.size)
+        assertEquals("12-3-2006", resD[0].code)
+        assertEquals("", resD[0].productName)
+    }
 }
