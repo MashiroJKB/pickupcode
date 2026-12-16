@@ -27,8 +27,11 @@
 </p>
 
 <p align="center">
-  <sub>蓝奏云提取码：<code>43tf</code> · 同时提供 <b>完整版（含离线 OCR）</b> 与 <b>3.26 MB 轻量化版</b></sub><br/>
-  <a href="#为什么选择取件码">方案对比</a> · <a href="#核心功能">核心功能</a> · <a href="#2-7-款固定尺寸桌面小组件双列--单列--快捷栏全覆盖">桌面小组件</a> · <a href="#4-63-款艺术大师纯矢量应用图标与每日随机轮换">63 款矢量图标</a> · <a href="#安装">安装说明</a>
+  <b>蓝奏云提取码：<code>43tf</code></b>&nbsp;&nbsp;·&nbsp;&nbsp;同时提供 <b>完整版（含离线 OCR）</b> 与 <b>3.26 MB 轻量化版</b>
+</p>
+
+<p align="center">
+  <a href="#为什么选择取件码">方案对比</a> · <a href="#核心功能">核心功能</a> · <a href="#2-7-款固定尺寸桌面小组件双列--单列--快捷栏全覆盖">桌面小组件</a> · <a href="#4-63-款艺术大师纯矢量应用图标与每日随机轮换">63 款矢量图标</a> · <a href="#安装说明">安装说明</a>
 </p>
 
 <p align="center">
@@ -45,7 +48,7 @@
 | **开屏广告与推送** | **零广告、零开屏、零推送打扰** | 开屏广告、营销弹窗与种草信息流 | 常含开屏广告或会员付费墙 |
 | **多源取件码聚合** | **短信 + 白名单通知 + 离线 RapidOCR 截图**三路合一 | 仅限自家平台包裹，跨平台割裂 | 多仅支持短信，或截图识图需上传云端 |
 | **桌面小组件体验** | **7 款固定尺寸**（双列/单列/快捷栏），免疫国产 ROM 变形 | 样式固定，多以推广入口为主 | 自由缩放易被国产系统拉伸变形 |
-| **体积与版本自由** | **完整版（34.2 MB）+ 轻量化版（3.26 MB）**双包可选，MIT 开源 | 动辄 150~300 MB+ | 闭源，无轻量化分支 |
+| **体积与版本自由** | <b>完整版（34.2 MB）+ 轻量化版（3.26 MB）</b>双包可选，MIT 开源 | 动辄 150~300 MB+ | 闭源，无轻量化分支 |
 
 ## 隐私与版本体量
 
@@ -125,17 +128,7 @@
   <img src="docs/screenshots/share-poster.png" alt="隐私脱敏代取分享长图" width="92%" />
 </p>
 
-## 安装
-
-<p>
-  <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg" /><img src="docs/btn-github-light.svg" alt="GitHub Release" height="42" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg" /><img src="docs/btn-lanzou-light.svg" alt="蓝奏云下载" height="42" /></picture></a>
-</p>
-
-蓝奏云提取码：
-
-```text
-43tf
-```
+## 安装说明
 
 - **版本选择**：GitHub Release 同时提供 **`pickupcode-v3.6.3.apk`**（推荐完整版，含离线 RapidOCR 截图识别）与 **`pickupcode-v3.5.8.1（无截图识别轻量化版本）.apk`**（3.26 MB 纯短信/通知轻量化版）。
 - **系统要求**：Android 10（API 29）及以上。
