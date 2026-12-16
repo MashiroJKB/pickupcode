@@ -16,6 +16,7 @@ import android.widget.RemoteViews
 import android.widget.Toast
 import io.github.mashirojkb.pickupcode.MainActivity
 import io.github.mashirojkb.pickupcode.PickupApplication
+import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
@@ -170,6 +171,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
                         try {
                             app.repository.confirmPickedUpBatch(listOf(itemId))
                             notifyWidgetDataChangedSync(context)
+                            PickupLiveUpdateManager.syncLiveUpdateSync(context)
                         } finally {
                             pendingResult.finish()
                         }

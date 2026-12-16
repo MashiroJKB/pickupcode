@@ -536,6 +536,98 @@ class PickupViewModel(
         }
     }
 
+    fun markPostNotificationsPrompted() {
+        viewModelScope.launch {
+            settingsDataStore.setPostNotificationsPrompted(true)
+        }
+    }
+
+    private fun isIslandTerminology(context: Context): Boolean {
+        val canPromote = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
+            .canPostPromotedNotifications(context)
+        return io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
+            .detectLiveUpdateRomStatus(canPostPromotedNotifications = canPromote)
+            .useIslandTerminology
+    }
+
+    fun setLiveUpdateEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setLiveUpdateEnabled(enabled)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
+            val name = if (isIslandTerminology(context)) "灵动岛提醒" else "实况通知"
+            showToast(if (enabled) "已开启$name" else "已关闭$name")
+        }
+    }
+
+    fun setLiveUpdateMode(context: Context, mode: io.github.mashirojkb.pickupcode.data.local.LiveUpdateMode) {
+        viewModelScope.launch {
+            settingsDataStore.setLiveUpdateMode(mode)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
+            showToast("已切换为：${mode.displayName}")
+        }
+    }
+
+    fun setLiveUpdateSchedule(context: Context, startMinute: Int, endMinute: Int) {
+        viewModelScope.launch {
+            settingsDataStore.setLiveUpdateSchedule(startMinute, endMinute)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
+            val startText = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.formatMinuteOfDay(startMinute)
+            val endText = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.formatMinuteOfDay(endMinute)
+            showToast("显示时段已更新：$startText ～ $endText")
+        }
+    }
+
+    fun setLiveUpdateLockscreenPersistent(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setLiveUpdateLockscreenPersistent(enabled)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
+            showToast(if (enabled) "已开启锁屏常驻显示" else "已关闭锁屏常驻显示")
+        }
+    }
+
+    fun setExcludeFromRecents(context: Context, exclude: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setExcludeFromRecents(exclude)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.applyExcludeFromRecents(context, exclude)
+            showToast(if (exclude) "已在最近任务中隐藏" else "已恢复最近任务显示")
+        }
+    }
+
+    fun toggleLiveUpdateManualPreview(
+        context: Context,
+        currentlyActive: Boolean,
+        onCompleted: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val isIsland = isIslandTerminology(context)
+            val name = if (isIsland) "灵动岛" else "实况通知"
+            if (currentlyActive) {
+                io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.handleUserDismissCurrentWindow(context)
+                showToast("已收起$name")
+                onCompleted(false)
+            } else {
+                val pendingCount = itemsState.value.count { !it.isPickedUp }
+                if (pendingCount <= 0) {
+                    showToast("当前暂无待取快递")
+                    onCompleted(false)
+                    return@launch
+                }
+                if (!io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.hasPostNotificationsPermission(context)) {
+                    showToast("请先开启通知权限")
+                    onCompleted(false)
+                    return@launch
+                }
+                val shown = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.triggerManualShowNow(context)
+                if (shown) {
+                    showToast(if (isIsland) "已上岛显示" else "已显示实况通知")
+                } else {
+                    showToast("无法显示，请检查通知权限")
+                }
+                onCompleted(shown)
+            }
+        }
+    }
+
     fun reorderIdentityCodes(orderedTypes: List<io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType>) {
         viewModelScope.launch {
             settingsDataStore.setIdentityCodeOrder(orderedTypes)

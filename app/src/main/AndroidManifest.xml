@@ -11,6 +11,13 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
 
+    <!-- 纯本地实况通知（Android 16 Live Updates）、定时闹钟与忽略电池优化权限 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- Android 11+ 包可见性声明：用于直接唤起菜鸟APP/菜鸟/淘宝/拼多多/京东/抖音 -->
     <queries>
         <package android:name="com.cainiao.wireless" />
@@ -49,7 +56,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PickupCode"
         tools:replace="android:theme"
-        tools:targetApi="35">
+        tools:targetApi="36">
 
         <activity
             android:name=".MainActivity"
@@ -1117,6 +1124,21 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/pickup_widget_shortcut_3x1_info" />
+        </receiver>
+
+        <!-- 纯本地事件驱动实况通知（Android 16 Live Updates）与每日定时闹钟接收器 -->
+        <receiver
+            android:name=".service.LiveUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+                <action android:name="io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_ALARM_START" />
+                <action android:name="io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_ALARM_END" />
+                <action android:name="io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_DISMISS_WINDOW" />
+            </intent-filter>
         </receiver>
 
         <!-- 可选的纯本地通知读取服务（仅白名单快递/电商 App，用户主动授予通知使用权后生效） -->

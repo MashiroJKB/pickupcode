@@ -88,6 +88,7 @@ class PickupNotificationListenerService : NotificationListenerService() {
         }
         if (totalAffected > 0) {
             PickupWidgetProvider.notifyWidgetDataChanged(applicationContext)
+            PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext, newParcelArrived = true)
         }
     }
 
@@ -110,6 +111,7 @@ class PickupNotificationListenerService : NotificationListenerService() {
         )
         if (affected > 0) {
             PickupWidgetProvider.notifyWidgetDataChanged(applicationContext)
+            PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext, newParcelArrived = true)
         }
     }
 

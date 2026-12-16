@@ -1,5 +1,6 @@
 package io.github.mashirojkb.pickupcode.ui.settings
 
+import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -70,9 +71,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -139,10 +148,12 @@ import androidx.compose.ui.zIndex
 import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
+import io.github.mashirojkb.pickupcode.data.local.LiveUpdateMode
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.ParseDiagnoseStatus
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
+import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.ui.components.AppBrandIcon
 import io.github.mashirojkb.pickupcode.ui.components.CONTROL_POP_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
@@ -205,6 +216,22 @@ fun SettingsScreen(
     onToggleWidgetProductRemark: (Boolean) -> Unit = {},
     onToggleUseOriginalBrandIcons: (Boolean) -> Unit = {},
     onToggleAutoDeleteScreenshotAfterOcr: (Boolean) -> Unit = {},
+    hasPostNotificationsPermission: Boolean = true,
+    canPostPromotedNotifications: Boolean = true,
+    canScheduleExactAlarms: Boolean = true,
+    isIgnoringBatteryOptimizations: Boolean = false,
+    isLiveUpdateActive: Boolean = false,
+    onToggleLiveUpdateEnabled: (Boolean) -> Unit = {},
+    onSelectLiveUpdateMode: (LiveUpdateMode) -> Unit = {},
+    onUpdateLiveUpdateSchedule: (startMinute: Int, endMinute: Int) -> Unit = { _, _ -> },
+    onToggleLiveUpdateLockscreenPersistent: (Boolean) -> Unit = {},
+    onToggleExcludeFromRecents: (Boolean) -> Unit = {},
+    onToggleLiveUpdateManualPreview: () -> Unit = {},
+    onRequestPostNotificationsPermission: () -> Unit = {},
+    onOpenPromotedNotificationSettings: () -> Unit = {},
+    onOpenExactAlarmSettings: () -> Unit = {},
+    onRequestIgnoreBatteryOptimizations: () -> Unit = {},
+    onOpenBackgroundAutoStartSettings: () -> Unit = {},
     activeAppIconStyle: AppIconStyle = AppIconStyle.HARA,
     onOpenAppIconPicker: () -> Unit = {},
     onReorderIdentityCodes: (List<IdentityCodeType>) -> Unit = {},
@@ -258,6 +285,13 @@ fun SettingsScreen(
     }
 
     var editingStationNumber by remember { mutableStateOf<Int?>(null) }
+    var showLiveUpdateCompatDialog by remember { mutableStateOf(false) }
+    var showExcludeRecentsConfirmDialog by remember { mutableStateOf(false) }
+    val liveUpdateRomStatus = remember(canPostPromotedNotifications) {
+        PickupLiveUpdateManager.detectLiveUpdateRomStatus(
+            canPostPromotedNotifications = canPostPromotedNotifications
+        )
+    }
     var showAddStationDialog by remember { mutableStateOf(false) }
     var showImportRulesDialog by remember { mutableStateOf(false) }
     var showRuleTestDialog by remember { mutableStateOf(false) }
@@ -688,7 +722,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(1.dp))
                                 Text(
-                                    text = "截图识别成功后请求系统删除原图",
+                                    text = "识别成功后提示删除原图",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -773,6 +807,528 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // 2.5 灵动岛 / 实况通知（支持上岛的系统显示「灵动岛」，不支持的系统显示「实况通知」；统一 56dp 文本脊线）
+        item(key = "live_update_settings_card") {
+            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+            val tealAccent = if (isDark) Color(0xFF64D2FF) else Color(0xFF32ADE6)
+            val purpleAccent = if (isDark) Color(0xFFBF5AF2) else Color(0xFFAF52DE)
+            val slateAccent = if (isDark) Color(0xFF8E8E93) else Color(0xFF636366)
+            val pillBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.055f)
+            val isIsland = liveUpdateRomStatus.useIslandTerminology
+            val startText = PickupLiveUpdateManager.formatMinuteOfDay(settings.liveUpdateStartMinute)
+            val endText = PickupLiveUpdateManager.formatMinuteOfDay(settings.liveUpdateEndMinute)
+
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+            ) {
+                SettingsSectionHeader(title = if (isIsland) "灵动岛" else "实况通知")
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                ) {
+                    // 1. 总开关（默认开启）
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleLiveUpdateEnabled(!settings.liveUpdateEnabled)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            AppleSettingsIconBadge(
+                                icon = Icons.Rounded.NotificationsActive,
+                                containerColor = statusGreen
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isIsland) "灵动岛提醒" else "实况通知",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = "有新件自动更新，取完消失",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        LiquidSwitch(
+                            checked = settings.liveUpdateEnabled,
+                            onCheckedChange = { enabled ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleLiveUpdateEnabled(enabled)
+                            }
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = settings.liveUpdateEnabled,
+                        enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // 2. 显示时机（统一 56dp 文本脊线 + 行内紧凑分段器）
+                            AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 11.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    AppleSettingsIconBadge(
+                                        icon = Icons.Rounded.Tune,
+                                        containerColor = blueAccent
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = "显示时机",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                LiquidSegmentedControl(
+                                    options = LiveUpdateMode.entries.map { it.displayName },
+                                    selectedIndex = LiveUpdateMode.entries.indexOf(settings.liveUpdateMode).coerceAtLeast(0),
+                                    onSelectIndex = { idx ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectLiveUpdateMode(LiveUpdateMode.entries[idx])
+                                    },
+                                    accentColor = blueAccent,
+                                    height = 34.dp,
+                                    modifier = Modifier.width(164.dp)
+                                )
+                            }
+
+                            // 3. 每日定时起止时段
+                            AnimatedVisibility(
+                                visible = settings.liveUpdateMode == LiveUpdateMode.SCHEDULED,
+                                enter = expandVertically(tween(200)) + fadeIn(tween(160)),
+                                exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 11.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            AppleSettingsIconBadge(
+                                                icon = Icons.Rounded.AccessTime,
+                                                containerColor = tealAccent
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "显示时段",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1
+                                                )
+                                                Spacer(modifier = Modifier.height(1.dp))
+                                                Text(
+                                                    text = "到点自动提醒",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(AppleCorners.PillShape)
+                                                    .background(pillBg)
+                                                    .appleBounceClick(pressedScale = 0.94f) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        TimePickerDialog(
+                                                            context,
+                                                            { _, hour, minute ->
+                                                                onUpdateLiveUpdateSchedule(
+                                                                    hour * 60 + minute,
+                                                                    settings.liveUpdateEndMinute
+                                                                )
+                                                            },
+                                                            settings.liveUpdateStartMinute / 60,
+                                                            settings.liveUpdateStartMinute % 60,
+                                                            true
+                                                        ).show()
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = startText,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = blueAccent,
+                                                    softWrap = false,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            Text(
+                                                text = "～",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(AppleCorners.PillShape)
+                                                    .background(pillBg)
+                                                    .appleBounceClick(pressedScale = 0.94f) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        TimePickerDialog(
+                                                            context,
+                                                            { _, hour, minute ->
+                                                                onUpdateLiveUpdateSchedule(
+                                                                    settings.liveUpdateStartMinute,
+                                                                    hour * 60 + minute
+                                                                )
+                                                            },
+                                                            settings.liveUpdateEndMinute / 60,
+                                                            settings.liveUpdateEndMinute % 60,
+                                                            true
+                                                        ).show()
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = endText,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = blueAccent,
+                                                    softWrap = false,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 4. 锁屏常驻显示（默认开启）
+                            AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleLiveUpdateLockscreenPersistent(!settings.liveUpdateLockscreenPersistent)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    AppleSettingsIconBadge(
+                                        icon = Icons.Rounded.Lock,
+                                        containerColor = purpleAccent
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "锁屏常驻显示",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(1.dp))
+                                        Text(
+                                            text = "在锁屏界面持续显示提醒",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                LiquidSwitch(
+                                    checked = settings.liveUpdateLockscreenPersistent,
+                                    onCheckedChange = { enabled ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleLiveUpdateLockscreenPersistent(enabled)
+                                    }
+                                )
+                            }
+
+                            // 5. 手动预览 / 收起
+                            AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 11.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    AppleSettingsIconBadge(
+                                        icon = Icons.Rounded.Bolt,
+                                        containerColor = statusAmber
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = when {
+                                                isLiveUpdateActive && isIsland -> "灵动岛显示中"
+                                                isLiveUpdateActive -> "实况通知显示中"
+                                                else -> "手动预览"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(1.dp))
+                                        Text(
+                                            text = if (isLiveUpdateActive) {
+                                                "取完消失，可随时收起"
+                                            } else {
+                                                "随时测试显示效果"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                LiquidGlassCapsuleButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleLiveUpdateManualPreview()
+                                    },
+                                    containerColor = if (isLiveUpdateActive) {
+                                        pillBg
+                                    } else {
+                                        blueAccent.copy(alpha = if (isDark) 0.22f else 0.12f)
+                                    },
+                                    borderColor = Color.Transparent,
+                                    horizontalPadding = 12.dp,
+                                    height = 32.dp
+                                ) {
+                                    Text(
+                                        text = when {
+                                            isLiveUpdateActive -> "收起"
+                                            isIsland -> "立即上岛"
+                                            else -> "立即显示"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isLiveUpdateActive) MaterialTheme.colorScheme.onSurface else blueAccent,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            // 按需标准权限行（仅缺失时显示，严格遵循 56dp 脊线）
+                            if (!hasPostNotificationsPermission) {
+                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                SettingsStandardActionRow(
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    badgeColor = statusAmber,
+                                    title = "通知权限",
+                                    subtitle = "开启后才能发送待取提醒",
+                                    trailingText = "去开启",
+                                    trailingColor = blueAccent,
+                                    onClick = onRequestPostNotificationsPermission
+                                )
+                            } else if (settings.liveUpdateMode == LiveUpdateMode.SCHEDULED &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                !canScheduleExactAlarms
+                            ) {
+                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                SettingsStandardActionRow(
+                                    icon = Icons.Rounded.AccessTime,
+                                    badgeColor = statusAmber,
+                                    title = "闹钟与提醒权限",
+                                    subtitle = "确保每天按时弹出提醒",
+                                    trailingText = "去开启",
+                                    trailingColor = blueAccent,
+                                    onClick = onOpenExactAlarmSettings
+                                )
+                            }
+
+                            // 6. 支持机型与系统说明（短标题 + 短状态徽标，绝不截断）
+                            AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                            SettingsStandardActionRow(
+                                icon = Icons.Rounded.Info,
+                                badgeColor = if (liveUpdateRomStatus.isNativeIslandSupported) statusGreen else slateAccent,
+                                title = "支持机型与系统",
+                                subtitle = null,
+                                trailingText = liveUpdateRomStatus.badgeText,
+                                trailingColor = if (liveUpdateRomStatus.isNativeIslandSupported) {
+                                    statusGreen
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                onClick = { showLiveUpdateCompatDialog = true }
+                            )
+                        }
+                    }
+                }
+
+                // Apple 原生分组底部说明脚注：精准检测当前系统并明确提示是否支持第三方上岛
+                Text(
+                    text = liveUpdateRomStatus.footerMessage,
+                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp)
+                )
+            }
+        }
+
+        // 2.6 后台运行（独立分组：在最近任务中隐藏 + 允许后台高耗电 + 允许自启动，全行对齐 56dp 脊线）
+        item(key = "background_runtime_card") {
+            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+            val indigoAccent = if (isDark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
+            val tealAccent = if (isDark) Color(0xFF30D158) else Color(0xFF34C759)
+
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+            ) {
+                SettingsSectionHeader(title = "后台运行")
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                ) {
+                    // 1. 在最近任务中隐藏（开启前提醒先在系统多任务加锁固定后台）
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (settings.excludeFromRecents) {
+                                    onToggleExcludeFromRecents(false)
+                                } else {
+                                    showExcludeRecentsConfirmDialog = true
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            AppleSettingsIconBadge(
+                                icon = Icons.Rounded.VisibilityOff,
+                                containerColor = indigoAccent
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "在最近任务中隐藏",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = "建议先在多任务加锁后台",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        LiquidSwitch(
+                            checked = settings.excludeFromRecents,
+                            onCheckedChange = { target ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (target) {
+                                    showExcludeRecentsConfirmDialog = true
+                                } else {
+                                    onToggleExcludeFromRecents(false)
+                                }
+                            }
+                        )
+                    }
+
+                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+
+                    // 2. 允许后台高耗电（关闭电池优化）
+                    SettingsStandardActionRow(
+                        icon = Icons.Rounded.BatteryChargingFull,
+                        badgeColor = if (isIgnoringBatteryOptimizations) tealAccent else statusAmber,
+                        title = "允许后台高耗电",
+                        subtitle = "防止锁屏后停止后台刷新",
+                        trailingText = if (isIgnoringBatteryOptimizations) "已开启" else "去开启",
+                        trailingColor = if (isIgnoringBatteryOptimizations) tealAccent else blueAccent,
+                        onClick = onRequestIgnoreBatteryOptimizations
+                    )
+
+                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+
+                    // 3. 允许自启动（国产 ROM 专属跳转）
+                    SettingsStandardActionRow(
+                        icon = Icons.Rounded.PlayArrow,
+                        badgeColor = blueAccent,
+                        title = "允许自启动",
+                        subtitle = "防止重启或清理后失效",
+                        trailingText = null,
+                        trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = onOpenBackgroundAutoStartSettings
+                    )
+                }
+
+                Text(
+                    text = "平时不占用后台内存，仅在收到新短信或到点时触发刷新；开启上述选项可减少系统拦截。",
+                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp)
+                )
             }
         }
 
@@ -1471,7 +2027,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(1.dp))
                                 Text(
-                                    text = "手动排除含“-”的驿站门牌或固定编号",
+                                    text = "排除驿站门牌或固定干扰编号",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1931,6 +2487,26 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    // 隐藏后台任务卡片二次确认弹窗（提醒先在多任务界面手动加锁后台）
+    if (showExcludeRecentsConfirmDialog) {
+        ExcludeFromRecentsConfirmDialog(
+            onDismiss = { showExcludeRecentsConfirmDialog = false },
+            onConfirmEnable = {
+                showExcludeRecentsConfirmDialog = false
+                onToggleExcludeFromRecents(true)
+            }
+        )
+    }
+
+    // 上岛系统支持说明弹窗（含当前系统精准检测结果）
+    if (showLiveUpdateCompatDialog) {
+        LiveUpdateCompatDialog(
+            romStatus = liveUpdateRomStatus,
+            onOpenSystemSettings = onOpenPromotedNotificationSettings,
+            onDismiss = { showLiveUpdateCompatDialog = false }
+        )
     }
 
     // 快递房识别规则编辑弹窗
@@ -3631,3 +4207,322 @@ private suspend fun saveSupportPosterToGallery(context: Context): Boolean =
             }
         }
     }
+
+@Composable
+private fun SettingsStandardActionRow(
+    icon: ImageVector,
+    badgeColor: Color,
+    title: String,
+    subtitle: String?,
+    trailingText: String?,
+    trailingColor: Color,
+    onClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            AppleSettingsIconBadge(
+                icon = icon,
+                containerColor = badgeColor
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (!trailingText.isNullOrBlank()) {
+                Text(
+                    text = trailingText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = trailingColor,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                contentDescription = title,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.size(14.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExcludeFromRecentsConfirmDialog(
+    onDismiss: () -> Unit,
+    onConfirmEnable: () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
+    val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+    val indigoAccent = if (isDark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AppleSettingsIconBadge(
+                    icon = Icons.Rounded.Lock,
+                    containerColor = indigoAccent
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "开启前请先加锁后台",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "隐藏后将无法在多任务界面找到卡片",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(groupedSurface, AppleCorners.InnerCardShape)
+                    .clip(AppleCorners.InnerCardShape)
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+            ) {
+                Text(
+                    text = "1. 打开手机多任务界面，下拉或长按「取件码」卡片并点击加锁。",
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                AppleInsetDivider()
+                Text(
+                    text = "2. 加锁后再开启本开关，既可防止一键清理误杀，也能保持多任务界面清爽。",
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                LiquidGlassCapsuleButton(
+                    onClick = { dismiss() },
+                    containerColor = groupedSurface,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+                LiquidGlassCapsuleButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        dismiss { onConfirmEnable() }
+                    },
+                    containerColor = blueAccent,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "已加锁，开启",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveUpdateCompatDialog(
+    romStatus: io.github.mashirojkb.pickupcode.service.LiveUpdateRomStatus,
+    onOpenSystemSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
+    val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+    val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
+    val slateAccent = if (isDark) Color(0xFF8E8E93) else Color(0xFF636366)
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(240.dp, 460.dp)
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AppleSettingsIconBadge(
+                    icon = Icons.Rounded.Info,
+                    containerColor = if (romStatus.isNativeIslandSupported) statusGreen else slateAccent
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "支持机型与系统",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "当前系统：${romStatus.romName}（${romStatus.badgeText}）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (romStatus.isNativeIslandSupported) statusGreen else statusAmber,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBodyHeight)
+                    .background(groupedSurface, AppleCorners.InnerCardShape)
+                    .clip(AppleCorners.InnerCardShape)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+            ) {
+                Text(
+                    text = romStatus.footerMessage,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                AppleInsetDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "支持灵动岛",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = statusGreen
+                    )
+                    Text(
+                        text = "原生 / 类原生 Android 16+（Pixel、Nothing OS 等）、三星 One UI 8+、OPPO ColorOS 16+ / 一加 OxygenOS 16+、国际版小米澎湃 OS 3+。",
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                AppleInsetDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "仅支持常驻通知",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = statusAmber
+                    )
+                    Text(
+                        text = "国行 vivo OriginOS 6 / 7（暂未对第三方开放上岛）、部分国行澎湃 OS 3 及 Android 10–15 设备；定时提醒与锁屏常驻均可用。",
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (romStatus.showSystemPromoSettingsButton) {
+                    LiquidGlassCapsuleButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            dismiss { onOpenSystemSettings() }
+                        },
+                        containerColor = groupedSurface,
+                        borderColor = Color.Transparent,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "通知设置",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                }
+                LiquidGlassCapsuleButton(
+                    onClick = { dismiss() },
+                    containerColor = blueAccent,
+                    borderColor = Color.Transparent,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "知道了",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
