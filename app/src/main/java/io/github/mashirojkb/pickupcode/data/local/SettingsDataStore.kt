@@ -106,7 +106,7 @@ enum class HomeSectionType(
 
 /**
  * 应用全局设置快照
- * - stationCountPrompted: 新安装时是否已询问过学校快递房数量
+ * - stationCountPrompted: 新安装时是否已询问过快递房数量
  * - notificationAccessPrompted: 是否已在首次引导中询问过通知读取权限
  * - showCainiaoAppIdentityBanner: 是否开启「菜鸟APP」快捷入口（默认开启）
  * - showCainiaoIdentityBanner: 是否开启「菜鸟身份码」Banner（默认关闭）
@@ -224,7 +224,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     /**
-     * 根据用户首次安装时输入的学校快递房数量生成对应识别规则
+     * 根据用户首次安装时输入的快递房数量生成对应识别规则
      */
     suspend fun configureStationRulesByCount(count: Int) {
         val safeCount = count.coerceIn(1, 20)
@@ -509,7 +509,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     /**
-     * 导出当前识别规则为纯文本口令，方便复制分享给同校同学
+     * 导出当前识别规则为纯文本口令，方便复制分享给他人导入
      */
     fun exportStationRulesToken(rules: List<StationRule>): String {
         val json = serializeStationRulesJson(rules)

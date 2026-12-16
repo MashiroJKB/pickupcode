@@ -2789,7 +2789,7 @@ private fun ShareOptionCard(
 }
 
 /**
- * 7. 新安装引导弹窗：询问学校快递房数量并一键生成对应识别规则
+ * 7. 新安装引导弹窗：询问快递房数量并一键生成对应识别规则
  */
 @Composable
 fun StationCountSetupDialog(
@@ -2826,7 +2826,7 @@ fun StationCountSetupDialog(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "你的学校有几个快递房？",
+                        text = "有几个快递房？",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,

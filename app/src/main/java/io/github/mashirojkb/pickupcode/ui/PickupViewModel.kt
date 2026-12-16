@@ -554,7 +554,7 @@ class PickupViewModel(
         val token = settingsDataStore.exportStationRulesToken(rules)
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("取件码识别规则", token))
-        showToast("已复制规则口令，可直接分享给同学")
+        showToast("已复制规则口令，可直接分享给他人导入")
     }
 
     fun importStationRulesFromText(rawText: String) {

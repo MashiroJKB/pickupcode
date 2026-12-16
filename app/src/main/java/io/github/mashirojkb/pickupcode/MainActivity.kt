@@ -1342,7 +1342,7 @@ fun PickupMainApp(
         )
     }
 
-    // 6. 新安装询问学校快递房数量引导弹窗
+    // 6. 新安装询问快递房数量引导弹窗
     if (showStationCountSetupDialog) {
         StationCountSetupDialog(
             onDismiss = {
