@@ -192,6 +192,32 @@ class PickupViewModel(
         }
     }
 
+    fun moveUnclassifiedItemsToStation(
+        items: List<PickupItemEntity>,
+        targetStationNumber: Int
+    ) {
+        if (items.isEmpty() || targetStationNumber <= 0) return
+        viewModelScope.launch {
+            val moved = repository.moveItemsToStation(
+                itemIds = items.map { it.id },
+                targetStationNumber = targetStationNumber
+            )
+            val label = settingsState.value.stationRules
+                .firstOrNull { it.stationNumber == targetStationNumber }
+                ?.displayName ?: "${targetStationNumber}号快递房"
+            if (moved > 0) {
+                val msg = if (items.size == 1) {
+                    "已将 ${items.first().code} 移至「$label」"
+                } else {
+                    "已将 $moved 件待分类快递移至「$label」"
+                }
+                showToast(msg)
+            } else {
+                showToast("目标快递房已有相同取件码，未重复移动")
+            }
+        }
+    }
+
     fun updateProductRemark(itemId: Long, productName: String) {
         viewModelScope.launch {
             repository.updateProductRemark(itemId, productName)
@@ -490,7 +516,7 @@ class PickupViewModel(
                 todayDate = io.github.mashirojkb.pickupcode.util.AppIconManager.currentLocalDateKey()
             )
             showToast(
-                if (enabled) "已开启每日随机轮换，明日起退回桌面自动换新图标"
+                if (enabled) "已开启每日随机轮换，明日起打开应用时自动换新图标"
                 else "已关闭：每日随机轮换图标"
             )
         }

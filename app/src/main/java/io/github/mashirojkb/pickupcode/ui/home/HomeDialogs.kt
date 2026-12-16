@@ -850,7 +850,7 @@ fun RawMessageDetailDialog(
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(
                     value = productRemarkInput,
-                    onValueChange = { productRemarkInput = it.take(30) },
+                    onValueChange = { productRemarkInput = it.replace("\n", " ").replace("\r", "").take(60) },
                     placeholder = { Text("输入商品备注（选填）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = {
                         AnimatedVisibility(
@@ -883,7 +883,7 @@ fun RawMessageDetailDialog(
                             }
                         }
                     },
-                    singleLine = true,
+                    maxLines = 3,
                     shape = RoundedCornerShape(AppleCorners.InnerCard),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1022,9 +1022,9 @@ fun EditProductRemarkDialog(
 
             OutlinedTextField(
                 value = text,
-                onValueChange = { text = it.take(30) },
+                onValueChange = { text = it.replace("\n", " ").replace("\r", "").take(60) },
                 label = { Text("输入商品备注") },
-                singleLine = true,
+                maxLines = 3,
                 shape = RoundedCornerShape(AppleCorners.InnerCard),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1035,9 +1035,9 @@ fun EditProductRemarkDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (item.productName.isNotBlank()) {
+                if (text.isNotEmpty()) {
                     LiquidGlassCapsuleButton(
-                        onClick = { dismiss { onConfirm("") } },
+                        onClick = { text = "" },
                         containerColor = deleteRed.copy(alpha = if (isDark) 0.18f else 0.10f),
                         borderColor = Color.Transparent,
                         horizontalPadding = 12.dp,
@@ -1081,6 +1081,109 @@ fun EditProductRemarkDialog(
                         softWrap = false,
                         maxLines = 1
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 批量将待分类快递房中的包裹移动至指定快递房弹窗
+ */
+@Composable
+fun MoveUnclassifiedStationDialog(
+    items: List<PickupItemEntity>,
+    stationRules: List<StationRule>,
+    onDismiss: () -> Unit,
+    onSelectStation: (Int) -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "移动到指定快递房",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (items.size == 1) {
+                            "将取件码 ${items.first().code} 移至目标快递房"
+                        } else {
+                            "将当前 ${items.size} 件待分类快递统一移至目标快递房"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                DialogCloseCircleButton(onClick = { dismiss() })
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                stationRules.forEach { rule ->
+                    val stationColor = stationAccentColor(rule.stationNumber, isDark)
+                    val rowShape = RoundedCornerShape(AppleCorners.InnerCard)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(color = groupedSurface, shape = rowShape)
+                            .clip(rowShape)
+                            .appleBounceClick(pressedScale = 0.975f, highlightAlpha = 0.06f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                dismiss { onSelectStation(rule.stationNumber) }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .background(color = stationColor, shape = CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = rule.displayName,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "移入 ›",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.primary,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -3331,8 +3434,7 @@ fun PickedUpHistoryDialog(
                                         text = item.productName,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
+                                        maxLines = Int.MAX_VALUE,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }

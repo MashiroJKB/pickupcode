@@ -806,6 +806,29 @@ class IdentityCodeConfigTest {
             parsedRawMessage = realSms.rawMessage
         )
         assertEquals("钢化膜", mergedAutoFill.productName)
+
+        // 5. 截图二次识别可覆盖先前自动识别出的错误备注（isCustomRemark=false），但绝不覆盖用户手动编辑过的备注（isCustomRemark=true）
+        val autoWrongRemark = realSms.copy(productName = "还剩8天0小时自动确认", isCustomRemark = false)
+        val overwrittenByScreenshot = io.github.mashirojkb.pickupcode.data.repository.PickupRepository.mergeExistingRecordWithParsed(
+            existing = autoWrongRemark,
+            parsedStationNumber = 7,
+            parsedStationRawName = "7号房",
+            parsedProductName = "示例品牌/泰式进口酸辣汤面",
+            parsedRawMessage = realSms.rawMessage,
+            allowOverwriteAutoRemark = true
+        )
+        assertEquals("示例品牌/泰式进口酸辣汤面", overwrittenByScreenshot.productName)
+
+        val manualRemark = realSms.copy(productName = "自定义备注", isCustomRemark = true)
+        val preservedManual = io.github.mashirojkb.pickupcode.data.repository.PickupRepository.mergeExistingRecordWithParsed(
+            existing = manualRemark,
+            parsedStationNumber = 7,
+            parsedStationRawName = "7号房",
+            parsedProductName = "示例品牌/泰式进口酸辣汤面",
+            parsedRawMessage = realSms.rawMessage,
+            allowOverwriteAutoRemark = true
+        )
+        assertEquals("自定义备注", preservedManual.productName)
     }
 
     @Test

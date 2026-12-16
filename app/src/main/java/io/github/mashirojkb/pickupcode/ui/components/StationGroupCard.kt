@@ -268,6 +268,7 @@ fun StationGroupCard(
     onClickProductRemark: (PickupItemEntity) -> Unit,
     onQuickAddToStation: () -> Unit,
     onMarkStationAllPickedUp: () -> Unit = {},
+    onMoveUnclassifiedItem: (PickupItemEntity) -> Unit = {},
     externalExpandProgressState: State<Float>? = null,
     externalTriangleRotationState: State<Float>? = null,
     modifier: Modifier = Modifier
@@ -349,24 +350,13 @@ fun StationGroupCard(
                         .background(accentColor, AppleCorners.PillShape)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = stationDisplayName,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (stationNumber == 0) {
-                        Text(
-                            text = "点击竖点指定快递房",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                Text(
+                    text = stationDisplayName,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Spacer(modifier = Modifier.width(6.dp))
@@ -587,7 +577,8 @@ fun StationGroupCard(
                                 onToggleSelect = { onToggleSelectItem(item) },
                                 onLongPress = { onLongPressItem(item) },
                                 onClickMoreActions = { onClickMoreActions(item) },
-                                onClickProductRemark = { onClickProductRemark(item) }
+                                onClickProductRemark = { onClickProductRemark(item) },
+                                onMoveToStation = { onMoveUnclassifiedItem(item) }
                             )
                         }
                     }
@@ -612,6 +603,7 @@ fun PickupItemCard(
     onLongPress: () -> Unit,
     onClickMoreActions: () -> Unit,
     onClickProductRemark: () -> Unit,
+    onMoveToStation: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
@@ -744,15 +736,16 @@ fun PickupItemCard(
                     text = if (hasRemark) item.productName else "添加商品备注",
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (hasRemark) FontWeight.Medium else FontWeight.Normal,
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
                     ),
                     color = if (hasRemark) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = if (hasRemark) Int.MAX_VALUE else 1,
+                    overflow = if (hasRemark) TextOverflow.Clip else TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -762,6 +755,35 @@ fun PickupItemCard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
                     modifier = Modifier.size(15.dp)
                 )
+            }
+
+            if (item.stationNumber == 0 && !isShareSelectionMode) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .background(
+                            color = accentColor.copy(alpha = if (isDark) 0.16f else 0.10f),
+                            shape = AppleCorners.PillShape
+                        )
+                        .clip(AppleCorners.PillShape)
+                        .appleBounceClick(pressedScale = 0.95f, highlightAlpha = 0.08f, role = Role.Button) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onMoveToStation()
+                        }
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "点击移动到指定快递房 ›",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 11.5.sp
+                        ),
+                        color = accentColor,
+                        softWrap = false,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 

@@ -130,7 +130,8 @@ class PickupRepository(
                         parsedProductName = parsed.productName,
                         parsedRawMessage = parsed.rawMessage,
                         parsedSource = source,
-                        forcePreferredStation = preferredStationNumber != null
+                        forcePreferredStation = preferredStationNumber != null,
+                        allowOverwriteAutoRemark = senderOrPackage == "screenshot_ocr"
                     )
                     if (merged != matchedExisting) {
                         pickupDao.update(merged)
@@ -173,7 +174,8 @@ class PickupRepository(
         parsedProductName: String,
         parsedRawMessage: String,
         parsedSource: String = PickupItemEntity.SOURCE_SMS,
-        forcePreferredStation: Boolean = false
+        forcePreferredStation: Boolean = false,
+        allowOverwriteAutoRemark: Boolean = false
     ): PickupItemEntity = mergeExistingRecordWithParsed(
         existing = existing,
         parsedStationNumber = parsedStationNumber,
@@ -181,7 +183,8 @@ class PickupRepository(
         parsedProductName = parsedProductName,
         parsedRawMessage = parsedRawMessage,
         parsedSource = parsedSource,
-        forcePreferredStation = forcePreferredStation
+        forcePreferredStation = forcePreferredStation,
+        allowOverwriteAutoRemark = allowOverwriteAutoRemark
     )
 
     /**
@@ -538,6 +541,43 @@ class PickupRepository(
     }
 
     /**
+     * 批量将待分类快递移至指定快递房（带同快递房重码冲突保护，并标记 STATION_MANUAL_LOCK_TAG 防止后续重扫掉回待分类）
+     */
+    suspend fun moveItemsToStation(itemIds: List<Long>, targetStationNumber: Int): Int = withContext(Dispatchers.IO) {
+        if (itemIds.isEmpty() || targetStationNumber <= 0) return@withContext 0
+        val safeStation = targetStationNumber.coerceIn(1, 100)
+        val now = System.currentTimeMillis()
+        ingestMutex.withLock {
+            var movedCount = 0
+            for (id in itemIds) {
+                val current = pickupDao.findById(id) ?: continue
+                if (current.isPickedUp || current.stationNumber == safeStation) continue
+                val recentCandidates = pickupDao.findRecentByCode(
+                    code = current.code,
+                    sinceTimestamp = now - RETENTION_SEVEN_DAYS_MILLIS
+                )
+                val conflict = recentCandidates.any { other ->
+                    other.id != current.id &&
+                        !other.isPickedUp &&
+                        other.stationNumber == safeStation
+                }
+                if (conflict) {
+                    continue
+                }
+                pickupDao.update(
+                    current.copy(
+                        stationNumber = safeStation,
+                        stationRawName = PickupItemEntity.STATION_MANUAL_LOCK_TAG,
+                        updatedAt = now
+                    )
+                )
+                movedCount++
+            }
+            movedCount
+        }
+    }
+
+    /**
      * 在详情/编辑弹窗中原子更新取件码、归属快递房与商品备注（持 ingestMutex 并发保护 + 同快递房重码校验）
      */
     suspend fun saveItemDetailChanges(
@@ -681,7 +721,8 @@ class PickupRepository(
             parsedProductName: String,
             parsedRawMessage: String,
             parsedSource: String = PickupItemEntity.SOURCE_SMS,
-            forcePreferredStation: Boolean = false
+            forcePreferredStation: Boolean = false,
+            allowOverwriteAutoRemark: Boolean = false
         ): PickupItemEntity {
             val isManualStationLocked = existing.stationRawName == PickupItemEntity.STATION_MANUAL_LOCK_TAG ||
                 (existing.source == PickupItemEntity.SOURCE_MANUAL && existing.senderOrPackage == "user")
@@ -702,6 +743,7 @@ class PickupRepository(
 
             val finalProductName = when {
                 existing.isCustomRemark -> existing.productName
+                allowOverwriteAutoRemark && parsedProductName.isNotBlank() -> parsedProductName
                 existing.productName.isNotBlank() -> existing.productName
                 else -> parsedProductName
             }

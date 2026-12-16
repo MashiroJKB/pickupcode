@@ -166,6 +166,7 @@ fun HomeScreen(
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
     onMarkStationAllPickedUp: (stationDisplayName: String, stationItems: List<PickupItemEntity>) -> Unit = { _, _ -> },
+    onMoveUnclassifiedItems: (List<PickupItemEntity>) -> Unit = {},
     onOpenHistoryPackages: () -> Unit,
     onFeedbackMessage: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(),
@@ -504,6 +505,9 @@ fun HomeScreen(
                                     onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
                                     onMarkStationAllPickedUp = {
                                         onMarkStationAllPickedUp(section.displayName, section.items)
+                                    },
+                                    onMoveUnclassifiedItem = { targetItem ->
+                                        onMoveUnclassifiedItems(listOf(targetItem))
                                     },
                                     externalExpandProgressState = expandAnim.asState(),
                                     externalTriangleRotationState = triangleAnim.asState(),

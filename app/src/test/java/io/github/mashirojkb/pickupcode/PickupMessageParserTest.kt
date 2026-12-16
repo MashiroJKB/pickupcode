@@ -842,4 +842,91 @@ class PickupMessageParserTest {
         assertEquals("12-3-2006", resD[0].code)
         assertEquals("", resD[0].productName)
     }
+
+    @Test
+    fun `parses cainiao map detail, cainiao list, and taobao order screenshots for samplebrand without false 86-138 code`() {
+        val rulesWithStation7 = defaultRules + StationRule(
+            stationNumber = 7,
+            displayName = "7号中通",
+            keywords = listOf("7号房", "7号中通")
+        )
+
+        // 图一：菜鸟地图找件详情页（顶部商品栏 + 地图气泡与底部卡片重复出现 16-3-3009 + 隐私小号 13800001111-2345）
+        val img1CainiaoMap = """
+            09:21:57
+            示例品牌/泰式进口酸辣汤... 管家
+            天猫 查看商品 >
+            55号 56号 57号 58号 70号
+            16-3-3009
+            62号 63号 64号 65号 66号 67号 68号
+            地图
+            中通快递 70000000000001 复制 分享
+            超时享 服务已结束>
+            待取件 旧物回收
+            东门7号房菜鸟... 打电话
+            畅通 周一至周日09点00分...
+            某省某市某区示范街道某...
+            16-3-3009 取件码 查看
+            找人代取 实景找件
+            送至 某市 某区 示范街道 某某大学示范校区A栋
+            张*三 13800001111-2345 隐私小号
+            展开
+        """.trimIndent()
+        val res1 = PickupMessageParser.parseScreenshot(img1CainiaoMap, rulesWithStation7)
+        assertEquals(1, res1.size)
+        assertEquals("16-3-3009", res1[0].code)
+        assertEquals(7, res1[0].stationNumber)
+        assertEquals("示例品牌/泰式进口酸辣汤", res1[0].productName)
+
+        // 图二：菜鸟首页双包裹列表（12-3-2006 茶 + 16-3-3009 天猫 | 示例品牌/泰式进口酸辣汤面 + 盖章水印 超时享保障中）
+        val img2CainiaoList = """
+            到站包裹·3
+            菜鸟驿站 东门7号房菜鸟驿站 >
+            12-3-2006
+            茶
+            拼多多 中通快递 | 已入站1天
+            16-3-3009
+            天猫 | 示例品牌/泰式进口酸辣汤面 超时享 保障中
+            中通快递 | 今日入站
+            身份码取件
+            代收点 代收点 >
+            待取件
+            天猫 | 示例糕点零食礼盒装
+            可能是大重件 菜鸟速递 | 已入站2天
+            去取件
+        """.trimIndent()
+        val res2 = PickupMessageParser.parseScreenshot(img2CainiaoList, rulesWithStation7)
+        assertEquals(2, res2.size)
+        assertEquals("12-3-2006", res2[0].code)
+        assertEquals("茶", res2[0].productName)
+        assertEquals("16-3-3009", res2[1].code)
+        assertEquals(7, res2[1].stationNumber)
+        assertEquals("示例品牌/泰式进口酸辣汤面", res2[1].productName)
+
+        // 图三：淘宝/天猫订单详情页（实测 RapidOCR 原文，含缩略图误识 LogoText 与 86-138****0001 打码手机号）
+        val img3TaobaoOrder = """
+            09:25:13 ( 1台
+            仓库已发货 自 ：
+            还剩8天0小时自动确认
+            待取件取件码16-3-3009「菜鸟驿站]您的..
+            某某大学示范校区A栋
+            张三86-138****0001号码保护中 取件出示虚拟号>
+            晚到必赔 承诺12月14日发货，今天送达>
+            天猫超市 直播中>
+            88VIP好评率98%，平均9小时退款
+            示例品牌/泰式进口酸辣汤面￥23.89
+            LogoText 酸辣虾浓汤面方便面速食袋装泡
+            面拉面
+            【5袋】冬阴功酸辣虾浓汤面 ×1
+            15天价保破损包退 7天无理由退换
+            实付价￥0价格明细>
+            加入购物车 申请售后
+            商品总价共1件 ￥23.89
+            订单信息共6项 5000000000000000001|复制
+        """.trimIndent()
+        val res3 = PickupMessageParser.parseScreenshot(img3TaobaoOrder, rulesWithStation7)
+        assertEquals(1, res3.size)
+        assertEquals("16-3-3009", res3[0].code)
+        assertEquals("示例品牌/泰式进口酸辣汤面酸辣虾浓汤面方便面速食袋装泡面拉面", res3[0].productName)
+    }
 }

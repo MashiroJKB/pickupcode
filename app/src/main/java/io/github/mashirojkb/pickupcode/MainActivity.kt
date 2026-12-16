@@ -110,6 +110,7 @@ import io.github.mashirojkb.pickupcode.ui.home.EditProductRemarkDialog
 import io.github.mashirojkb.pickupcode.ui.home.HomeScreen
 import io.github.mashirojkb.pickupcode.ui.home.LocalDialogOverlayHost
 import io.github.mashirojkb.pickupcode.ui.home.LongPressQuickActionDialog
+import io.github.mashirojkb.pickupcode.ui.home.MoveUnclassifiedStationDialog
 import io.github.mashirojkb.pickupcode.ui.home.PickedUpHistoryDialog
 import io.github.mashirojkb.pickupcode.ui.home.RawMessageDetailDialog
 import io.github.mashirojkb.pickupcode.ui.home.SharePickupMethodDialog
@@ -383,6 +384,7 @@ fun PickupMainApp(
     var activeDetailItem by remember { mutableStateOf<PickupItemEntity?>(null) }
     var activeEditProductItem by remember { mutableStateOf<PickupItemEntity?>(null) }
     var activeLongPressItem by remember { mutableStateOf<PickupItemEntity?>(null) }
+    var activeMoveUnclassifiedItems by remember { mutableStateOf<List<PickupItemEntity>?>(null) }
     var showAddOrPasteDialog by remember { mutableStateOf(false) }
     var quickAddTargetStation by remember { mutableStateOf<Int?>(null) }
     var pendingOcrTargetStation by remember { mutableStateOf<Int?>(null) }
@@ -652,27 +654,36 @@ fun PickupMainApp(
         }
     }
 
-    // 每次返回应用刷新短信/通知权限与受限设置状态：自动衔接下一步或收起弹窗；
-    // 退回桌面（ON_STOP 且非配置变更）时执行无感每日随机轮换图标，避免前台看取件码时触发国产 ROM 重建进程
+    // 每日随机轮换图标：每天首次打开应用（含跨日回到前台）时立即更换一位新艺术大师图标
+    var rotatedDateInSession by rememberSaveable { mutableStateOf("") }
+    fun maybeRotateDailyIconNow(dailyEnabled: Boolean, lastRotateDate: String) {
+        val todayKey = AppIconManager.currentLocalDateKey()
+        if (rotatedDateInSession == todayKey) return
+        if (shouldRotateDailyAppIcon(dailyEnabled, lastRotateDate, todayKey)) {
+            rotatedDateInSession = todayKey
+            val currentStyle = AppIconManager.getActiveIconStyle(context)
+            val nextStyle = pickNextRandomAppIconStyle(currentStyle)
+            AppIconManager.switchAppIcon(context, nextStyle)
+            activeAppIconStyle = nextStyle
+            viewModel.markDailyIconRotatedToday(todayKey)
+        }
+    }
+
+    LaunchedEffect(isSettingsLoaded, settings.dailyRandomAppIcon, settings.lastDailyIconRotateDate) {
+        if (!isSettingsLoaded) return@LaunchedEffect
+        maybeRotateDailyIconNow(settings.dailyRandomAppIcon, settings.lastDailyIconRotateDate)
+    }
+
+    // 每次返回应用刷新短信/通知权限与受限设置状态：自动衔接下一步或收起弹窗，并在跨日回到前台时触发每日随机轮换
     val latestDailyRandomEnabled by rememberUpdatedState(settings.dailyRandomAppIcon)
     val latestLastRotateDate by rememberUpdatedState(settings.lastDailyIconRotateDate)
     val latestSettingsLoaded by rememberUpdatedState(isSettingsLoaded)
-    val latestActiveIconStyle by rememberUpdatedState(activeAppIconStyle)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                val isChangingConfig = (context as? Activity)?.isChangingConfigurations == true
-                if (!isChangingConfig && latestSettingsLoaded) {
-                    val todayKey = AppIconManager.currentLocalDateKey()
-                    if (shouldRotateDailyAppIcon(latestDailyRandomEnabled, latestLastRotateDate, todayKey)) {
-                        val nextStyle = pickNextRandomAppIconStyle(latestActiveIconStyle)
-                        AppIconManager.switchAppIcon(context, nextStyle)
-                        activeAppIconStyle = nextStyle
-                        viewModel.markDailyIconRotatedToday(todayKey)
-                    }
-                }
-            }
             if (event == Lifecycle.Event.ON_RESUME) {
+                if (latestSettingsLoaded) {
+                    maybeRotateDailyIconNow(latestDailyRandomEnabled, latestLastRotateDate)
+                }
                 activeAppIconStyle = AppIconManager.getActiveIconStyle(context)
                 val smsNow = checkSmsPermission(context)
                 val wasSmsGranted = hasSmsPermission
@@ -1047,6 +1058,7 @@ fun PickupMainApp(
                                                 onClickMoreActions = { activeDetailItem = it },
                                                 onClickProductRemark = { activeEditProductItem = it },
                                                 onMarkStationAllPickedUp = viewModel::markStationItemsPickedUp,
+                                                onMoveUnclassifiedItems = { activeMoveUnclassifiedItems = it },
                                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
                                                 onFeedbackMessage = viewModel::showToast,
                                                 listState = homeListState
@@ -1231,6 +1243,18 @@ fun PickupMainApp(
             onDismiss = { activeEditProductItem = null },
             onConfirm = { newRemark ->
                 viewModel.updateProductRemark(latestItem.id, newRemark)
+            }
+        )
+    }
+
+    // 2.5 待分类快递一键批量移动到指定快递房弹窗
+    activeMoveUnclassifiedItems?.let { targetItems ->
+        MoveUnclassifiedStationDialog(
+            items = targetItems,
+            stationRules = settings.stationRules,
+            onDismiss = { activeMoveUnclassifiedItems = null },
+            onSelectStation = { targetStationNumber ->
+                viewModel.moveUnclassifiedItemsToStation(targetItems, targetStationNumber)
             }
         )
     }
