@@ -7,7 +7,7 @@
 
 ## 1. 产品定位与核心原则
 
-**「取件码」** 是一款极简、高颜值的 Android 本地取件码管理工具。纯本地离线运行，每次打开自动扫描最近 7 天短信，智能拆分并过滤干扰短信，按快递房顺序与货架号/到站时间排序整理，同时提供 7 路平台快捷入口直达、批量勾选核销、隐私脱敏图片分享清单、双风格纯矢量应用图标切换与 7 款固定尺寸桌面小组件。
+**「取件码」** 是一款极简、高颜值的 Android 本地取件码管理工具。纯本地离线运行，整合最近 7 天短信自动扫描、可选白名单通知合并与内嵌 RapidOCR（PP-OCRv4）离线截图识别，按快递房顺序与货架号/到站时间排序整理，同时提供 7 路平台快捷入口直达、批量勾选核销、隐私脱敏图片分享清单、63 款艺术大师纯矢量应用图标画廊（支持每日首次打开随机轮换）与 7 款固定尺寸桌面小组件。
 
 ### 1.1 绝对隐私与离线约束
 1. **严格零联网权限**：`AndroidManifest.xml` 中**绝不声明** `INTERNET`、`ACCESS_NETWORK_STATE` 或任何网络通信权限；不声明 `POST_NOTIFICATIONS` 或任何桌面图标角标权限；同样不声明任何相册/外部存储读写权限（仅使用 `FileProvider` 在分享图片时授权单次临时只读 URI，保存支持海报使用 Android 10+ `MediaStore` 分区存储）。
@@ -61,7 +61,7 @@ app/src/main/
 │   ├── drawable/
 │   │   ├── ic_launcher_foreground.xml          # 单色主题图标（monochrome）矢量层
 │   │   ├── ic_launcher_foreground_hara.xml     # 默认图标前景：原研哉原生瓦楞牛皮纯矢量
-│   │   ├── ic_launcher_foreground_mondrian.xml # 可选图标前景：蒙德里安三原色构图纯矢量
+│   │   ├── ic_launcher_foreground_*.xml        # 其余 62 款艺术大师等距纯矢量图标前景（共 63 款）
 │   │   ├── widget_btn_done.xml                 # 小组件「已取」胶囊按钮背景
 │   │   ├── widget_glass_bg.xml                 # 小组件外框 24dp 液态玻璃渐变背景
 │   │   └── widget_row_bg*.xml                  # 小组件内卡单卡与合并组（single/top/middle/bottom）背景
@@ -80,8 +80,8 @@ app/src/main/
 │   │   ├── widget_pickup_shortcut_bar*.xml     # 4×1 / 3×1 固定大图标快捷栏布局
 │   │   └── widget_pickup_*_preview.xml         # 全部 7 款小组件 1:1 扁平无 <include> 系统选择器预览图
 │   ├── mipmap-anydpi-v26/
-│   │   ├── ic_launcher.xml & ic_launcher_round.xml                   # 默认自适应图标（原研哉）
-│   │   └── ic_launcher_mondrian.xml & ic_launcher_mondrian_round.xml # 可选自适应图标（蒙德里安）
+│   │   ├── ic_launcher.xml & ic_launcher_round.xml     # 默认自适应图标（原研哉）
+│   │   └── ic_launcher_*.xml & ic_launcher_*_round.xml # 其余 62 款艺术大师自适应图标（共 63 套）
 │   ├── values/colors.xml & themes.xml & strings.xml
 │   ├── values-night/colors.xml & themes.xml
 │   └── xml/
@@ -104,9 +104,10 @@ app/src/main/
     │   ├── SmsReceiver.kt                      # 短信广播 `SMS_RECEIVED`（支持长短信按发件人拼接）+ `SmsContentObserver`
     │   └── PickupNotificationListenerService.kt # 可选纯本地通知读取服务（白名单过滤拼多多/菜鸟/淘宝/京东/顺丰/丰巢/主流快递，与短信自动合并）
     ├── util/
-    │   ├── AppIconManager.kt                   # 双套桌面图标 alias 状态读取与安全切换（先 ENABLE 后 DISABLE + DONT_KILL_APP）
+    │   ├── AppIconManager.kt                   # 63 款艺术大师图标分类元数据、alias 安全切换与每日随机轮换判定
     │   ├── PickupShareHelper.kt                # 1080px 浅/深色自适应分组清单长图绘制与 FileProvider 分享
-    │   └── RestrictedSettingsHelper.kt         # Android 15/16 受限设置状态检测与多 ROM 解除指引
+    │   ├── RestrictedSettingsHelper.kt         # Android 15/16 受限设置状态检测与多 ROM 解除指引
+    │   └── ScreenshotOcrHelper.kt              # 内嵌 RapidOCR（PP-OCRv4）离线识图引擎、2D 坐标分行重组与后台预热
     ├── ui/
     │   ├── PickupViewModel.kt                  # 主 UI 状态管理、勾选全选/清除、系统 Toast 反馈、规则增删改排导入导出
     │   ├── components/
@@ -118,7 +119,8 @@ app/src/main/
     │   │   ├── HomeScreen.kt                   # 主页面、`HomeTopHeader` 三态平滑过渡、空状态卡片
     │   │   └── HomeDialogs.kt                  # `SpringGlassDialog` 与全部交互弹窗
     │   ├── settings/
-    │   │   └── SettingsScreen.kt               # 排序方式、显示与操作（含应用图标切换）、7 路身份码拖拽排序、首页区块排序、识别规则、历史包裹、关于与支持
+    │   │   ├── SettingsScreen.kt               # 排序方式、显示与操作（含删图开关与应用图标入口）、7 路身份码拖拽排序、首页区块排序、识别规则、历史包裹、关于与支持
+    │   │   └── AppIconPickerScreen.kt          # 63 款艺术大师图标独立全屏分类画廊（6 大流派筛选、搜索、实时大图预览、手气随机与每日随机轮换开关）
     │   └── theme/
     │       ├── Color.kt                        # Apple HIG 浅/深色调色板 & 7色循环快递房主题色
     │       ├── LiquidGlass.kt                  # 120Hz 高帧率预缓存 `liquidGlass`、`AppleContinuousCornerShape`、`LiquidGlassBackdrop`
@@ -135,7 +137,7 @@ app/src/main/
 
 ## 3. 视觉设计系统（120Hz Liquid Glass & Apple HIG）
 
-应用整体支持跟随系统深/浅色模式自动切换（Compose 入口读取 `isSystemInDarkTheme()` 切换 `PickupCodeTheme`，`themes.xml` 设 `forceDarkAllowed="false"` 与透明状态栏/导航栏）；桌面应用图标采用 `mipmap-anydpi-v26` 纯原生 XML 自适应矢量图标，内置「原研哉（默认）」与「蒙德里安」两套风格，可在设置页动态切换。
+应用整体支持跟随系统深/浅色模式自动切换（Compose 入口读取 `isSystemInDarkTheme()` 切换 `PickupCodeTheme`，`themes.xml` 设 `forceDarkAllowed="false"` 与透明状态栏/导航栏）；桌面应用图标采用 `mipmap-anydpi-v26` 纯原生 XML 自适应矢量图标，内置 63 款艺术大师风格（默认原研哉），可在独立分类画廊中预览切换或开启每日首次打开随机轮换。
 
 ### 3.1 调色板（`Color.kt` & `Theme.kt`）
 - **主功能色（Light / Dark）**：
@@ -171,12 +173,12 @@ app/src/main/
   - 全局卡片（`OuterCardShape`）、内嵌子卡（`InnerCardShape`）、按钮与标签（`SmallElementShape` / `MicroElementShape`）以及分享清单长图卡片均统一采用三段 `AppleContinuousCornerShape` / `buildAndroidAppleContinuousRectPath`，且 `liquidGlass` 与 `liquidGlassInnerCard` 在 `drawWithCache` `onDrawBehind` 中直接绘制抗锯齿填充与内缩全宽同心折射描边，再执行内容 `.clip(shape)`（`OutlinedTextField` 保留 `RoundedCornerShape` 以确保 Material 3 标签缺口描边无异常）。
   - 桌面小组件同样调用 `loadAppleRoundedIconBitmapForWidget` 对五枚全出血品牌图标按 `inSampleSize` 降采样后使用 `BitmapShader` + `ANTI_ALIAS_FLAG` 三段 Apple Squircle 路径渲染为高清无锯齿 `Bitmap`（`144px`）。
 
-### 3.2.1 双风格自适应矢量桌面图标与动态切换规范
-1. **双套原生 `VectorDrawable` 自适应图标**：
+### 3.2.1 63 款艺术大师自适应矢量桌面图标、独立画廊与每日随机轮换规范
+1. **63 套原生 `VectorDrawable` 自适应图标**：
    - 背景统一为纯白 `@color/launcher_icon_bg`（浅/深色均为 `#FFFFFFFF`），`<monochrome>` 统一指向极简线稿 `@drawable/ic_launcher_foreground` 以完美兼容 Android 13+ 主题单色图标。
-   - **原研哉（默认，`ic_launcher.xml` / `ic_launcher_round.xml`）**：前景指向 `ic_launcher_foreground_hara.xml`（低饱和原生瓦楞牛皮三面色块 `#E6BC8E` / `#CC8E55` / `#A36736` + 纯白/和纸暖白封带，全锐角极简纯矢量）。
-   - **蒙德里安（可选，`ic_launcher_mondrian.xml` / `ic_launcher_mondrian_round.xml`）**：前景指向 `ic_launcher_foreground_mondrian.xml`（铬黄 `#F4C430` / 朱红 `#D63B2F` / 群青 `#1E4E8C` + 连贯折面微灰封带 + 严格尖角炭黑网格 `#1A1A1A`）。
-   - **动态切换（`AppIconManager.kt`）**：`MainActivity` 常驻 `enabled="true"`（保障所有桌面小组件点击跳转永不失效），两套桌面入口分别挂载于 `.MainActivityHaraAlias`（默认启用）与 `.MainActivityMondrianAlias`；切换时严格遵循「先 `ENABLE` 目标 alias，再 `DISABLE` 其余 alias + `PackageManager.DONT_KILL_APP`」，并直接以 `PackageManager` 为唯一状态源。
+   - 全部 63 款大师图标（默认「原研哉 · 原生瓦楞牛皮」与其余 62 款艺术大师极简等距矢量盒）按 **平面与工业、几何与错视、波普与涂鸦、色域与超现实、建筑与空间、东方与经典** 6 大艺术流派分组归类。
+   - **独立全屏分类画廊（`AppIconPickerScreen.kt`）**：由设置页「显示与操作 → 应用图标」单行入口进入，包含顶部实时大图预览与「应用此图标 / 恢复默认」防误触确认区、6 大流派筛选胶囊、顶栏关键词搜索与「手气随机」抽选按钮，以及精简单行「每日随机轮换」开关卡片。
+   - **动态切换与每日随机轮换（`AppIconManager.kt` & `MainActivity.kt`）**：`MainActivity` 常驻 `enabled="true"`（保障所有桌面小组件点击跳转永不失效），63 套桌面入口分别挂载于对应 `<activity-alias>`（仅原研哉默认 `enabled="true"`）；切换时严格遵循「先 `ENABLE` 目标 alias，再 `DISABLE` 其余 alias + `PackageManager.DONT_KILL_APP`」。开启「每日随机轮换」后，在每天首次打开应用（`LaunchedEffect` + `ON_RESUME`，按本地日期防同日重复触发）时立即切换至与当前不同的随机大师图标，零后台保活、零新增权限。
 2. **自定义 Canvas 矢量图标坐标**：
    - 首页转发图标 `ForwardArrowIcon(15.dp)`：`tipX = 0.88w`、`tipY = 0.38h`；曲线主干从 `(0.12w, 0.84h)` 经控制点 `(0.14w, 0.44h)`、`(0.42w, tipY)` 至 `(tipX, tipY)`；箭头 `(0.58w, 0.14h) -> (tipX, tipY) -> (0.58w, 0.62h)`，圆角线宽 `1.9.dp`。
    - 设置页返回图标（`16.dp` 居中于 `36.dp` 圆圈）：以几何中心 `(0.5w, 0.5h)` 对称绘制 `<`：`(0.68w, 0.16h) -> (0.32w, 0.50h) -> (0.68w, 0.84h)`，圆角线宽 `2.3.dp`。
@@ -235,8 +237,8 @@ app/src/main/
 ### 4.3 快递房分组卡片与快捷 `+` 添加（`StationGroupCard`）
 - **列表分组排序**：所有 `stationNumber == 0` 的待分类记录作为第一组；其余快递房严格遵循用户在设置页调整后的 `stationRules` 顺序排列。空列表时展示 `EmptyPickupStateCard`（有短信权限提示点击 `+` 添加，无权限引导授权短信）。
 - **分组头部布局**：
-  - 左侧：`StationBadgeSymbol(22.dp)`（`1..20` 渲染 `①~⑳`，`0` 渲染 `？`，`badgeNumber == null` 渲染 `17.dp` 实心圆）+ 快递房名称（待分类时下方显示小字 `点击右侧竖点按钮指定快递房`）。
-  - 右侧：`Arrangement.spacedBy(6.dp)` 横排 **`[N 件]`** 实底白色字胶囊 + **（非分享模式下显示的）`28.dp` 同色系半透明圆形 `+` 按钮**。
+  - 左侧：纵置快递房色标胶囊 + 快递房名称（待分类组标题保持简洁，不放整组移动提示）。
+  - 右侧：`Arrangement.spacedBy(6.dp)` 横排 **`[N 件]`** 胶囊、可选「一键已取」与 **`28.dp` 圆形 `+` 按钮**（及可选展开/收起三角按钮）。
   - **快捷直达添加交互**：点击任意快递房卡片右上角的 `+` 按钮，立即打开「添加取件码」弹窗并传入该卡片对应的 `stationNumber` 作为 `initialStationNumber`：
     - 弹窗标题旁展示当前目标快递房彩色小徽章；
     - 「手动输入取件码」页签水平条用 `LazyRow` 自动滚动定位并高亮选中该快递房；
@@ -246,7 +248,7 @@ app/src/main/
 - **组内排序**：使用 `PickupItemEntity.NaturalCodeComparator` 将取件码内全部连续数字提取为 `Long` 逐段比对（例如 `1-4-10` < `2-1-5` < `30-3-2` < `100-1-1`），确保货架顺序符合线下实际取货路线。
 - **卡片内部元素（从左到右，无「已到 N 天」角标）**：
   1. 左侧 `28.dp` 圆形勾选框（普通选中平滑过渡绿色 + `checkScale = 1.08f` 弹簧缩放与对勾弹性显隐；分享模式填充主题蓝；点击即切换选中状态）。
-  2. 中部纵向 `Column`：上方为等宽特粗单行 `item.code`；下方 `4.dp` 为 `MicroElementShape` 可点击商品备注栏（未备注显示主题色「点击备注商品 + 编辑图标」，已备注显示商品名称 + 编辑图标）。
+  2. 中部纵向 `Column`：上方为等宽特粗单行 `item.code`；下方为可点击商品备注栏（未备注单行显示「添加商品备注 + 编辑图标」，已备注自然换行全量显示完整商品名，行高 `18.sp`，不截断省略）；当该条目属于 `stationNumber == 0`（待分类快递房）且处于非分享态时，备注下方额外显示可点击胶囊 **`点击移动到指定快递房 ›`**，点击弹出 `MoveUnclassifiedStationDialog` 单独将该条取件码移入目标快递房并加 `[MANUAL_STATION]` 锁定。
   3. 右侧 `36.dp` 圆形 `⋮` 竖点按钮（点击弹出 `RawMessageDetailDialog` 查看完整短信与修改归属快递房，手动指定的快递房通过 `[MANUAL_STATION]` 标记锁定，后续修改规则或重扫短信绝不误覆盖）。
   - 长按卡片（`onLongClick`）弹出 `LongPressQuickActionDialog` 快捷选择「复制」「编辑」或「删除」（点「编辑」直接打开详情编辑弹窗）；在分享模式下点击卡片任意非菜单区域即可直接切换勾选状态。
 
@@ -263,11 +265,13 @@ app/src/main/
 ### 4.6 中心弹性弹窗（`HomeDialogs.kt`）
 全部弹窗外层统一采用 `SpringGlassDialog`：屏幕正中心 `TransformOrigin.Center` 从 `0.90f -> 1f` 无过冲弹簧放大（`DampingRatioNoBouncy, StiffnessMedium`）+ `140ms` 淡入，支持 `imePadding()`。
 
-1. **`RawMessageDetailDialog`**：顶部显示快递房徽章、创建时间与关闭 `×`；正文提供可编辑取件码输入框、横向滚动的「归属快递房」快速切换胶囊（始终保持圆点占位防宽度跳变）、内联「商品备注」输入框，以及仅在存在真实短信原文时展示的「原始短信全文」文本框（手动录入无原始短信不展示）；底部左侧红色「删除」，右侧「保存」。
-2. **`EditProductRemarkDialog`**：单行输入商品备注（限 30 字），若原备注非空则底部额外提供「清空备注」文字按钮（用户手动清空备注标记 `isCustomRemark = true`，后续短信重扫绝不误回填）。
-3. **`AddOrPastePickupDialog`**：固定最小高度 `248.dp`，仅含两个页签 **`手动输入取件码`** 与 **`粘贴短信解析`**（默认选中前者），支持从特定快递房 `+` 打开时传入 `initialStationNumber`：
-   - 页签 1：输入取件码（限 20 字）、`LazyRow` 选择快递房（自动滚动至预设快递房；若从待分类打开则首项附带 `？ 待分类`）、选填商品备注（限 24 字）。
-   - 页签 2：输入/粘贴短信全文（`4~5` 行高）；入库时若有 `preferredStationNumber`，直接覆盖归入该快递房。
+1. **`RawMessageDetailDialog`**：顶部显示快递房徽章、创建时间与关闭 `×`；正文提供可编辑取件码输入框、横向滚动的「归属快递房」快速切换胶囊（始终保持圆点占位防宽度跳变）、内联多行自适应「商品备注」输入框（最多 60 字、展示最多 3 行），以及仅在存在真实短信原文时展示的「原始短信全文」文本框（手动录入无原始短信不展示）；底部左侧红色「删除」，右侧「保存」。
+2. **`EditProductRemarkDialog`**：多行自适应输入商品备注（限 60 字、最多展示 3 行，屏蔽换行符），输入框非空时底部提供「清空」按钮——**点击「清空」仅清空输入栏并停留在编辑弹窗内**，不直接退回首页；用户手动保存空备注或自定义备注均标记 `isCustomRemark = true`，后续短信或截图重扫绝不误覆写。
+3. **`MoveUnclassifiedStationDialog`**：点击待分类取件码项内的「点击移动到指定快递房 ›」弹出，展示当前所有快递房列表，点选后单独将该条（或批量）待分类记录移至目标快递房并校验同码冲突去重。
+4. **`AddOrPastePickupDialog`**：固定最小高度，含三个页签 **`手动输入取件码`**、**`粘贴短信解析`** 与 **`截图识别`**，支持从特定快递房 `+` 打开时传入 `initialStationNumber`：
+   - 页签 1：输入取件码（限 20 字）、`LazyRow` 选择快递房、选填商品备注；
+   - 页签 2：输入/粘贴短信全文；入库时若有 `preferredStationNumber`，直接覆盖归入该快递房；
+   - 页签 3（`截图识别`）：进入即后台静默预热 RapidOCR 引擎，点击「选择截图」调用系统零权限 `PickVisualMedia`（同时支持外部相册/社交软件 `ACTION_SEND` `image/*` 直达识图），识别完成直接解析入库不污染粘贴短信输入框；若开启「识别后自动删除原图」，入库成功后调用 `MediaStore.createDeleteRequest` 征求系统删除确认。
 4. **`LongPressQuickActionDialog`**：居中大字展示取件码与备注（如有），下方并排等宽「复制」「编辑」「删除」按钮。
 5. **`SmsOnboardingPermissionDialog`**：首次打开分步权限引导弹窗。Android 15/16 侧载触发受限设置时，先根据当前系统 ROM（OriginOS / HyperOS / ColorOS / MagicOS / HarmonyOS / One UI / Flyme / Android）展示清晰操作步骤并一键跳转系统应用信息页；返回检测到解除后通过 `AnimatedContent` 丝滑过渡到第 2 步小白友好短信读取权限说明并触发授权；若已授予短信权限则永不再弹出。
 6. **`SharePickupMethodDialog`**：
@@ -283,7 +287,7 @@ app/src/main/
 
 1. **顶部栏与未授权提示**：顶部展示「设置」标题；仅当短信读取权限或通知读取权限未开启时置顶显示引导卡片，对应权限开启后立即自动隐藏（无需在设置页手动开关）。
 2. **取件码排序方式**：Segmented 分段控件支持按「名称」（自然货架号升序）或「到站时间」排序。
-3. **显示与操作**：Apple Inset Grouped 卡片内含「快递房收起功能」「快递房一键已取」「桌面组件显示商品备注」「共用原图标」4 项开关，以及底部并排双卡「**应用图标**」选择器（支持实时预览并一键在「原研哉」与「蒙德里安」间切换桌面图标）。
+3. **显示与操作**：Apple Inset Grouped 卡片内含「快递房收起功能」「快递房一键已取」「桌面组件显示商品备注」「共用原图标」「识别后自动删除原图」5 项开关，以及单行入口「**应用图标**」（显示当前图标与是否开启每日随机轮换，点击跳转 `AppIconPickerScreen` 63 款大师图标独立画廊）。
 4. **身份码/取件码**：按可拖拽排序列表独立控制 7 路平台入口的显隐与全端顺序，与桌面小组件实时联动（按住开关区域不触发拖拽）。
 5. **首页布局顺序 & 识别规则**：支持调整首页区块顺序；识别规则支持默认 1～8 号、模拟测试、屏蔽误识别内容（手动排除含“-”的驿站门牌或固定编号，并自动清理当前误识别待取件）、长按拖拽排序、自定义关键词与剪贴板口令导入导出。
 6. **历史包裹 / 检查更新 / 关于与支持**：永久本地历史包裹搜索与一键恢复；提供 GitHub Release 与蓝奏云（自动复制提取码 `43tf`）双更新入口及支付宝支持海报保存。
@@ -308,22 +312,26 @@ app/src/main/
    - 长度 `< 6` 直接丢弃。
    - 命中验证码黑名单（`验证码`、`动态码`、`校验码`、`请勿泄露`、`登录密码`、`修改密码`、`安全码`、`身份验证`）或已完成/营销黑名单（`已签收`、`已出库`、`已代收完成`、`已取件`、`已被取走`、`超时收费`、`退换货`、`优惠券`、`直播间`、`直播中`）直接丢弃。
    - 必须包含取件强特征词之一（`取件码`、`提货码`、`取货码`、`取件编号`、`包裹码`、`开箱码`、`凭`、`快递`、`驿站`、`号房`、`菜鸟`、`丰巢`、`兔喜`、`妈妈驿站`、`近邻宝`、`熊猫快收`、`速递易`、`快递柜`、`到站`、`待取`、`代收点`）。
-2. **干扰数字掩码**：提取编码前先依次用空格替换时间段（`08:30-21:00`）、日期（`2026-11-17` / `11月17日`）、手机号/座机/客服号（`138...`、`95xxx`、`400-...`、`100xx`）、手机尾号及数量词（`元/kg/件/号房/号柜/栋/层`等）。
-3. **双策略全局取码（`extractPickupCodes`）**：
-   - **策略 A**：`CONTEXTUAL_BLOCK_REGEX` 匹配 `取件码/提货码/取货码/包裹码/开箱码/凭码/凭` 后的连续编码片段（支持换行后紧接取件码，及 `、,，/或及和与` 或空格分隔的多码拆分）。
-   - **策略 B**：`HYPHENATED_CODE_REGEX` 全局扫描标准货架横杠格式（如 `1-2-3045`、`102-2-1048`、`J8-5-3012`、`A12-3098`）。
-   - 统一经 `isValidPickupCodeToken` 校验：总长 `4~18`，至少含 2 个数字，剔除 11 位 1 开头手机号及 `202x/203x-MM-DD` 日期串，并全部转大写后按原序去重。
-4. **站房匹配（`matchStation`）**：
-   - 优先遍历用户配置的关键词列表（按**关键词字符长度降序**最长匹配）。
-   - 未命中关键词则走内置号房兜底正则（支持 `(\d{1,2}|[一-十]) 号 快递房/房/驿站/快递站/菜鸟/快递柜/丰巢/点/门` 及反向写法），且**仅匹配当前规则中已启用（存在于 `stationRules` 列表内）的编号（按 `badgeNumber` 或 `stationNumber` 查表）**——若用户删除了某号房，该号房即归为 `0`（待分类）而非误归类。
-5. **商品备注提取（`extractProductName`）**：仅提取明确如 `您购买的【...】`、`订单商品「...」`、`商品名称：...` 的商品描述，绝不提取快递品牌或站点名。
+2. **干扰数字掩码**：提取编码前先依次用空格替换时间段、日期、隐私小号分机号（`1[3-9]\d{9}[-转]\d{2,6}`）、带区号/打码手机号（`(?:\+?86[-\s]?)?1[3-9]\d[\*＊]{2,6}\d{2,4}`）、普通手机号/座机/带前缀 `95xxx` 客服热线、手机尾号、带横杠地址门牌号及数量词。
+3. **三策略全局取码（`extractPickupCodes`）**：
+   - **策略 A**：`CONTEXTUAL_BLOCK_REGEX` 匹配 `取件码/提货码/取货码/包裹码/开箱码/凭码/凭` 后的连续编码片段（支持换行后紧接取件码及多码拆分）。
+   - **策略 B**：仅当策略 A 未命中时，`HYPHENATED_CODE_REGEX` 全局扫描标准货架横杠格式。
+   - **策略 C（亮灯取货服务站兜底）**：仅当策略 A/B 均未命中时，识别到店输入码或亮灯取货服务站尾号，绝不干扰已有传统取件码短信中的手机尾号。
+   - 统一经 `isValidPickupCodeToken` 校验（总长 `4~18`、至少含 2 个数字、剔除手机号与日期串），转大写按原序去重。
+4. **版面强锚点离线截图解析（`parseScreenshot`）**：
+   - 整行排除打码/隐私手机号行，按取件码去重单图重复码（优先保留带驿站与备注的结果），自动截断历史已取/未到站分区与卡片底界按钮；
+   - 单包裹详情页优先运行 **5 锚点商品卡片加权引擎**（`查看商品/商品详情` 上方行、店铺名下方 1~3 行、行内价格剥离、数量 `×N` 上方行、售后保障标签底界截断），支持连续拼接最多 3 行完整商品标题（上限 48 字）并自动剔除缩略图包装误识杂字；
+   - 多包裹列表页采用紧邻取件码行窗口提取，支持单字汉字备注（过滤常见 UI 单字噪声）与电商平台水印前缀剥离。
+5. **站房匹配与商品备注提取（`matchStation` / `extractProductName`）**：
+   - 优先遍历用户配置的关键词列表（按**关键词字符长度降序**最长匹配），未命中则走内置号房兜底正则且仅匹配当前规则中已启用的编号；短信商品备注仅提取明确标注的商品描述，绝不提取快递品牌或站点名。
 
 ### 6.3 仓储去重、永久历史包裹与并发安全（`PickupRepository.kt`）
 - **历史扫描与永久归档**：每次冷/热启动主页 `ON_RESUME` 时，若有短信权限即查询 `Telephony.Sms.Inbox.CONTENT_URI` 最近 7 天短信（`DEFAULT_SMS_SCAN_DAYS = 7`），同时清理早期遗留示例数据（`deleteLegacyDemoItems`）；所有确认已取的包裹永久保存在本地历史包裹中供随时查阅或恢复。
 - **并发与幂等去重**：`ingestRawMessage` 全程包裹在 `Mutex`（`ingestMutex.withLock`）中执行，以 `code` 不区分大小写查询近 7 天（加 24 小时边界缓冲）已有记录：
   - 若已有同号房记录、或任一方为待分类 `0` 号：
     - 若已有记录 **已被标记为已取（`isPickedUp == true`）**，则**直接跳过绝不重新恢复为待取**（避免确认已取的快递再次因扫描 7 天短信复活）。
-    - 若未取，则合并补全更确定的站房号（若用户曾手动指定过快递房 `[MANUAL_STATION]` 则严格保留用户选择）、商品备注与更完整原文。
+    - 若未取，则合并补全更确定的站房号（若用户曾手动指定过快递房 `[MANUAL_STATION]` 则严格保留用户选择）、商品备注与更完整原文；当来源为 `screenshot_ocr` 且原有记录备注为自动识别（`isCustomRemark == false`）时，允许新截图的更准确商品备注自动覆写更新旧备注，若用户曾手动编辑过备注（`isCustomRemark == true`）则严格保护绝不覆盖。
+  - 提供 `moveItemsToStation(itemIds, targetStationNumber)` 支持待分类取件码逐条或批量移动至指定快递房（内置同站同码冲突检测并写入 `[MANUAL_STATION]`）。
   - 若外部传入 `preferredStationNumber != null`（例如用户从首页某个快递房卡片右上角 `+` 粘贴短信），则直接将本次全部解析结果的站房覆写为 `preferredStationNumber`。
 
 ---
