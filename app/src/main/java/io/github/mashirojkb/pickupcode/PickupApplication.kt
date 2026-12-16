@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.mashirojkb.pickupcode.data.local.PickupDatabase
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
+import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.SmsContentObserver
 
 class PickupApplication : Application() {
@@ -31,6 +32,10 @@ class PickupApplication : Application() {
         val observer = SmsContentObserver(applicationContext, repository)
         observer.register()
         smsContentObserver = observer
+
+        // 创建实况通知渠道并确保每日定时闹钟就绪（零常驻后台服务）
+        PickupLiveUpdateManager.ensureNotificationChannel(applicationContext)
+        PickupLiveUpdateManager.syncLiveUpdateAsync(applicationContext)
     }
 
     /**

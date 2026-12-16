@@ -12,9 +12,9 @@ android {
     defaultConfig {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 101
-        versionName = "3.5.8.1"
+        targetSdk = 36
+        versionCode = 102
+        versionName = "3.5.8.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -170,6 +170,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
                         try {
                             app.repository.confirmPickedUpBatch(listOf(itemId))
                             notifyWidgetDataChangedSync(context)
+                            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
                         } finally {
                             pendingResult.finish()
                         }

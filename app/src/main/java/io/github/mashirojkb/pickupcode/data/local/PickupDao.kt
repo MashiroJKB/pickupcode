@@ -18,6 +18,15 @@ interface PickupDao {
     )
     fun observeAllItems(): Flow<List<PickupItemEntity>>
 
+    @Query(
+        """
+        SELECT * FROM pickup_items
+        WHERE is_picked_up = 0
+        ORDER BY created_at DESC, id DESC
+        """
+    )
+    suspend fun getPendingItemsSnapshot(): List<PickupItemEntity>
+
     @Query("SELECT * FROM pickup_items WHERE id = :id LIMIT 1")
     suspend fun findById(id: Long): PickupItemEntity?
 

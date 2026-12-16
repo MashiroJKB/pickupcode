@@ -71,6 +71,7 @@ class SmsReceiver : BroadcastReceiver() {
                 }
                 if (totalAffected > 0) {
                     PickupWidgetProvider.notifyWidgetDataChangedSync(context)
+                    PickupLiveUpdateManager.syncLiveUpdateSync(context, newParcelArrived = true)
                 }
             } finally {
                 pendingResult.finish()
@@ -126,6 +127,7 @@ class SmsContentObserver(
             val added = repository.scanRecentSmsInbox(context = context, daysOverride = 1)
             if (added > 0) {
                 PickupWidgetProvider.notifyWidgetDataChangedSync(context)
+                PickupLiveUpdateManager.syncLiveUpdateSync(context, newParcelArrived = true)
             }
         }
     }

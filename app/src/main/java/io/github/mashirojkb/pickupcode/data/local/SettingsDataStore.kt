@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
@@ -53,6 +54,28 @@ enum class PickupSortMode(
     companion object {
         fun fromKey(raw: String?): PickupSortMode =
             entries.firstOrNull { it.key == raw } ?: NAME_ASC
+    }
+}
+
+/**
+ * 灵动岛 / 实况通知（Android 16 Live Updates）显示时机
+ */
+enum class LiveUpdateMode(
+    val key: String,
+    val displayName: String
+) {
+    SCHEDULED(
+        key = "scheduled",
+        displayName = "每日定时"
+    ),
+    ALWAYS_ON(
+        key = "always_on",
+        displayName = "有件常驻"
+    );
+
+    companion object {
+        fun fromKey(raw: String?): LiveUpdateMode =
+            entries.firstOrNull { it.key == raw } ?: SCHEDULED
     }
 }
 
@@ -121,6 +144,7 @@ enum class HomeSectionType(
 data class AppSettings(
     val stationCountPrompted: Boolean = false,
     val notificationAccessPrompted: Boolean = false,
+    val postNotificationsPrompted: Boolean = false,
     val showCainiaoAppIdentityBanner: Boolean = true,
     val showCainiaoIdentityBanner: Boolean = false,
     val showTaobaoIdentityBanner: Boolean = true,
@@ -134,6 +158,14 @@ data class AppSettings(
     val enableStationMarkAll: Boolean = true,
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
+    val liveUpdateEnabled: Boolean = true,
+    val liveUpdateMode: LiveUpdateMode = LiveUpdateMode.SCHEDULED,
+    val liveUpdateStartMinute: Int = SettingsDataStore.DEFAULT_LIVE_UPDATE_START_MINUTE,
+    val liveUpdateEndMinute: Int = SettingsDataStore.DEFAULT_LIVE_UPDATE_END_MINUTE,
+    val liveUpdateDismissedWindowKey: String = "",
+    val liveUpdateManualPinned: Boolean = false,
+    val liveUpdateLockscreenPersistent: Boolean = true,
+    val excludeFromRecents: Boolean = false,
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules(),
     val excludedCodeTokens: List<String> = emptyList()
@@ -159,6 +191,7 @@ class SettingsDataStore(private val context: Context) {
         val rulesJson = prefs[KEY_STATION_RULES_JSON]
         val stationCountPrompted = prefs[KEY_STATION_COUNT_PROMPTED] ?: (rulesJson != null)
         val notificationAccessPrompted = prefs[KEY_NOTIFICATION_ACCESS_PROMPTED] ?: false
+        val postNotificationsPrompted = prefs[KEY_POST_NOTIFICATIONS_PROMPTED] ?: false
         val showCainiaoApp = prefs[KEY_SHOW_CAINIAO_APP_IDENTITY] ?: true
         val showCainiao = prefs[KEY_SHOW_CAINIAO_IDENTITY] ?: false
         val showTaobao = prefs[KEY_SHOW_TAOBAO_IDENTITY] ?: true
@@ -172,6 +205,14 @@ class SettingsDataStore(private val context: Context) {
         val enableStationMarkAll = prefs[KEY_ENABLE_STATION_MARK_ALL] ?: true
         val showWidgetProductRemark = prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] ?: true
         val useOriginalBrandIcons = prefs[KEY_USE_ORIGINAL_BRAND_ICONS] ?: false
+        val liveUpdateEnabled = prefs[KEY_LIVE_UPDATE_ENABLED] ?: true
+        val liveUpdateMode = LiveUpdateMode.fromKey(prefs[KEY_LIVE_UPDATE_MODE])
+        val liveUpdateStartMinute = (prefs[KEY_LIVE_UPDATE_START_MINUTE] ?: DEFAULT_LIVE_UPDATE_START_MINUTE).coerceIn(0, 1439)
+        val liveUpdateEndMinute = (prefs[KEY_LIVE_UPDATE_END_MINUTE] ?: DEFAULT_LIVE_UPDATE_END_MINUTE).coerceIn(0, 1439)
+        val liveUpdateDismissedWindowKey = prefs[KEY_LIVE_UPDATE_DISMISSED_WINDOW_KEY].orEmpty()
+        val liveUpdateManualPinned = prefs[KEY_LIVE_UPDATE_MANUAL_PINNED] ?: false
+        val liveUpdateLockscreenPersistent = prefs[KEY_LIVE_UPDATE_LOCKSCREEN_PERSISTENT] ?: true
+        val excludeFromRecents = prefs[KEY_EXCLUDE_FROM_RECENTS] ?: false
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
@@ -183,6 +224,7 @@ class SettingsDataStore(private val context: Context) {
         AppSettings(
             stationCountPrompted = stationCountPrompted,
             notificationAccessPrompted = notificationAccessPrompted,
+            postNotificationsPrompted = postNotificationsPrompted,
             showCainiaoAppIdentityBanner = showCainiaoApp,
             showCainiaoIdentityBanner = showCainiao,
             showTaobaoIdentityBanner = showTaobao,
@@ -196,6 +238,14 @@ class SettingsDataStore(private val context: Context) {
             enableStationMarkAll = enableStationMarkAll,
             showWidgetProductRemark = showWidgetProductRemark,
             useOriginalBrandIcons = useOriginalBrandIcons,
+            liveUpdateEnabled = liveUpdateEnabled,
+            liveUpdateMode = liveUpdateMode,
+            liveUpdateStartMinute = liveUpdateStartMinute,
+            liveUpdateEndMinute = liveUpdateEndMinute,
+            liveUpdateDismissedWindowKey = liveUpdateDismissedWindowKey,
+            liveUpdateManualPinned = liveUpdateManualPinned,
+            liveUpdateLockscreenPersistent = liveUpdateLockscreenPersistent,
+            excludeFromRecents = excludeFromRecents,
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules,
             excludedCodeTokens = excludedCodeTokens
@@ -211,6 +261,65 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setNotificationAccessPrompted(prompted: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_NOTIFICATION_ACCESS_PROMPTED] = prompted
+        }
+    }
+
+    suspend fun setPostNotificationsPrompted(prompted: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_POST_NOTIFICATIONS_PROMPTED] = prompted
+        }
+    }
+
+    suspend fun setLiveUpdateEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LIVE_UPDATE_ENABLED] = enabled
+            if (!enabled) {
+                prefs[KEY_LIVE_UPDATE_MANUAL_PINNED] = false
+            } else {
+                prefs[KEY_LIVE_UPDATE_DISMISSED_WINDOW_KEY] = ""
+            }
+        }
+    }
+
+    suspend fun setLiveUpdateMode(mode: LiveUpdateMode) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LIVE_UPDATE_MODE] = mode.key
+            prefs[KEY_LIVE_UPDATE_DISMISSED_WINDOW_KEY] = ""
+            if (mode == LiveUpdateMode.ALWAYS_ON) {
+                prefs[KEY_LIVE_UPDATE_MANUAL_PINNED] = false
+            }
+        }
+    }
+
+    suspend fun setLiveUpdateSchedule(startMinute: Int, endMinute: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LIVE_UPDATE_START_MINUTE] = startMinute.coerceIn(0, 1439)
+            prefs[KEY_LIVE_UPDATE_END_MINUTE] = endMinute.coerceIn(0, 1439)
+            prefs[KEY_LIVE_UPDATE_DISMISSED_WINDOW_KEY] = ""
+        }
+    }
+
+    suspend fun setLiveUpdateDismissedWindowKey(windowKey: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LIVE_UPDATE_DISMISSED_WINDOW_KEY] = windowKey
+        }
+    }
+
+    suspend fun setLiveUpdateManualPinned(pinned: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LIVE_UPDATE_MANUAL_PINNED] = pinned
+        }
+    }
+
+    suspend fun setLiveUpdateLockscreenPersistent(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LIVE_UPDATE_LOCKSCREEN_PERSISTENT] = enabled
+        }
+    }
+
+    suspend fun setExcludeFromRecents(exclude: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_EXCLUDE_FROM_RECENTS] = exclude
         }
     }
 
@@ -499,9 +608,12 @@ class SettingsDataStore(private val context: Context) {
 
     companion object {
         const val DEFAULT_SMS_SCAN_DAYS = 7
+        const val DEFAULT_LIVE_UPDATE_START_MINUTE = 17 * 60 + 30
+        const val DEFAULT_LIVE_UPDATE_END_MINUTE = 22 * 60
 
         private val KEY_STATION_COUNT_PROMPTED = booleanPreferencesKey("station_count_prompted")
         private val KEY_NOTIFICATION_ACCESS_PROMPTED = booleanPreferencesKey("notification_access_prompted_v1")
+        private val KEY_POST_NOTIFICATIONS_PROMPTED = booleanPreferencesKey("post_notifications_prompted_v1")
         private val KEY_SHOW_CAINIAO_APP_IDENTITY = booleanPreferencesKey("show_cainiao_app_identity_banner")
         private val KEY_SHOW_CAINIAO_IDENTITY = booleanPreferencesKey("show_cainiao_identity_banner")
         private val KEY_SHOW_TAOBAO_IDENTITY = booleanPreferencesKey("show_taobao_identity_banner")
@@ -516,6 +628,14 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_ENABLE_STATION_MARK_ALL = booleanPreferencesKey("enable_station_mark_all")
         private val KEY_SHOW_WIDGET_PRODUCT_REMARK = booleanPreferencesKey("show_widget_product_remark")
         private val KEY_USE_ORIGINAL_BRAND_ICONS = booleanPreferencesKey("use_original_brand_icons")
+        private val KEY_LIVE_UPDATE_ENABLED = booleanPreferencesKey("live_update_enabled_v1")
+        private val KEY_LIVE_UPDATE_MODE = stringPreferencesKey("live_update_mode_v1")
+        private val KEY_LIVE_UPDATE_START_MINUTE = intPreferencesKey("live_update_start_minute_v1")
+        private val KEY_LIVE_UPDATE_END_MINUTE = intPreferencesKey("live_update_end_minute_v1")
+        private val KEY_LIVE_UPDATE_DISMISSED_WINDOW_KEY = stringPreferencesKey("live_update_dismissed_window_key_v1")
+        private val KEY_LIVE_UPDATE_MANUAL_PINNED = booleanPreferencesKey("live_update_manual_pinned_v1")
+        private val KEY_LIVE_UPDATE_LOCKSCREEN_PERSISTENT = booleanPreferencesKey("live_update_lockscreen_persistent_v1")
+        private val KEY_EXCLUDE_FROM_RECENTS = booleanPreferencesKey("exclude_from_recents_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
         private val KEY_EXCLUDED_CODE_TOKENS_JSON = stringPreferencesKey("excluded_code_tokens_json_v1")
 

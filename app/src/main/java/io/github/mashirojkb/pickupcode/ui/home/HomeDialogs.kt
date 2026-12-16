@@ -1582,7 +1582,8 @@ fun LongPressQuickActionDialog(
 enum class SmsOnboardingStep {
     RESTRICTED_SETTINGS,
     SMS_PERMISSION,
-    NOTIFICATION_ACCESS
+    NOTIFICATION_ACCESS,
+    POST_NOTIFICATIONS
 }
 
 /**
@@ -1606,7 +1607,8 @@ fun SmsOnboardingPermissionDialog(
     onSelectStep: (SmsOnboardingStep) -> Unit = {},
     onOpenAppInfo: () -> Unit,
     onRequestSmsPermission: () -> Unit,
-    onOpenNotificationAccessSettings: () -> Unit
+    onOpenNotificationAccessSettings: () -> Unit,
+    onRequestPostNotificationsPermission: () -> Unit = {}
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
@@ -2153,6 +2155,123 @@ fun SmsOnboardingPermissionDialog(
                             }
                         }
                     }
+
+                    SmsOnboardingStep.POST_NOTIFICATIONS -> {
+                        val onboardingContext = androidx.compose.ui.platform.LocalContext.current
+                        val isIsland = remember(onboardingContext) {
+                            val canPromote = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
+                                .canPostPromotedNotifications(onboardingContext)
+                            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
+                                .detectLiveUpdateRomStatus(canPostPromotedNotifications = canPromote)
+                                .useIslandTerminology
+                        }
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    DialogSquircleIconBadge(
+                                        icon = Icons.Rounded.NotificationsActive,
+                                        containerColor = statusGreen
+                                    )
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isIsland) "开启灵动岛提醒" else "开启实况通知",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (isIsland) "下班定时上岛提醒，及时取件" else "下班锁屏常驻提醒，及时取件",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+                                DialogCloseCircleButton(onClick = { dismiss() })
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(groupedSurface, AppleCorners.InnerCardShape)
+                                    .clip(AppleCorners.InnerCardShape)
+                            ) {
+                                OnboardingFeatureRow(
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    title = if (isIsland) "定时灵动岛与锁屏提醒" else "定时与锁屏常驻提醒",
+                                    subtitle = "默认每日 17:30～22:00 自动提醒，取完即消失",
+                                    accentColor = primaryColor
+                                )
+                                AppleInsetDivider(startIndent = 58.dp, endIndent = 14.dp)
+                                OnboardingFeatureRow(
+                                    icon = Icons.Rounded.VerifiedUser,
+                                    title = "本地静音刷新，不常驻耗电",
+                                    subtitle = "无联网权限，可随时在设置中调整或关闭",
+                                    accentColor = statusGreen
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                LiquidGlassCapsuleButton(
+                                    onClick = { dismiss() },
+                                    containerColor = groupedSurface,
+                                    borderColor = Color.Transparent,
+                                    height = 42.dp,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "暂不开启",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
+                                LiquidGlassCapsuleButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onRequestPostNotificationsPermission()
+                                    },
+                                    containerColor = primaryColor,
+                                    borderColor = Color.Transparent,
+                                    height = 42.dp,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "开启通知提醒",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2168,6 +2287,7 @@ private fun OnboardingStepIndicatorRow(
     onSelectStep: (SmsOnboardingStep) -> Unit
 ) {
     val activeIdx = steps.indexOf(step).coerceAtLeast(0)
+    val isUltraCompact = steps.size >= 4
     val isCompact = steps.size >= 3
     val mutedCircleBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
     val mutedText = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2198,9 +2318,37 @@ private fun OnboardingStepIndicatorRow(
                 label = "onboarding_step_label_$index"
             )
             val labelText = when (itemStep) {
-                SmsOnboardingStep.RESTRICTED_SETTINGS -> if (isCompact) "解除限制" else if (isDone) "已解除限制" else "解除设置限制"
-                SmsOnboardingStep.SMS_PERMISSION -> if (isCompact) "短信权限" else "授权短信读取"
-                SmsOnboardingStep.NOTIFICATION_ACCESS -> if (isCompact) "通知权限" else "授权通知读取"
+                SmsOnboardingStep.RESTRICTED_SETTINGS -> when {
+                    isUltraCompact -> "限制"
+                    isCompact -> "解除限制"
+                    isDone -> "已解除限制"
+                    else -> "解除设置限制"
+                }
+                SmsOnboardingStep.SMS_PERMISSION -> when {
+                    isUltraCompact -> "短信"
+                    isCompact -> "短信权限"
+                    else -> "授权短信读取"
+                }
+                SmsOnboardingStep.NOTIFICATION_ACCESS -> when {
+                    isUltraCompact -> "读通知"
+                    isCompact -> "通知权限"
+                    else -> "授权通知读取"
+                }
+                SmsOnboardingStep.POST_NOTIFICATIONS -> {
+                    val stepCtx = androidx.compose.ui.platform.LocalContext.current
+                    val isIsland = remember(stepCtx) {
+                        val canPromote = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
+                            .canPostPromotedNotifications(stepCtx)
+                        io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
+                            .detectLiveUpdateRomStatus(canPostPromotedNotifications = canPromote)
+                            .useIslandTerminology
+                    }
+                    when {
+                        isUltraCompact -> if (isIsland) "灵动岛" else "实况"
+                        isCompact -> if (isIsland) "灵动岛" else "实况通知"
+                        else -> if (isIsland) "开启灵动岛" else "开启实况通知"
+                    }
+                }
             }
 
             Row(

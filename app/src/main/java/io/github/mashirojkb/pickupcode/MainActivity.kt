@@ -1,6 +1,7 @@
 package io.github.mashirojkb.pickupcode
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -80,6 +81,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
 import io.github.mashirojkb.pickupcode.ui.PickupViewModel
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
@@ -140,6 +142,10 @@ class MainActivity : ComponentActivity() {
                         android.graphics.Color.TRANSPARENT
                     ) { isDark }
                 )
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !isDark
+                    isAppearanceLightNavigationBars = !isDark
+                }
                 onDispose {}
             }
 
@@ -310,6 +316,22 @@ fun PickupMainApp(
     var hasNotificationAccess by remember {
         mutableStateOf(PickupNotificationListenerService.isNotificationAccessEnabled(context))
     }
+    var hasPostNotificationsPermission by remember {
+        mutableStateOf(PickupLiveUpdateManager.hasPostNotificationsPermission(context))
+    }
+    var canPostPromotedNotifications by remember {
+        mutableStateOf(PickupLiveUpdateManager.canPostPromotedNotifications(context))
+    }
+    var canScheduleExactAlarms by remember {
+        mutableStateOf(PickupLiveUpdateManager.canScheduleExactAlarms(context))
+    }
+    var isIgnoringBatteryOptimizations by remember {
+        mutableStateOf(PickupLiveUpdateManager.isIgnoringBatteryOptimizations(context))
+    }
+    var isLiveUpdateActive by remember {
+        mutableStateOf(PickupLiveUpdateManager.isLiveUpdateActive(context))
+    }
+    var hasRequestedPostNotifInSession by rememberSaveable { mutableStateOf(false) }
 
     // 弹窗控制状态
     var activeDetailItem by remember { mutableStateOf<PickupItemEntity?>(null) }
@@ -331,15 +353,18 @@ fun PickupMainApp(
     var onboardingIncludeRestricted by rememberSaveable { mutableStateOf(false) }
     var onboardingIncludeSms by rememberSaveable { mutableStateOf(true) }
     var onboardingIncludeNotification by rememberSaveable { mutableStateOf(true) }
+    var onboardingIncludePostNotifications by rememberSaveable { mutableStateOf(false) }
     val onboardingVisibleSteps = remember(
         onboardingIncludeRestricted,
         onboardingIncludeSms,
-        onboardingIncludeNotification
+        onboardingIncludeNotification,
+        onboardingIncludePostNotifications
     ) {
         buildList {
             if (onboardingIncludeRestricted) add(SmsOnboardingStep.RESTRICTED_SETTINGS)
             if (onboardingIncludeSms) add(SmsOnboardingStep.SMS_PERMISSION)
             if (onboardingIncludeNotification) add(SmsOnboardingStep.NOTIFICATION_ACCESS)
+            if (onboardingIncludePostNotifications) add(SmsOnboardingStep.POST_NOTIFICATIONS)
         }.ifEmpty { listOf(SmsOnboardingStep.SMS_PERMISSION) }
     }
     var awaitingAppInfoReturn by rememberSaveable { mutableStateOf(false) }
@@ -367,6 +392,9 @@ fun PickupMainApp(
         if (onboardingIncludeNotification && !latestSettings.notificationAccessPrompted) {
             viewModel.markNotificationAccessPrompted()
         }
+        if (onboardingIncludePostNotifications && !latestSettings.postNotificationsPrompted) {
+            viewModel.markPostNotificationsPrompted()
+        }
         if (awaitingStationSetupAfterOnboarding) {
             awaitingStationSetupAfterOnboarding = false
             if (!latestSettings.stationCountPrompted) {
@@ -379,14 +407,21 @@ fun PickupMainApp(
         val restrictedState = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
         val needsRestricted = restrictedState == RestrictedSettingsState.RESTRICTED &&
             !hasCompletedRestrictedStepInSession
+        val includePostNotif = fromStartup &&
+            !latestSettings.stationCountPrompted &&
+            !latestSettings.postNotificationsPrompted &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !PickupLiveUpdateManager.hasPostNotificationsPermission(context)
         onboardingIncludeRestricted = needsRestricted ||
             (includeSms && hasCompletedRestrictedStepInSession)
         onboardingIncludeSms = includeSms
         onboardingIncludeNotification = includeNotif
+        onboardingIncludePostNotifications = includePostNotif
         smsOnboardingStepName = when {
             needsRestricted -> SmsOnboardingStep.RESTRICTED_SETTINGS.name
             includeSms -> SmsOnboardingStep.SMS_PERMISSION.name
-            else -> SmsOnboardingStep.NOTIFICATION_ACCESS.name
+            includeNotif -> SmsOnboardingStep.NOTIFICATION_ACCESS.name
+            else -> SmsOnboardingStep.POST_NOTIFICATIONS.name
         }
         awaitingAppInfoReturn = false
         awaitingNotifSettingsReturn = false
@@ -403,6 +438,9 @@ fun PickupMainApp(
         if (includeNotif && !latestSettings.notificationAccessPrompted) {
             viewModel.markNotificationAccessPrompted()
         }
+        if (includePostNotif && !latestSettings.postNotificationsPrompted) {
+            viewModel.markPostNotificationsPrompted()
+        }
         if (fromStartup) {
             awaitingStationSetupAfterOnboarding = !latestSettings.stationCountPrompted
         }
@@ -414,6 +452,58 @@ fun PickupMainApp(
             awaitingNotifSettingsReturn = true
         } else {
             viewModel.showToast("请在系统设置中搜索「通知使用权」开启")
+        }
+    }
+
+    val postNotificationsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasRequestedPostNotifInSession = true
+        val postNow = granted || PickupLiveUpdateManager.hasPostNotificationsPermission(context)
+        hasPostNotificationsPermission = postNow
+        canPostPromotedNotifications = PickupLiveUpdateManager.canPostPromotedNotifications(context)
+        if (postNow) {
+            viewModel.showToast("通知权限已开启")
+            coroutineScope.launch {
+                PickupLiveUpdateManager.syncLiveUpdateSync(context)
+                isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
+            }
+            if (showSmsOnboardingDialog && smsOnboardingStep == SmsOnboardingStep.POST_NOTIFICATIONS) {
+                completeOnboardingAndContinue()
+            }
+        } else {
+            if (showSmsOnboardingDialog && smsOnboardingStep == SmsOnboardingStep.POST_NOTIFICATIONS) {
+                completeOnboardingAndContinue()
+            } else {
+                val activity = context as? Activity
+                val shouldShowRationale = activity != null &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+                        activity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    )
+                if (!shouldShowRationale) {
+                    PickupLiveUpdateManager.openNotificationSettings(context)
+                }
+            }
+        }
+    }
+
+    val requestPostNotificationsPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val activity = context as? Activity
+            val shouldShowRationale = activity != null &&
+                androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                )
+            if (hasRequestedPostNotifInSession && !shouldShowRationale) {
+                PickupLiveUpdateManager.openNotificationSettings(context)
+            } else {
+                postNotificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            hasPostNotificationsPermission = true
         }
     }
 
@@ -429,10 +519,14 @@ fun PickupMainApp(
             viewModel.showToast("短信读取权限已开启")
             val notifNow = PickupNotificationListenerService.isNotificationAccessEnabled(context)
             hasNotificationAccess = notifNow
+            val postNow = PickupLiveUpdateManager.hasPostNotificationsPermission(context)
+            hasPostNotificationsPermission = postNow
             if (showSmsOnboardingDialog && onboardingIncludeNotification && !notifNow) {
                 justGrantedSms = true
                 returnedFromNotifWithoutGrant = false
                 smsOnboardingStepName = SmsOnboardingStep.NOTIFICATION_ACCESS.name
+            } else if (showSmsOnboardingDialog && onboardingIncludePostNotifications && !postNow) {
+                smsOnboardingStepName = SmsOnboardingStep.POST_NOTIFICATIONS.name
             } else {
                 completeOnboardingAndContinue()
             }
@@ -510,19 +604,34 @@ fun PickupMainApp(
 
         val smsNow = checkSmsPermission(context)
         val notifNow = PickupNotificationListenerService.isNotificationAccessEnabled(context)
+        val postNow = PickupLiveUpdateManager.hasPostNotificationsPermission(context)
         hasSmsPermission = smsNow
         hasNotificationAccess = notifNow
+        hasPostNotificationsPermission = postNow
+        canPostPromotedNotifications = PickupLiveUpdateManager.canPostPromotedNotifications(context)
+        canScheduleExactAlarms = PickupLiveUpdateManager.canScheduleExactAlarms(context)
+        isIgnoringBatteryOptimizations = PickupLiveUpdateManager.isIgnoringBatteryOptimizations(context)
+        isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
+        PickupLiveUpdateManager.applyExcludeFromRecents(context, settings.excludeFromRecents)
+
+        val needsPostNotifOnFreshInstall = !settings.stationCountPrompted &&
+            !settings.postNotificationsPrompted &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !postNow
 
         if (!smsNow) {
             openPermissionOnboardingDialog(true, true, !notifNow)
         } else if (!notifNow && !settings.notificationAccessPrompted) {
             openPermissionOnboardingDialog(true, false, true)
+        } else if (needsPostNotifOnFreshInstall) {
+            openPermissionOnboardingDialog(true, false, false)
         } else if (!settings.stationCountPrompted) {
             showStationCountSetupDialog = true
         }
     }
 
     // 每次返回应用刷新短信/通知权限与受限设置状态：自动衔接下一步或收起弹窗
+    val latestSettingsLoaded by rememberUpdatedState(isSettingsLoaded)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -535,6 +644,16 @@ fun PickupMainApp(
                 hasNotificationAccess = notifNow
                 if (!wasNotifGranted && notifNow) {
                     viewModel.showToast("通知读取权限已开启")
+                }
+
+                val postNow = PickupLiveUpdateManager.hasPostNotificationsPermission(context)
+                hasPostNotificationsPermission = postNow
+                canPostPromotedNotifications = PickupLiveUpdateManager.canPostPromotedNotifications(context)
+                canScheduleExactAlarms = PickupLiveUpdateManager.canScheduleExactAlarms(context)
+                isIgnoringBatteryOptimizations = PickupLiveUpdateManager.isIgnoringBatteryOptimizations(context)
+                isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
+                if (latestSettingsLoaded) {
+                    PickupLiveUpdateManager.applyExcludeFromRecents(context, latestSettings.excludeFromRecents)
                 }
 
                 if (smsNow) {
@@ -560,6 +679,7 @@ fun PickupMainApp(
                                 smsOnboardingStepName = when {
                                     onboardingIncludeSms && !smsNow -> SmsOnboardingStep.SMS_PERMISSION.name
                                     onboardingIncludeNotification && !notifNow -> SmsOnboardingStep.NOTIFICATION_ACCESS.name
+                                    onboardingIncludePostNotifications && !postNow -> SmsOnboardingStep.POST_NOTIFICATIONS.name
                                     else -> {
                                         completeOnboardingAndContinue()
                                         smsOnboardingStepName
@@ -577,6 +697,8 @@ fun PickupMainApp(
                                     justGrantedSms = true
                                     returnedFromNotifWithoutGrant = false
                                     smsOnboardingStepName = SmsOnboardingStep.NOTIFICATION_ACCESS.name
+                                } else if (onboardingIncludePostNotifications && !postNow) {
+                                    smsOnboardingStepName = SmsOnboardingStep.POST_NOTIFICATIONS.name
                                 } else {
                                     completeOnboardingAndContinue()
                                 }
@@ -592,10 +714,21 @@ fun PickupMainApp(
                             if (notifNow) {
                                 awaitingNotifSettingsReturn = false
                                 returnedFromNotifWithoutGrant = false
-                                completeOnboardingAndContinue()
+                                if (onboardingIncludePostNotifications && !postNow) {
+                                    smsOnboardingStepName = SmsOnboardingStep.POST_NOTIFICATIONS.name
+                                } else {
+                                    completeOnboardingAndContinue()
+                                }
                             } else if (awaitingNotifSettingsReturn) {
                                 awaitingNotifSettingsReturn = false
                                 returnedFromNotifWithoutGrant = true
+                            }
+                        }
+                        SmsOnboardingStep.POST_NOTIFICATIONS -> {
+                            awaitingAppInfoReturn = false
+                            awaitingNotifSettingsReturn = false
+                            if (postNow) {
+                                completeOnboardingAndContinue()
                             }
                         }
                     }
@@ -606,6 +739,10 @@ fun PickupMainApp(
 
                 if (latestItemsLoaded) {
                     PickupWidgetProvider.notifyWidgetDataChanged(context)
+                    coroutineScope.launch {
+                        PickupLiveUpdateManager.syncLiveUpdateSync(context)
+                        isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
+                    }
                 }
             }
         }
@@ -615,10 +752,13 @@ fun PickupMainApp(
         }
     }
 
-    // 根据待取快递数量与设置页开关（识别规则、身份码跳转链路）实时更新桌面液态玻璃小组件
+    // 根据待取快递数量与设置页开关（识别规则、身份码跳转链路、实况通知与隐藏后台卡片）实时同步
     LaunchedEffect(isItemsLoaded, isSettingsLoaded, items, settings) {
         if (!isItemsLoaded || !isSettingsLoaded) return@LaunchedEffect
+        PickupLiveUpdateManager.applyExcludeFromRecents(context, settings.excludeFromRecents)
         PickupWidgetProvider.notifyWidgetDataChanged(context)
+        PickupLiveUpdateManager.syncLiveUpdateSync(context)
+        isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
     }
 
     val pendingItems = remember(items) {
@@ -924,6 +1064,55 @@ fun PickupMainApp(
                                                 onToggleStationMarkAll = viewModel::setEnableStationMarkAll,
                                                 onToggleWidgetProductRemark = viewModel::setShowWidgetProductRemark,
                                                 onToggleUseOriginalBrandIcons = viewModel::setUseOriginalBrandIcons,
+                                                hasPostNotificationsPermission = hasPostNotificationsPermission,
+                                                canPostPromotedNotifications = canPostPromotedNotifications,
+                                                canScheduleExactAlarms = canScheduleExactAlarms,
+                                                isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+                                                isLiveUpdateActive = isLiveUpdateActive,
+                                                onToggleLiveUpdateEnabled = { enabled ->
+                                                    viewModel.setLiveUpdateEnabled(context, enabled)
+                                                    if (enabled && !hasPostNotificationsPermission) {
+                                                        requestPostNotificationsPermission()
+                                                    }
+                                                },
+                                                onSelectLiveUpdateMode = { mode ->
+                                                    viewModel.setLiveUpdateMode(context, mode)
+                                                },
+                                                onUpdateLiveUpdateSchedule = { startMin, endMin ->
+                                                    viewModel.setLiveUpdateSchedule(context, startMin, endMin)
+                                                },
+                                                onToggleLiveUpdateLockscreenPersistent = { enabled ->
+                                                    viewModel.setLiveUpdateLockscreenPersistent(context, enabled)
+                                                },
+                                                onToggleExcludeFromRecents = { exclude ->
+                                                    viewModel.setExcludeFromRecents(context, exclude)
+                                                },
+                                                onToggleLiveUpdateManualPreview = {
+                                                    if (!isLiveUpdateActive && !hasPostNotificationsPermission) {
+                                                        requestPostNotificationsPermission()
+                                                    } else {
+                                                        viewModel.toggleLiveUpdateManualPreview(
+                                                            context = context,
+                                                            currentlyActive = isLiveUpdateActive,
+                                                            onCompleted = { activeNow ->
+                                                                isLiveUpdateActive = activeNow
+                                                            }
+                                                        )
+                                                    }
+                                                },
+                                                onRequestPostNotificationsPermission = requestPostNotificationsPermission,
+                                                onOpenPromotedNotificationSettings = {
+                                                    PickupLiveUpdateManager.openPromotedNotificationSettings(context)
+                                                },
+                                                onOpenExactAlarmSettings = {
+                                                    PickupLiveUpdateManager.openExactAlarmSettings(context)
+                                                },
+                                                onRequestIgnoreBatteryOptimizations = {
+                                                    PickupLiveUpdateManager.requestIgnoreBatteryOptimizations(context)
+                                                },
+                                                onOpenBackgroundAutoStartSettings = {
+                                                    PickupLiveUpdateManager.openBackgroundAutoStartSettings(context)
+                                                },
                                                 onReorderIdentityCodes = viewModel::reorderIdentityCodes,
                                                 onReorderHomeSections = viewModel::reorderHomeSections,
                                                 onAddStation = viewModel::addStationRule,
@@ -1060,8 +1249,8 @@ fun PickupMainApp(
         )
     }
 
-    // 5. 首次打开权限分步引导弹窗（受限设置解除 → 短信读取 → 通知读取；已全部授权后不再弹出）
-    if (showSmsOnboardingDialog && (!hasSmsPermission || !hasNotificationAccess)) {
+    // 5. 首次打开权限分步引导弹窗（受限设置解除 → 短信读取 → 通知读取 → 实况提醒；已全部授权后不再弹出）
+    if (showSmsOnboardingDialog && (!hasSmsPermission || !hasNotificationAccess || !hasPostNotificationsPermission)) {
         SmsOnboardingPermissionDialog(
             step = smsOnboardingStep,
             visibleSteps = onboardingVisibleSteps,
@@ -1089,7 +1278,8 @@ fun PickupMainApp(
                 }
             },
             onRequestSmsPermission = launchRuntimeSmsRequest,
-            onOpenNotificationAccessSettings = openNotificationSettingsPage
+            onOpenNotificationAccessSettings = openNotificationSettingsPage,
+            onRequestPostNotificationsPermission = requestPostNotificationsPermission
         )
     }
 
