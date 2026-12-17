@@ -30,6 +30,8 @@
   <b>蓝奏云提取码：<code>43tf</code></b>&nbsp;&nbsp;·&nbsp;&nbsp;同时提供 <b>完整版（含离线 OCR）</b> 与 <b>3.34 MB 轻量化版</b>
 </p>
 
+- **Obtainium 自动追更**：已安装 [Obtainium](https://github.com/ImranR98/Obtainium) 的用户可点此 [**一键导入本仓库**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D)（完整版默认匹配主包；如需仅追踪轻量版，可在导入后的「APK 过滤正则」中填 `lite`）。
+  
 <p align="center">
   <a href="#为什么选择取件码">方案对比</a> · <a href="#核心功能">核心功能</a> · <a href="#2-7-款固定尺寸桌面小组件双列--单列--快捷栏全覆盖">桌面小组件</a> · <a href="#4-63-款艺术大师纯矢量应用图标与每日随机轮换">63 款矢量图标</a> · <a href="#安装说明">安装说明</a>
 </p>
