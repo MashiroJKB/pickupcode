@@ -1,3 +1,6 @@
+> [!NOTE]
+> **寻找 iOS 版本？** 本项目仅面向 Android 平台。如果你使用 iPhone，欢迎查看另一位开发者 [@beibianyang886](https://github.com/beibianyang886) 开源的 iOS 取件码应用 **[取件通 · PickupCodes](https://github.com/beibianyang886/pickup-codes)**（支持快捷指令自动识别短信、本机 Vision 截图识码、灵动岛实时活动与桌面小组件，兼容 iOS 16+）。
+
 <div align="center">
   <a href="https://github.com/MashiroJKB/pickupcode/releases">
     <picture>
