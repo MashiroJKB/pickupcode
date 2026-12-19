@@ -28,7 +28,7 @@
   </p>
 
   <p>
-    <b>蓝奏云提取码：<code>43tf</code></b>&nbsp;&nbsp;·&nbsp;&nbsp;提供 <b>完整版（含离线 OCR）</b> 与 <b>3.34 MB 轻量版</b>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><b>Obtainium 一键追更</b></a>
+    <b>蓝奏云提取码：<code>43tf</code></b>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><b>Obtainium 一键追更</b></a>
   </p>
 
   <p>
@@ -122,12 +122,11 @@
 
 | 系统 / ROM | 实况上岛表现 | 说明 |
 | :--- | :--- | :--- |
-| **原生 / 类原生 Android 16+**（Pixel、Nothing OS 等） | **原生支持上岛** | 通过 Android 16 标准 `POST_PROMOTED_NOTIFICATIONS` 接口直出状态栏胶囊与锁屏实况卡片 |
-| **三星 One UI 8+**（Android 16+） | **支持上岛** | 标准 Live Updates 接入状态栏胶囊与锁屏 Now Bar |
-| **OPPO ColorOS 16+ / 一加 OxygenOS 16+ / 真我** | **支持上岛** | 映射至流体云 / 通知岛（需在系统应用通知中允许实况更新） |
-| **小米澎湃 OS 3+**（Android 16+） | **国际版支持 / 国行部分受限** | 国际版兼容标准 Live Updates；国行「超级岛」存在厂商场景白名单，未放行机型自动降级为置顶常驻通知 |
-| **vivo OriginOS 6 / 7**（国行 Android 16/17） | **降级为置顶常驻通知** | 实机验证国行系统默认屏蔽第三方 `POST_PROMOTED_NOTIFICATIONS`（原子岛仅限私有白名单）；定时唤醒与后台刷新仍可用 |
-| **Android 10–15 及其他未开放 ROM** | **降级为置顶常驻通知** | 自动降级为静音置顶常驻通知，下班定时提醒与取完自动收起同样可用 |
+| **原生 / 类原生 Android 16+** | **支持上岛** | 调用标准 `POST_PROMOTED_NOTIFICATIONS` 接口，显示胶囊与锁屏卡片 |
+| **三星 One UI 8+** | **支持上岛** | 标准 Live Updates 接入状态栏胶囊与锁屏 Now Bar |
+| **OPPO ColorOS 16+**<br>**一加 OxygenOS 16+**<br>**真我** | **支持上岛** | 映射至流体云 / 通知岛（需在系统应用通知中允许实况更新） |
+| **小米澎湃 OS 3+** | **国际版支持**<br>**国行不支持** | 国际版支持标准 Live Updates；国行「超级岛」暂不支持，自动降级为常驻通知 |
+| **其他系统** | **降级为常驻通知** | 自动降级为静音置顶通知，定时提醒、后台刷新与取完自动收起均正常可用 |
 
 </details>
 
@@ -226,6 +225,11 @@
 - [RapidOCR](https://github.com/RapidAI/RapidOCR) / PaddleOCR（PP-OCRv4）提供高质量离线文字识别能力
 - [Obtainium](https://github.com/ImranR98/Obtainium) 提供便捷的开源应用自动更新支持
 
+## 相关项目
+
+- **[取件码助手（LSPosed 模块）](https://github.com/O-kai/Xiaomi-HyperOs-pickup-code-grabber)** by [@O-kai](https://github.com/O-kai)：面向已配置 LSPosed 框架的用户，零短信权限提取短信与 App 通知取件码，支持写入小米 / ColorOS 系统待办与桌面小组件。
+- **[取件通 · PickupCodes（iOS 版）](https://github.com/beibianyang886/pickup-codes)** by [@beibianyang886](https://github.com/beibianyang886)：面向 iOS 16+ 的原生开源取件码管理工具，支持快捷指令自动识别短信、本机 Vision 截图识码、灵动岛实时活动与桌面小组件。
+
 ## Star History
 
 如果这个小工具帮你省去了看开屏广告的烦恼，欢迎点一个 Star 支持一下！
@@ -240,4 +244,5 @@
 
 ## 开源协议与免责声明
 
-本项目遵循 [MIT License](LICENSE) 开源。应用纯本地离线运行且不申请任何网络权限，仅供学习交流与日常便捷使用。
+- 本项目遵循 [MIT License](LICENSE) 开源。应用纯本地离线运行且不申请任何网络权限，仅供学习交流与日常便捷使用。
+- **图标风格与知识产权声明**：应用内 63 款桌面图标均为围绕「快递包裹 / 取件码」主题独立绘制的原创纯 XML `VectorDrawable` 矢量图形，仅以各艺术流派与设计风格为灵感致敬，**与任何在世或已故艺术家、设计师及其所属机构均无授权、合作或背书关系**，且不用于任何商业用途。如相关权利人认为某款图标的名称或视觉元素存在不妥之处，请通过 [Issues](https://github.com/MashiroJKB/pickupcode/issues) 联系，作者将在核实后第一时间修改或移除。
