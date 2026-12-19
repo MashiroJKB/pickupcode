@@ -6,7 +6,7 @@
       <img src="docs/logo-light.svg" alt="PickupCode Logo" width="128" />
     </picture>
   </a>
-
+  
   <h1>取件码 · PickupCode</h1>
 
   <p><b>纯本地离线 · 零联网权限 · 免费开源的 Android 取件码管理工具</b></p>
