@@ -21,6 +21,7 @@
     <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/MashiroJKB/pickupcode?style=flat-square&color=64748B" alt="MIT License" /></a>
+    <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/%E9%85%B7%E5%AE%89-%E4%BD%9C%E8%80%85%E4%B8%BB%E9%A1%B5-11AB60?style=flat-square" alt="酷安主页" /></a>
   </p>
 
   <p>
@@ -199,12 +200,13 @@
 ./gradlew testDebugUnitTest
 ```
 
-更多架构与产品细节见 [产品与技术规范（PRD.md）](PRD.md)。如果你有未适配的快递短信模板、国产 ROM 兼容性反馈或功能建议，欢迎提交 [Issue](https://github.com/MashiroJKB/pickupcode/issues) 或 Pull Request。
+更多架构与产品细节见 [产品与技术规范（PRD.md）](PRD.md)。如果你有未适配的快递短信模板、国产 ROM 兼容性反馈或功能建议，欢迎提交 [Issue](https://github.com/MashiroJKB/pickupcode/issues)、Pull Request，或前往作者的 [酷安主页](https://www.coolapk.com/u/10380546) 交流反馈。
 
 ## 致谢
 
 - [RapidOCR](https://github.com/RapidAI/RapidOCR) / PaddleOCR（PP-OCRv4）提供高质量离线文字识别能力
 - [Obtainium](https://github.com/ImranR98/Obtainium) 提供便捷的开源应用自动更新支持
+- [@beibianyang886](https://github.com/beibianyang886) 开发开源 iOS 版 [取件通 · PickupCodes](https://github.com/beibianyang886/pickup-codes)，并感谢对本项目的支持与交流
 
 ## 相关项目
 
