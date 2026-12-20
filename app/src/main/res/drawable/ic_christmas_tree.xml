@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="80"
+    android:viewportHeight="80">
+
+    <!-- 柔和雪地底影 -->
+    <path
+        android:fillColor="#1A2E6F40"
+        android:pathData="M18,71.5 A22,4.5 0 1,1 62,71.5 A22,4.5 0 1,1 18,71.5 Z" />
+
+    <!-- 暖棕树干 -->
+    <path
+        android:fillColor="#8B5A2B"
+        android:pathData="M35.5,58 L44.5,58 C45.2,58 45.8,58.6 45.8,59.3 L45.8,69.5 C45.8,70.5 45,71.3 44,71.3 L36,71.3 C35,71.3 34.2,70.5 34.2,69.5 L34.2,59.3 C34.2,58.6 34.8,58 35.5,58 Z" />
+    <path
+        android:fillColor="#6D4420"
+        android:pathData="M40.5,58 L44.5,58 C45.2,58 45.8,58.6 45.8,59.3 L45.8,69.5 C45.8,70.5 45,71.3 44,71.3 L40.5,71.3 Z" />
+
+    <!-- 底层松枝（深松针绿） -->
+    <path
+        android:fillColor="#245C36"
+        android:pathData="M40,34 L62.5,58.5 C63.8,59.9 62.8,62.2 60.9,62.2 L19.1,62.2 C17.2,62.2 16.2,59.9 17.5,58.5 Z" />
+    <path
+        android:fillColor="#1C4B2B"
+        android:pathData="M40,34 L62.5,58.5 C63.8,59.9 62.8,62.2 60.9,62.2 L40,62.2 Z" />
+
+    <!-- 中层松枝（中松针绿） -->
+    <path
+        android:fillColor="#2E7644"
+        android:pathData="M40,22 L57.8,44.2 C59,45.7 57.9,47.9 56,47.9 L24,47.9 C22.1,47.9 21,45.7 22.2,44.2 Z" />
+    <path
+        android:fillColor="#256238"
+        android:pathData="M40,22 L57.8,44.2 C59,45.7 57.9,47.9 56,47.9 L40,47.9 Z" />
+
+    <!-- 顶层松枝（明快松针绿） -->
+    <path
+        android:fillColor="#3A9054"
+        android:pathData="M40,12.5 L52.6,31 C53.7,32.6 52.5,34.7 50.6,34.7 L29.4,34.7 C27.5,34.7 26.3,32.6 27.4,31 Z" />
+    <path
+        android:fillColor="#2F7A46"
+        android:pathData="M40,12.5 L52.6,31 C53.7,32.6 52.5,34.7 50.6,34.7 L40,34.7 Z" />
+
+    <!-- 克制的柔和丝带光弧 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#66FDE68A"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:pathData="M31.5,30 C37,32.5 43.5,32 48.5,29.2" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#66FDE68A"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:pathData="M26.2,43.5 C34,47.2 46,46.6 53.5,42.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#55BAE6FD"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:pathData="M22.5,56.8 C33,60.5 47,60.2 57.2,56" />
+
+    <!-- 精致小彩球（红 / 金 / 冰蓝，克制点缀） -->
+    <path
+        android:fillColor="#E04343"
+        android:pathData="M35.5,27.5 A2.5,2.5 0 1,1 35.5,32.5 A2.5,2.5 0 1,1 35.5,27.5 Z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M45.5,36.5 A2.6,2.6 0 1,1 45.5,41.7 A2.6,2.6 0 1,1 45.5,36.5 Z" />
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M31,40.5 A2.4,2.4 0 1,1 31,45.3 A2.4,2.4 0 1,1 31,40.5 Z" />
+    <path
+        android:fillColor="#E04343"
+        android:pathData="M49.5,51.5 A2.7,2.7 0 1,1 49.5,56.9 A2.7,2.7 0 1,1 49.5,51.5 Z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M28.5,52.5 A2.6,2.6 0 1,1 28.5,57.7 A2.6,2.6 0 1,1 28.5,52.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M40,49 A2.3,2.3 0 1,1 40,53.6 A2.3,2.3 0 1,1 40,49 Z" />
+
+    <!-- 顶星（暖金五角星） -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M40,4.2 L42.1,8.9 L47.2,9.5 L43.4,13.0 L44.4,18.0 L40,15.4 L35.6,18.0 L36.6,13.0 L32.8,9.5 L37.9,8.9 Z" />
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M40,6.8 L41.1,9.4 L43.8,9.7 L41.8,11.6 L42.3,14.3 L40,12.9 L37.7,14.3 L38.2,11.6 L36.2,9.7 L38.9,9.4 Z" />
+</vector>

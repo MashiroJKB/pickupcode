@@ -452,11 +452,17 @@ fun Modifier.clipAppleIconSquircle(): Modifier = this
  */
 @Composable
 fun LiquidGlassBackdrop(
+    christmasThemeEnabled: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val baseBg = if (isDark) Color(0xFF000000) else Color(0xFFF2F2F7)
+    val baseBg = when {
+        christmasThemeEnabled && isDark -> Color(0xFF0F1724)
+        christmasThemeEnabled -> Color(0xFFECF2F8)
+        isDark -> Color(0xFF000000)
+        else -> Color(0xFFF2F2F7)
+    }
 
     Box(
         modifier = modifier

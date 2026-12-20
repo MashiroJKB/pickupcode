@@ -202,10 +202,11 @@ class PickupLiveUpdateManagerTest {
             sdkInt = 36
         )
         assertFalse(xiaomi.isNativeIslandSupported)
-        assertFalse(xiaomi.useIslandTerminology)
+        assertTrue(xiaomi.useIslandTerminology)
         assertEquals("小米澎湃 OS", xiaomi.romName)
-        assertEquals("未放行", xiaomi.badgeText)
+        assertEquals("待开启", xiaomi.badgeText)
         assertTrue(xiaomi.footerMessage.contains("小米澎湃 OS"))
+        assertTrue(xiaomi.footerMessage.contains("支持灵动岛"))
 
         val pixel = PickupLiveUpdateManager.detectLiveUpdateRomStatus(
             canPostPromotedNotifications = true,

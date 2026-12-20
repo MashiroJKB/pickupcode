@@ -250,7 +250,6 @@ object PickupLiveUpdateManager {
 
         val isKnownWhitelistRestrictedRom = "vivo" in sig || "iqoo" in sig ||
             "honor" in sig || "huawei" in sig || "meizu" in sig
-        val isXiaomiRom = "xiaomi" in sig || "redmi" in sig || "poco" in sig
 
         return when {
             isKnownWhitelistRestrictedRom -> LiveUpdateRomStatus(
@@ -259,14 +258,6 @@ object PickupLiveUpdateManager {
                 useIslandTerminology = false,
                 badgeText = "暂不支持",
                 footerMessage = "当前为${romLabel}系统，不支持第三方应用上岛，将使用常驻通知提醒。",
-                showSystemPromoSettingsButton = true
-            )
-            isXiaomiRom -> LiveUpdateRomStatus(
-                romName = romName,
-                isNativeIslandSupported = false,
-                useIslandTerminology = false,
-                badgeText = "未放行",
-                footerMessage = "当前为${romLabel}系统，国行版本暂未对第三方开放上岛，将自动使用常驻通知提醒。",
                 showSystemPromoSettingsButton = true
             )
             else -> LiveUpdateRomStatus(

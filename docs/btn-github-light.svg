@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 182 40" width="182" height="40" role="img" aria-label="GitHub Release">
-  <rect x="0.5" y="0.5" width="181" height="39" rx="10" fill="#1F2328" stroke="#1F2328" stroke-width="1" />
-  <g transform="translate(18, 11.5)" fill="none" stroke="#FFFFFF" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M8.5,1.5 L8.5,11.2" />
-    <path d="M4.8,7.9 L8.5,11.6 L12.2,7.9" />
-    <path d="M2,13.4 L2,14.4 C2,15.2 2.65,15.85 3.45,15.85 L13.55,15.85 C14.35,15.85 15,15.2 15,14.4 L15,13.4" />
-  </g>
-  <text x="44" y="25" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="600" letter-spacing="0.1">GitHub Release</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 40" width="160" height="40" role="img" aria-label="GitHub Release">
+  <rect x="0.5" y="0.5" width="159" height="39" rx="10" fill="#1F2328" stroke="#1F2328" stroke-width="1" />
+  <g transform="translate(18.13, 11.5)" fill="none" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8.5,1.5 L8.5,11.2" stroke="#FFFFFF" />
+      <path d="M4.8,7.9 L8.5,11.6 L12.2,7.9" stroke="#FFFFFF" />
+      <path d="M2,13.4 L2,14.4 C2,15.2 2.65,15.85 3.45,15.85 L13.55,15.85 C14.35,15.85 15,15.2 15,14.4 L15,13.4" stroke="#FFFFFF" />
+      </g>
+  <text x="92.5" y="20.5" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="600" letter-spacing="0.1">GitHub Release</text>
 </svg>

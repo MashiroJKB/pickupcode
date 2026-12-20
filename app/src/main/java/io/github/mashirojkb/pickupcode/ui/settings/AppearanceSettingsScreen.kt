@@ -133,6 +133,7 @@ fun AppearanceSettingsScreen(
     onToggleWidgetProductRemark: (Boolean) -> Unit,
     onToggleUseOriginalBrandIcons: (Boolean) -> Unit,
     onToggleAutoDeleteScreenshotAfterOcr: (Boolean) -> Unit,
+    onToggleChristmasTheme: (Boolean) -> Unit = {},
     onToggleCainiaoAppBanner: (Boolean) -> Unit,
     onToggleCainiaoBanner: (Boolean) -> Unit,
     onToggleTaobaoBanner: (Boolean) -> Unit,
@@ -530,6 +531,58 @@ fun AppearanceSettingsScreen(
 
                     AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
 
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleChristmasTheme(!settings.christmasThemeEnabled)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            AppleSettingsIconBadge(
+                                icon = AppIcons.AutoAwesome,
+                                containerColor = Color(0xFFD93E3E)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "冬日圣诞主题",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = "开启背景飘雪、圣诞帽与节日空状态装饰",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        LiquidSwitch(
+                            checked = settings.christmasThemeEnabled,
+                            onCheckedChange = { enabled ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleChristmasTheme(enabled)
+                            }
+                        )
+                    }
+
+                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+
                     // 应用桌面图标入口：单行展示当前图标，点击推入 64 款分类二级页
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -628,29 +681,30 @@ fun AppearanceSettingsScreen(
                     .animateItem()
                     .fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    SettingsSectionHeader(title = "身份码/取件码")
-                    if (localIdentityOrder != IdentityCodeType.entries) {
-                        val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-                        Text(
-                            text = "恢复默认",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = blueAccent,
-                            modifier = Modifier
-                                .padding(end = 6.dp, bottom = 6.dp)
-                                .clip(AppleCorners.PillShape)
-                                .appleBounceClick(pressedScale = 0.94f) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onResetIdentityCodeOrder()
-                                }
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                SettingsSectionHeader(
+                    title = "身份码/取件码",
+                    trailing = if (localIdentityOrder != IdentityCodeType.entries) {
+                        {
+                            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+                            Text(
+                                text = "恢复默认",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = blueAccent,
+                                softWrap = false,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(AppleCorners.PillShape)
+                                    .appleBounceClick(pressedScale = 0.94f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onResetIdentityCodeOrder()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    } else {
+                        null
                     }
-                }
+                )
 
                 Column(
                     modifier = Modifier

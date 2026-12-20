@@ -168,7 +168,7 @@ fun AddDesktopWidgetDialog(
                         text = "添加桌面组件",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -178,9 +178,7 @@ fun AddDesktopWidgetDialog(
                             "当前桌面不支持一键固定，请按底部步骤手动添加"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -204,105 +202,111 @@ fun AddDesktopWidgetDialog(
                         modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                     )
                     items.forEach { preset ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(AppleCorners.InnerCardShape)
                                 .background(groupedSurface)
                                 .border(0.6.dp, cardBorder, AppleCorners.InnerCardShape)
-                                .padding(horizontal = 10.dp, vertical = 10.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .width(86.dp)
-                                    .height(64.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(previewCanvasBg)
-                                    .padding(5.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Image(
-                                    painter = painterResource(id = preset.previewRes),
-                                    contentDescription = "${preset.sizeBadge} ${preset.title}预览",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxWidth()
+                                Box(
+                                    modifier = Modifier
+                                        .clip(AppleCorners.PillShape)
+                                        .background(blueAccent.copy(alpha = if (isDark) 0.22f else 0.12f))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = preset.sizeBadge,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = blueAccent,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Text(
+                                    text = preset.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
                                 )
+
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .clip(AppleCorners.PillShape)
+                                        .background(blueAccent)
+                                        .appleBounceClick(pressedScale = 0.92f) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                                appWidgetManager.isRequestPinAppWidgetSupported
+                                            ) {
+                                                val provider = ComponentName(context, preset.providerClass)
+                                                val requested = runCatching {
+                                                    appWidgetManager.requestPinAppWidget(provider, null, null)
+                                                }.getOrDefault(false)
+                                                if (requested) {
+                                                    onFeedbackMessage("已请求添加 ${preset.sizeBadge} ${preset.title}，请在桌面确认")
+                                                } else {
+                                                    onFeedbackMessage("桌面未响应一键固定，请长按桌面空白处手动添加")
+                                                }
+                                            } else {
+                                                onFeedbackMessage("请长按桌面空白处 → 添加组件 → 找到「取件码」")
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "添加",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                        softWrap = false,
+                                        maxLines = 1
+                                    )
+                                }
                             }
 
-                            Spacer(modifier = Modifier.width(10.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = preset.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .width(96.dp)
+                                        .height(60.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(previewCanvasBg)
+                                        .padding(5.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = preset.previewRes),
+                                        contentDescription = "${preset.sizeBadge} ${preset.title}预览",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(AppleCorners.PillShape)
-                                            .background(blueAccent.copy(alpha = if (isDark) 0.22f else 0.12f))
-                                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            text = preset.sizeBadge,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontFeatureSettings = "tnum"
-                                            ),
-                                            color = blueAccent,
-                                            softWrap = false,
-                                            maxLines = 1
-                                        )
-                                    }
                                 }
-                                Spacer(modifier = Modifier.height(3.dp))
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
                                 Text(
                                     text = preset.description,
-                                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 15.sp),
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .clip(AppleCorners.PillShape)
-                                    .background(blueAccent)
-                                    .appleBounceClick(pressedScale = 0.92f) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                                            appWidgetManager.isRequestPinAppWidgetSupported
-                                        ) {
-                                            val provider = ComponentName(context, preset.providerClass)
-                                            val requested = runCatching {
-                                                appWidgetManager.requestPinAppWidget(provider, null, null)
-                                            }.getOrDefault(false)
-                                            if (requested) {
-                                                onFeedbackMessage("已请求添加 ${preset.sizeBadge} ${preset.title}，请在桌面确认")
-                                            } else {
-                                                onFeedbackMessage("桌面未响应一键固定，请长按桌面空白处手动添加")
-                                            }
-                                        } else {
-                                            onFeedbackMessage("请长按桌面空白处 → 添加组件 → 找到「取件码」")
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = "添加",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White,
-                                    softWrap = false,
-                                    maxLines = 1
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }

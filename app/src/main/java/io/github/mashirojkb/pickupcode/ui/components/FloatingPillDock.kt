@@ -1,13 +1,16 @@
 package io.github.mashirojkb.pickupcode.ui.components
 
+import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +42,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -73,6 +78,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -98,6 +104,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.createLiquidGlassRenderEffect
 import io.github.mashirojkb.pickupcode.ui.theme.rememberLiquidGlassRuntimeShader
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -502,6 +509,7 @@ fun HomeBottomFloatingBar(
     currentTab: AppTab,
     selectedCount: Int,
     isShareSelectionMode: Boolean,
+    christmasThemeEnabled: Boolean = false,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
     onQuickAddClick: () -> Unit,
@@ -555,6 +563,7 @@ fun HomeBottomFloatingBar(
                     BottomDockMode.NAV_DOCK -> {
                         LiquidGlassNavigationDock(
                             currentTab = currentTab,
+                            christmasThemeEnabled = christmasThemeEnabled,
                             onSelectTab = onSelectTab,
                             onReselectTab = onReselectTab,
                             onQuickAddClick = onQuickAddClick
@@ -595,6 +604,7 @@ fun HomeBottomFloatingBar(
 @Composable
 private fun LiquidGlassNavigationDock(
     currentTab: AppTab,
+    christmasThemeEnabled: Boolean = false,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
     onQuickAddClick: () -> Unit
@@ -685,7 +695,11 @@ private fun LiquidGlassNavigationDock(
         label = "dock_gear_rotation"
     )
 
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryColor = if (christmasThemeEnabled) {
+        if (isDark) ChristmasThemeColors.DarkPineGreen else ChristmasThemeColors.LightPineGreen
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     val inactiveColor = if (isDark) {
         Color(0xFFE2E8F0).copy(alpha = 0.84f)
     } else {
@@ -1289,6 +1303,7 @@ private fun LiquidGlassNavigationDock(
                 CenterAddCircleButton(
                     isDark = isDark,
                     reducedMotion = reducedMotion,
+                    christmasThemeEnabled = christmasThemeEnabled,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onQuickAddClick()
@@ -1441,9 +1456,12 @@ private fun DockTabItemsRow(
 private fun CenterAddCircleButton(
     isDark: Boolean,
     reducedMotion: Boolean,
+    christmasThemeEnabled: Boolean = false,
     onClick: () -> Unit
 ) {
     val density = LocalDensity.current
+    val hatAnimScope = rememberCoroutineScope()
+    val hatTiltAnim = remember { Animatable(26f) }
     val latestOnClick by rememberUpdatedState(onClick)
     val buttonSizePx = with(density) { CENTER_ADD_SIZE.toPx() }
     val pullLimitPx = buttonSizePx * PULL_LIMIT_RATIO
@@ -1484,9 +1502,17 @@ private fun CenterAddCircleButton(
         }
     }
 
-    val topColor = if (isDark) AppleBlueDark else AppleBlueLight
-    val bottomColor = if (isDark) Color(0xFF0064E0) else Color(0xFF005ED1)
-    val buttonBrush = remember(isDark) {
+    val topColor = when {
+        christmasThemeEnabled -> ChristmasThemeColors.SantaRedTop
+        isDark -> AppleBlueDark
+        else -> AppleBlueLight
+    }
+    val bottomColor = when {
+        christmasThemeEnabled -> ChristmasThemeColors.SantaRedBottom
+        isDark -> Color(0xFF0064E0)
+        else -> Color(0xFF005ED1)
+    }
+    val buttonBrush = remember(isDark, christmasThemeEnabled) {
         Brush.verticalGradient(listOf(topColor, bottomColor))
     }
     val rimBrush = remember {
@@ -1520,20 +1546,9 @@ private fun CenterAddCircleButton(
                 scaleY = if (reducedMotion) 1f else swell * (1f + abs(pullYSpring.value) / buttonSizePx * PULL_STRETCH)
                 translationX = if (reducedMotion) 0f else pullXSpring.value
                 translationY = if (reducedMotion) 0f else pullYSpring.value
-                shadowElevation = (8f + if (reducedMotion) 0f else 4f * liftSpring.value.coerceIn(0f, 1f)).dp.toPx()
-                shape = CircleShape
                 clip = false
-                ambientShadowColor = buttonShadowColor
-                spotShadowColor = buttonShadowColor
             }
-            .clip(CircleShape)
-            .background(brush = buttonBrush)
-            .border(
-                width = 1.dp,
-                brush = rimBrush,
-                shape = CircleShape
-            )
-            .pointerInput(buttonSizePx, reducedMotion) {
+            .pointerInput(buttonSizePx, reducedMotion, christmasThemeEnabled) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
@@ -1576,42 +1591,89 @@ private fun CenterAddCircleButton(
                     if (lastPos.x in -slop..(buttonSizePx + slop) &&
                         lastPos.y in -slop..(buttonSizePx + slop)
                     ) {
+                        if (christmasThemeEnabled && !reducedMotion) {
+                            hatAnimScope.launch {
+                                hatTiltAnim.snapTo(36f)
+                                hatTiltAnim.animateTo(
+                                    targetValue = 26f,
+                                    animationSpec = spring(dampingRatio = 0.42f, stiffness = 420f)
+                                )
+                            }
+                        }
                         latestOnClick()
                     }
                 }
             }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.24f),
-                        Color.Transparent
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    @Suppress("UNUSED_VARIABLE")
+                    val ignored = buttonTick
+                    shadowElevation = (8f + if (reducedMotion) 0f else 4f * liftSpring.value.coerceIn(0f, 1f)).dp.toPx()
+                    shape = CircleShape
+                    clip = false
+                    ambientShadowColor = buttonShadowColor
+                    spotShadowColor = buttonShadowColor
+                }
+                .clip(CircleShape)
+                .background(brush = buttonBrush)
+                .border(
+                    width = 1.dp,
+                    brush = rimBrush,
+                    shape = CircleShape
+                )
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.5f, h * 0.18f),
+                        radius = w * 0.52f
                     ),
-                    center = Offset(w * 0.5f, h * 0.18f),
-                    radius = w * 0.52f
-                ),
-                radius = w * 0.5f
-            )
-            val arm = w * 0.21f
-            val strokePx = 2.9.dp.toPx()
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            drawLine(
-                color = Color.White,
-                start = Offset(cx - arm, cy),
-                end = Offset(cx + arm, cy),
-                strokeWidth = strokePx,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color.White,
-                start = Offset(cx, cy - arm),
-                end = Offset(cx, cy + arm),
-                strokeWidth = strokePx,
-                cap = StrokeCap.Round
+                    radius = w * 0.5f
+                )
+                val arm = w * 0.21f
+                val strokePx = 2.9.dp.toPx()
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                drawLine(
+                    color = Color.White,
+                    start = Offset(cx - arm, cy),
+                    end = Offset(cx + arm, cy),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color.White,
+                    start = Offset(cx, cy - arm),
+                    end = Offset(cx, cy + arm),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        // 冬日圣诞帽：按 50dp 圆按钮顶弧（θ=26°）三点共圆扣戴，锚点锁定帽檐中心 (0.4375, 0.71875)，clip=false 防裁切
+        if (christmasThemeEnabled) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_christmas_santa_hat),
+                contentDescription = null,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = 18.dp, y = (-18.5).dp)
+                    .size(34.dp)
+                    .graphicsLayer {
+                        rotationZ = hatTiltAnim.value
+                        transformOrigin = TransformOrigin(0.4375f, 0.71875f)
+                    }
             )
         }
     }

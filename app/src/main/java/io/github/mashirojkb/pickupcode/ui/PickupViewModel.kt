@@ -549,6 +549,13 @@ class PickupViewModel(
         }
     }
 
+    fun setChristmasThemeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setChristmasThemeEnabled(enabled)
+            showToast(if (enabled) "已开启：冬日圣诞主题" else "已关闭：冬日圣诞主题")
+        }
+    }
+
     fun setDailyRandomAppIcon(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setDailyRandomAppIcon(

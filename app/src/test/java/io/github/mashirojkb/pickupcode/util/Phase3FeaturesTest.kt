@@ -58,6 +58,13 @@ class Phase3FeaturesTest {
         assertEquals(AppShortcutsManager.MAX_SHORTCUTS, normalizedLite.size)
         assertFalse(AppShortcutsManager.ID_SCREENSHOT_OCR in normalizedLite)
         assertEquals(AppShortcutsManager.ID_QUICK_ADD, normalizedLite[0])
+
+        // 支持全部取消（0 项）且重启持久化不回退默认项
+        assertTrue(AppShortcutsManager.normalizeShortcutIds(emptyList(), supportsScreenshotOcr = true).isEmpty())
+        assertTrue(SettingsDataStore.parseAppShortcutIds(null).isNotEmpty())
+        val serializedEmpty = SettingsDataStore.serializeAppShortcutIds(emptyList())
+        assertEquals(AppShortcutsManager.EMPTY_SHORTCUTS_SENTINEL, serializedEmpty)
+        assertTrue(SettingsDataStore.parseAppShortcutIds(serializedEmpty).isEmpty())
     }
 
     @Test

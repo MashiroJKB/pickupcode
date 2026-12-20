@@ -24,6 +24,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -80,6 +81,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -89,6 +91,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
@@ -98,6 +101,7 @@ import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.RollingCounterText
+import io.github.mashirojkb.pickupcode.ui.components.SnowfallBackground
 import io.github.mashirojkb.pickupcode.ui.components.STATION_COLLAPSE_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_EXPAND_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_TRIANGLE_SPRING
@@ -147,6 +151,7 @@ fun HomeScreen(
     useOriginalBrandIcons: Boolean = false,
     identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     isTabActive: Boolean = true,
+    christmasThemeEnabled: Boolean = false,
     hasSmsPermission: Boolean,
     supportsScreenshotOcr: Boolean = true,
     onEnterShareMode: () -> Unit,
@@ -372,6 +377,12 @@ fun HomeScreen(
     val allSelectedForShare = pendingCount > 0 && activeShareSelectedCount == pendingCount
 
     Box(modifier = modifier.fillMaxSize()) {
+        if (christmasThemeEnabled) {
+            SnowfallBackground(
+                isDark = isDark,
+                isActive = isTabActive
+            )
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -465,6 +476,7 @@ fun HomeScreen(
                                         EmptyPickupStateCard(
                                             hasSmsPermission = hasSmsPermission,
                                             supportsScreenshotOcr = supportsScreenshotOcr,
+                                            christmasThemeEnabled = christmasThemeEnabled,
                                             onRequestSmsPermission = onRequestSmsPermission,
                                             onQuickAddClick = onQuickAddClick,
                                             onOpenSmsTroubleshoot = onOpenSmsTroubleshoot
@@ -1433,6 +1445,7 @@ private fun ForwardArrowIcon(
 private fun EmptyPickupStateCard(
     hasSmsPermission: Boolean,
     supportsScreenshotOcr: Boolean = true,
+    christmasThemeEnabled: Boolean = false,
     onRequestSmsPermission: () -> Unit,
     onQuickAddClick: () -> Unit,
     onOpenSmsTroubleshoot: () -> Unit
@@ -1447,19 +1460,41 @@ private fun EmptyPickupStateCard(
             .liquidGlass(cornerRadius = AppleCorners.OuterCard)
             .padding(horizontal = 24.dp, vertical = 28.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(54.dp)
-                .clipAppleIconSquircle()
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-        ) {
-            Icon(
-                imageVector = AppIcons.Security,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp)
-            )
+        if (christmasThemeEnabled) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(72.dp)
+                    .background(
+                        color = if (isDark) {
+                            Color(0xFF52A668).copy(alpha = 0.14f)
+                        } else {
+                            Color(0xFF2E6F40).copy(alpha = 0.09f)
+                        },
+                        shape = CircleShape
+                    )
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_christmas_tree),
+                    contentDescription = null,
+                    modifier = Modifier.size(62.dp)
+                )
+            }
+        } else {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(54.dp)
+                    .clipAppleIconSquircle()
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+            ) {
+                Icon(
+                    imageVector = AppIcons.Security,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(14.dp))

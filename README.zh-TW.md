@@ -4,9 +4,9 @@
 <div align="center">
   <a href="https://github.com/MashiroJKB/pickupcode/releases">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg" />
-      <source media="(prefers-color-scheme: light)" srcset="docs/logo-light.svg" />
-      <img src="docs/logo-light.svg" alt="PickupCode Logo" width="128" />
+      <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg?v=2" />
+      <source media="(prefers-color-scheme: light)" srcset="docs/logo-light.svg?v=2" />
+      <img src="docs/logo-light.svg?v=2" alt="PickupCode Logo" width="128" />
     </picture>
   </a>
 
@@ -27,7 +27,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg" /><img src="docs/btn-github-light.svg" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg" /><img src="docs/btn-lanzou-light.svg" alt="藍奏雲下載（提取碼 43tf）" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg" /><img src="docs/btn-obtainium-light.svg" alt="Obtainium 追更" height="40" /></picture></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg?v=2" /><img src="docs/btn-github-light.svg?v=2" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg?v=2" /><img src="docs/btn-lanzou-light.svg?v=2" alt="藍奏雲下載（提取碼 43tf）" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg?v=2" /><img src="docs/btn-obtainium-light.svg?v=2" alt="Obtainium 追更" height="40" /></picture></a>
   </p>
 
   <p><b>藍奏雲提取碼：</b><code>43tf</code>&nbsp;&nbsp;·&nbsp;&nbsp;完整版（含離線 OCR）與輕量版雙包可選</p>
@@ -43,7 +43,7 @@
 </div>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/cover.png?v=3.8.0" alt="取件碼 PickupCode 封面預覽" width="100%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/cover.png?v=3.8.1" alt="取件碼 PickupCode 封面預覽" width="100%" />
 </p>
 
 平時網購，取件碼常散落在簡訊、App 通知與各家物流頁面裡，走到貨架前打開官方用戶端還得先看開屏廣告。**「取件碼」只專心管取件碼**。支援自訂校園、社區或商辦大樓的快遞房規則，在本機彙整簡訊、通知與離線截圖裡的取件碼，透過桌面小工具一眼看碼核銷，不接入任何廣告或統計 SDK。
@@ -62,7 +62,7 @@
 > **實體斷網級離線安全**：本專案絕不申請 `INTERNET` 連網權限，也不索取定位或相簿儲存權限。[`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) 僅宣告本機簡訊讀取（`READ_SMS` / `RECEIVE_SMS`）與純本機即時通知、定時鬧鐘及忽略電池最佳化所需權限。可選的白名單通知讀取與內嵌 RapidOCR（PP-OCRv4）離線截圖辨識皆 **100% 在本機執行**，所有資料絕不上傳雲端。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/permissions.png?v=3.8.0" alt="極簡權限與零連網聲明" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/permissions.png?v=3.8.1" alt="極簡權限與零連網聲明" width="92%" />
 </p>
 
 ## 核心功能
@@ -78,7 +78,7 @@
 - **智慧歸類、超期預警與核銷**：首頁卡片、編輯視窗與歷史紀錄都能完整換行顯示商品備註，支援超期滯留本機標紅預警（預設 3 天，可自訂）。支援「自動新增驛站」與「誤合併快遞房手動規則拆分」，待分類包裹提供逐筆一鍵歸類；核銷時支援整房「一鍵已取」、批次勾選（點選後頂欄固定）或長按快捷操作。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/home-light-dark.png?v=3.8.0" alt="首頁主介面淺色與深色模式對比" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/home-light-dark.png?v=3.8.1" alt="首頁主介面淺色與深色模式對比" width="92%" />
 </p>
 
 ### 2. 7 款固定尺寸桌面小工具
@@ -90,7 +90,7 @@
 - **固定大圖示捷徑列**：`4×1` 捷徑列、`3×1` 捷徑列（僅保留平台直達大圖示）
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/widgets-4x4-4x2.png?v=3.8.0" alt="多尺寸桌面小工具預覽" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/widgets-4x4-4x2.png?v=3.8.1" alt="多尺寸桌面小工具預覽" width="92%" />
 </p>
 
 ### 3. 15 路主流平台捷徑直達
@@ -99,7 +99,7 @@
 - 身分碼與取件碼入口統一採用純向量極簡條碼角標區分，也可於設定頁開啟「**共用原圖示**」一鍵隱藏角標。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/shortcuts.png?v=3.8.0" alt="平台捷徑入口與自訂排序" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/shortcuts.png?v=3.8.1" alt="平台捷徑入口與自訂排序" width="92%" />
 </p>
 
 ### 4. 63 款藝術大師純向量圖示與每日輪換
@@ -123,17 +123,17 @@
 | **原生 / 類原生 Android 16+** | **支援上島** | 呼叫標準 `POST_PROMOTED_NOTIFICATIONS` 介面，顯示膠囊與鎖定畫面卡片 |
 | **三星 One UI 8+** | **支援上島** | 標準 Live Updates 接入狀態列膠囊與鎖定畫面 Now Bar |
 | **OPPO ColorOS 16+**<br>**一加 OxygenOS 16+**<br>**真我** | **支援上島** | 對應至流體雲 / 通知島（需於系統應用程式通知中允許即時更新） |
-| **小米澎湃 OS 3+** | **國際版支援**<br>**國行不支援** | 國際版支援標準 Live Updates，國行「超級島」暫不支援，自動降級為常駐通知 |
+| **小米澎湃 OS 3+** | **支援動態島** | 升級至 Android 16 後原生支援 Live Updates 動態島提醒 |
 | **其他系統** | **降級為常駐通知** | 自動降級為靜音置頂通知，定時提醒、背景更新與取完自動收合皆正常可用 |
 
 ### 6. 二級分類設定、三語介面、本機備份與規則分享
 
-- **清晰二級設定與三語切換**：收攏為「外觀與版面」「辨識與規則」「通知與背景保活」「資料與備份」「關於與更新」5 大入口，內建 **简体中文 / 繁體中文 / English** 應用程式內即時切換（同步更新桌面小工具與即時通知），並提供一鍵新增桌面小工具引導、桌面長按捷徑（App Shortcuts）設定與控制中心快捷磁磚（Quick Settings Tile）。
+- **清晰二級設定與三語切換**：收攏為「外觀與版面」「辨識與規則」「通知與背景保活」「資料與備份」「關於與更新」5 大入口，內建 **简体中文 / 繁體中文 / English** 應用程式內即時切換（涵蓋全量 63 款大師圖示畫廊、桌面小工具與即時通知），支援一鍵開關**冬日聖誕主題**（輕量飄雪、底欄聖誕帽與空狀態聖誕樹），並提供一鍵新增桌面小工具引導、桌面長按捷徑（App Shortcuts）設定與控制中心快捷磁磚（Quick Settings Tile）。
 - **零權限本機完整 JSON 備份**：基於系統 SAF 檔案選擇器匯出或還原 `pickupcode-backup-YYYYMMDD.json`（不額外申請儲存權限），包含快遞房規則與屏蔽詞，連同全部偏好設定及待取和歷史包裹一併保留，換機或跨版本升級前可一鍵留底。
 - **開箱預設與規則分享**：內建「校園多快遞房 / 社區多驛站」開箱範本，支援自訂關鍵字與屏蔽誤辨識詞，並提供誤合併規則拆分與可解釋模擬測試。設好規則後可匯出純文字口令或本機 QR Code，發給家人、室友或同事掃碼匯入。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/settings-rules.png?v=3.8.0" alt="設定頁顯示與操作及自訂辨識規則" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/settings-rules.png?v=3.8.1" alt="設定頁顯示與操作及自訂辨識規則" width="92%" />
 </p>
 
 ### 7. 隱私脫敏代取長圖與歷史包裹
@@ -142,7 +142,7 @@
 - 已取包裹永久儲存在本機「**歷史包裹**」中，完整顯示商品備註，支援依取件碼、商品備註或快遞房搜尋，隨時一鍵還原或清除。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/share-poster.png?v=3.8.0" alt="隱私脫敏代取分享長圖" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/share-poster.png?v=3.8.1" alt="隱私脫敏代取分享長圖" width="92%" />
 </p>
 
 ## 安裝與更新
@@ -151,8 +151,8 @@
 
 | 版本 | 目前安裝包 | 體積 | 特性說明 |
 | :--- | :--- | :--- | :--- |
-| **完整版（推薦）** | `pickupcode-v3.8.0-full.apk` | 約 34.2 MB | 內含離線 RapidOCR 截圖辨識、63 款大師圖示與 15 路捷徑入口，支援三語介面、本機 JSON 備份及 Android 16 動態島/即時通知（適配 16 KB 記憶體頁） |
-| **輕量版** | `pickupcode-v3.8.0-lite.apk` | 約 3.9 MB | 移除離線 OCR 引擎，體積小巧，其餘功能與完整版完全同步（含簡訊/通知辨識、三語介面、本機 JSON 備份與動態島/即時通知） |
+| **完整版（推薦）** | `pickupcode-v3.8.1-full.apk` | 約 34.2 MB | 內含離線 RapidOCR 截圖辨識、63 款大師圖示與 15 路捷徑入口，支援全端三語、冬日聖誕主題、本機 JSON 備份及 Android 16 動態島/即時通知（適配 16 KB 記憶體頁） |
+| **輕量版** | `pickupcode-v3.8.1-lite.apk` | 約 3.9 MB | 移除離線 OCR 引擎，體積小巧，其餘功能與完整版完全同步（含簡訊/通知辨識、全端三語、冬日聖誕主題、本機 JSON 備份與動態島/即時通知） |
 
 ### 下載與追更管道
 

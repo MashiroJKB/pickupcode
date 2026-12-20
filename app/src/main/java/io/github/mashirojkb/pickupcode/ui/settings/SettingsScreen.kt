@@ -55,7 +55,7 @@ fun SettingsScreen(
     hasNotificationAccess: Boolean = false,
     canPostPromotedNotifications: Boolean = true,
     activeAppIconStyle: AppIconStyle = AppIconStyle.HARA,
-    appVersionName: String = "3.8.0",
+    appVersionName: String = "3.8.1",
     onRequestSmsPermission: () -> Unit,
     onRequestNotificationAccess: () -> Unit = {},
     onOpenSubPage: (SettingsSubPage) -> Unit,

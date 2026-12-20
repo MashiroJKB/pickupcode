@@ -9,10 +9,13 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
@@ -50,32 +53,35 @@ internal data class ShareImagePalette(
 
 object PickupShareHelper {
 
-    internal fun resolveSharePalette(isDark: Boolean): ShareImagePalette =
+    internal fun resolveSharePalette(
+        isDark: Boolean,
+        christmasThemeEnabled: Boolean = false
+    ): ShareImagePalette =
         if (isDark) {
             ShareImagePalette(
-                backgroundColor = 0xFF000000.toInt(),
+                backgroundColor = if (christmasThemeEnabled) 0xFF0F1724.toInt() else 0xFF000000.toInt(),
                 cardFillColor = 0xFF1C1C1E.toInt(),
                 cardBorderColor = 0x16FFFFFF,
                 titleColor = 0xFFFFFFFF.toInt(),
                 stationTitleColor = 0xFFFFFFFF.toInt(),
                 codeColor = 0xFFFFFFFF.toInt(),
                 remarkColor = 0xFF98989F.toInt(),
-                headerPillBgColor = 0xFF173054.toInt(),
-                headerPillTextColor = 0xFFD6E8FF.toInt(),
+                headerPillBgColor = if (christmasThemeEnabled) 0xFF1A3A28.toInt() else 0xFF173054.toInt(),
+                headerPillTextColor = if (christmasThemeEnabled) 0xFFA7E8BC.toInt() else 0xFFD6E8FF.toInt(),
                 countPillBgColor = 0xFF2C2C2E.toInt(),
                 countPillTextColor = 0xFFD1D1D6.toInt()
             )
         } else {
             ShareImagePalette(
-                backgroundColor = 0xFFF2F2F7.toInt(),
+                backgroundColor = if (christmasThemeEnabled) 0xFFECF2F8.toInt() else 0xFFF2F2F7.toInt(),
                 cardFillColor = 0xFFFFFFFF.toInt(),
                 cardBorderColor = 0x0E1C1C1E,
                 titleColor = 0xFF1C1C1E.toInt(),
                 stationTitleColor = 0xFF1C1C1E.toInt(),
                 codeColor = 0xFF1C1C1E.toInt(),
                 remarkColor = 0xFF636366.toInt(),
-                headerPillBgColor = 0xFFE5F1FF.toInt(),
-                headerPillTextColor = 0xFF007AFF.toInt(),
+                headerPillBgColor = if (christmasThemeEnabled) 0xFFE2F2E8.toInt() else 0xFFE5F1FF.toInt(),
+                headerPillTextColor = if (christmasThemeEnabled) 0xFF2E6F40.toInt() else 0xFF007AFF.toInt(),
                 countPillBgColor = 0xFFF2F2F7.toInt(),
                 countPillTextColor = 0xFF48484A.toInt()
             )
@@ -131,7 +137,8 @@ object PickupShareHelper {
         items: List<PickupItemEntity>,
         stationRules: List<StationRule>,
         includeRemarks: Boolean,
-        sortMode: PickupSortMode = PickupSortMode.NAME_ASC
+        sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+        christmasThemeEnabled: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         val groups = groupItemsForShare(items, stationRules, sortMode)
         if (groups.isEmpty()) return@withContext false
@@ -144,13 +151,22 @@ object PickupShareHelper {
         }
         val uiModeNight = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val isDark = uiModeNight == Configuration.UI_MODE_NIGHT_YES
+        val appLanguage = AppLocalizer.getCachedLanguage(context)
+        val santaHatDrawable = if (christmasThemeEnabled) {
+            ContextCompat.getDrawable(context, R.drawable.ic_christmas_santa_hat)
+        } else {
+            null
+        }
 
         val uri = try {
             val bitmap = renderShareBitmap(
                 groups = groups,
                 includeRemarks = includeRemarks,
                 screenWidthDp = screenWidthDp,
-                isDark = isDark
+                isDark = isDark,
+                christmasThemeEnabled = christmasThemeEnabled,
+                santaHatDrawable = santaHatDrawable,
+                appLanguage = appLanguage
             )
             try {
                 val cacheDir = File(context.cacheDir, "shared_images").apply {
@@ -175,10 +191,17 @@ object PickupShareHelper {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newUri(context.contentResolver, "取件码清单图片", uri)
+                clipData = ClipData.newUri(
+                    context.contentResolver,
+                    AppLocalizer.translate("取件码清单图片", appLanguage),
+                    uri
+                )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(sendIntent, "分享取件码图片").apply {
+            val chooser = Intent.createChooser(
+                sendIntent,
+                AppLocalizer.translate("分享取件码图片", appLanguage)
+            ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -195,17 +218,21 @@ object PickupShareHelper {
         groups: List<ShareStationGroup>,
         includeRemarks: Boolean,
         screenWidthDp: Float = 360f,
-        isDark: Boolean = false
+        isDark: Boolean = false,
+        christmasThemeEnabled: Boolean = false,
+        santaHatDrawable: Drawable? = null,
+        appLanguage: AppLanguage = AppLanguage.ZH_CN
     ): Bitmap {
         // 严格对齐主界面 Apple iOS 26 Inset Grouped 视觉语言（浅/深色自动跟随系统）：
-        // - 纯净系统分组背景（#F2F2F7 / #000000），无渐变光晕；
+        // - 纯净系统分组背景（#F2F2F7 / #000000；圣诞主题下为冬日冰蓝灰 #ECF2F8 / 夜蓝黑 #0F1724）；
         // - 纯净分组外卡（#FFFFFF / #1C1C1E，22dp 连续超椭圆圆角 + 0.6dp 发丝描边）；
         // - 左侧 4dp×18dp 快递房识别色标 + 粗体站名 + 右侧中性件数胶囊；
         // - 卡片内无双层套盒、无灰色分隔条，直接以舒适留白排布特粗等宽取件码与备注。
-        val palette = resolveSharePalette(isDark)
+        val palette = resolveSharePalette(isDark = isDark, christmasThemeEnabled = christmasThemeEnabled)
         val width = 1080
         val dp = resolveShareDpScale(width, screenWidthDp)
         val outerPad = 16f * dp
+        val topExtraPad = if (christmasThemeEnabled && santaHatDrawable != null) 8f * dp else 0f
         val cardWidth = width - outerPad * 2f
         val headerHeight = 40f * dp
         val headerGap = 14f * dp
@@ -222,7 +249,7 @@ object PickupShareHelper {
             return if (includeRemarks && item.productName.isNotBlank()) 50f * dp else 32f * dp
         }
 
-        var contentHeight = outerPad + headerHeight + headerGap
+        var contentHeight = outerPad + topExtraPad + headerHeight + headerGap
         groups.forEachIndexed { idx, group ->
             if (idx > 0) contentHeight += groupGap
             val itemsHeight = group.items.sumOf { rowHeightFor(it).toDouble() }.toFloat() +
@@ -253,11 +280,25 @@ object PickupShareHelper {
 
         val headerLeft = outerPad + 2f * dp
         val headerRight = width - outerPad - 2f * dp
-        val titleCenterY = outerPad + headerHeight / 2f
+        val titleCenterY = outerPad + topExtraPad + headerHeight / 2f
         val titleBaseY = titleCenterY - (titlePaint.descent() + titlePaint.ascent()) / 2f
-        canvas.drawText("待取快递清单", headerLeft, titleBaseY, titlePaint)
+        val titleText = AppLocalizer.translate("待取快递清单", appLanguage)
+        canvas.drawText(titleText, headerLeft, titleBaseY, titlePaint)
 
-        val countLabel = "共 $totalCount 件"
+        // 冬日圣诞主题彩蛋：在顶部标题文字左上角斜扣一顶极简矢量圣诞帽（克制不遮挡文字主体）
+        if (christmasThemeEnabled && santaHatDrawable != null) {
+            val hatSizePx = (24f * dp).toInt().coerceAtLeast(16)
+            val titleTopY = titleBaseY + titlePaint.ascent()
+            val hatLeft = (headerLeft - 8f * dp).toInt()
+            val hatTop = (titleTopY - 12f * dp).toInt()
+            canvas.save()
+            canvas.rotate(-18f, hatLeft + hatSizePx * 0.5f, hatTop + hatSizePx * 0.72f)
+            santaHatDrawable.setBounds(hatLeft, hatTop, hatLeft + hatSizePx, hatTop + hatSizePx)
+            santaHatDrawable.draw(canvas)
+            canvas.restore()
+        }
+
+        val countLabel = AppLocalizer.translate("共 $totalCount 件", appLanguage)
         val countTextW = pillTextPaint.measureText(countLabel)
         val countPillPadX = 12f * dp
         val countPillW = countTextW + countPillPadX * 2f
@@ -306,7 +347,7 @@ object PickupShareHelper {
         val outerCornerPx = 22f * dp
         val halfStroke = cardBorderPaint.strokeWidth * 0.5f
 
-        var cursorY = outerPad + headerHeight + headerGap
+        var cursorY = outerPad + topExtraPad + headerHeight + headerGap
         groups.forEach { group ->
             val accentColor = stationAccentColor(group.stationNumber, isDark = isDark).toArgb()
             val itemsHeight = group.items.sumOf { rowHeightFor(it).toDouble() }.toFloat() +
@@ -344,7 +385,7 @@ object PickupShareHelper {
             spinePaint.color = accentColor
             canvas.drawRoundRect(spineRect, spineW / 2f, spineW / 2f, spinePaint)
 
-            val countText = "${group.items.size} 件"
+            val countText = AppLocalizer.translate("${group.items.size} 件", appLanguage)
             pillTextPaint.textSize = 11.5f * dp
             val groupPillPadX = 8f * dp
             val groupPillW = pillTextPaint.measureText(countText) + groupPillPadX * 2f
@@ -365,7 +406,7 @@ object PickupShareHelper {
             val titleStartX = spineRect.right + 8f * dp
             val maxTitleW = (groupPillRect.left - titleStartX - 8f * dp).coerceAtLeast(80f * dp)
             val ellipsizedStation = TextUtils.ellipsize(
-                group.displayName,
+                AppLocalizer.translate(group.displayName, appLanguage),
                 stationTitlePaint,
                 maxTitleW,
                 TextUtils.TruncateAt.END

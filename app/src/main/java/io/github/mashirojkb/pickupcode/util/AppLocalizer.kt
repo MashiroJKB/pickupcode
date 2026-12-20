@@ -162,8 +162,14 @@ object AppLocalizer {
     private fun translateToTraditional(text: String): String {
         TW_EXACT[text]?.let { return it }
         if (!containsCjk(text)) return text
+        if (text.contains(" · ")) {
+            val parts = text.split(" · ")
+            if (parts.size == 2 && (isKnownUiString(parts[0]) || isKnownUiString(parts[1]))) {
+                return "${translateToTraditional(parts[0])} · ${translateToTraditional(parts[1])}"
+            }
+        }
         // 仅转换命中已知 UI 词典、UI 动态模板或应用内置固定术语的文本，不误改用户自填备注/短信正文
-        if (text !in EN_EXACT && !matchesUiPattern(text)) {
+        if (!isKnownUiString(text)) {
             return text
         }
         var result = text
@@ -188,8 +194,17 @@ object AppLocalizer {
                 return transform(match)
             }
         }
+        if (text.contains(" · ")) {
+            val parts = text.split(" · ")
+            if (parts.size == 2 && (isKnownUiString(parts[0]) || isKnownUiString(parts[1]))) {
+                return "${translateToEnglish(parts[0])} · ${translateToEnglish(parts[1])}"
+            }
+        }
         return text
     }
+
+    private fun isKnownUiString(text: String): Boolean =
+        text in TW_EXACT || text in EN_EXACT || matchesUiPattern(text)
 
     private fun containsCjk(s: String): Boolean {
         for (ch in s) {
@@ -240,7 +255,22 @@ object AppLocalizer {
         "身份码/取件码" to "身分碼／取件碼",
         "菜鸟身份码" to "菜鳥身分碼",
         "淘宝身份码" to "淘寶身分碼",
-        "京东身份码" to "京東身分碼"
+        "京东身份码" to "京東身分碼",
+        "冬日圣诞主题" to "冬日聖誕主題",
+        "开启背景飘雪、圣诞帽与节日空状态装饰" to "開啟背景飄雪、聖誕帽與節日空狀態裝飾",
+        "待取快递清单" to "待取快遞清單",
+        "分享取件码图片" to "分享取件碼圖片",
+        "取件码清单图片" to "取件碼清單圖片",
+        // 防止人名/地名中的「里」被单字表误转为「裡」
+        "马西莫·维涅里" to "馬西莫·維涅里",
+        "维克多·瓦萨雷里" to "維克多·瓦薩雷里",
+        "布里奇特·莱利" to "布里奇特·萊利",
+        "里卡多·波菲" to "里卡多·波菲",
+        "古斯塔夫·克里姆特" to "古斯塔夫·克林姆",
+        "瓦西里·康定斯基" to "瓦西里·康丁斯基",
+        "勒内·马格里特" to "勒內·馬格利特",
+        "克里斯托夫妇" to "克里斯托夫婦",
+        "布里洛商业盒子" to "布里洛商業盒子"
     )
 
     private val TW_PHRASE_REPLACEMENTS: List<Pair<String, String>> = listOf(
@@ -474,7 +504,13 @@ object AppLocalizer {
         '骗' to '騙', '骤' to '驟', '骨' to '骨', '高' to '高', '闹' to '鬧', '魅' to '魅', '魔' to '魔',
         '鱼' to '魚', '鲁' to '魯', '鲜' to '鮮', '鸟' to '鳥', '鸣' to '鳴', '鸭' to '鴨', '鸿' to '鴻',
         '麦' to '麥', '麻' to '麻', '黄' to '黃', '黎' to '黎', '黑' to '黑', '默' to '默', '点' to '點',
-        '鼓' to '鼓', '齐' to '齊', '齿' to '齒', '龄' to '齡', '龙' to '龍', '龟' to '龜'
+        '鼓' to '鼓', '齐' to '齊', '齿' to '齒', '龄' to '齡', '龙' to '龍', '龟' to '龜',
+        '蜗' to '蝸', '荧' to '螢', '墙' to '牆', '电' to '電', '钴' to '鈷', '涡' to '渦',
+        '鸦' to '鴉', '锐' to '銳', '竖' to '豎', '鹰' to '鷹', '诞' to '誕', '迈' to '邁',
+        '叠' to '疊', '拼' to '拼', '剪' to '剪', '槽' to '槽', '泳' to '泳', '池' to '池',
+        '绳' to '繩', '裹' to '裹', '凝' to '凝', '燕' to '燕', '墨' to '墨', '漩' to '漩',
+        '萨' to '薩', '乔' to '喬', '勒' to '勒', '达' to '達', '谢' to '謝', '泼' to '潑',
+        '霍' to '霍', '克' to '克', '奥' to '奧', '培' to '培', '弥' to '彌', '隆' to '隆'
     )
 
     private val EN_EXACT: Map<String, String> = mapOf(
@@ -757,7 +793,7 @@ object AppLocalizer {
         "随时测试显示效果" to "Test live reminder appearance anytime",
         "立即上岛" to "Show Now",
         "立即显示" to "Show Now",
-        "通知权限" to "Notification Permission",
+        "通知权限" to "Notifications",
         "开启后才能发送待取提醒" to "Required to post pending parcel reminders",
         "闹钟与提醒权限" to "Exact Alarms & Reminders",
         "确保每天按时弹出提醒" to "Ensures scheduled reminders fire on time",
@@ -783,7 +819,21 @@ object AppLocalizer {
         "• 原生 / 类原生 Android 16+（Pixel、Nothing OS 等）" to "• Stock / AOSP Android 16+ (Pixel, Nothing OS, etc.)",
         "• 三星 One UI 8+" to "• Samsung One UI 8+",
         "• OPPO ColorOS 16+ / 一加 OxygenOS 16+" to "• OPPO ColorOS 16+ / OnePlus OxygenOS 16+",
-        "• 国际版小米澎湃 OS 3+" to "• Global Xiaomi HyperOS 3+",
+        "• 小米澎湃 OS 3+" to "• Xiaomi HyperOS 3+",
+        "小米澎湃 OS" to "Xiaomi HyperOS",
+        "一加 ColorOS / OxygenOS" to "OnePlus ColorOS / OxygenOS",
+        "真我 Realme UI" to "realme UI",
+        "荣耀 MagicOS" to "Honor MagicOS",
+        "华为 HarmonyOS" to "Huawei HarmonyOS",
+        "三星 One UI" to "Samsung One UI",
+        "魅族 Flyme" to "Meizu Flyme",
+        "原生 Android" to "Stock Android",
+        "需安卓 16" to "Android 16+",
+        "已支持" to "Supported",
+        "暂不支持" to "Unsupported",
+        "待开启" to "Setup Needed",
+        "用于灵动岛 / 实况通知及锁屏常驻提醒，静音更新不打扰" to "Used for Live Island / persistent lockscreen reminders with silent updates",
+        "用于灵动岛 / 实况通知，锁屏界面隐藏不显示" to "Used for Live Island / Live Notifications, hidden on lockscreen",
         "通知设置" to "Notification Settings",
         "完成以下两项设置后自动开启" to "Automatically enables after both steps are ready",
         "1. 允许后台高耗电" to "1. Ignore Battery Optimizations",
@@ -1021,27 +1071,196 @@ object AppLocalizer {
         "已开启：识别后自动删除原图" to "Enabled: Auto-Delete OCR Screenshot",
         "已关闭：识别后自动删除原图" to "Disabled: Auto-Delete OCR Screenshot",
 
-        // 63 款大师图标代表名称
+        // 冬日圣诞主题
+        "冬日圣诞主题" to "Winter Christmas Theme",
+        "开启背景飘雪、圣诞帽与节日空状态装饰" to "Snowfall backdrop, Santa hat & festive empty state",
+        "已开启：冬日圣诞主题" to "Enabled: Winter Christmas Theme",
+        "已关闭：冬日圣诞主题" to "Disabled: Winter Christmas Theme",
+
+        // 分享长图与备份错误提示
+        "待取快递清单" to "Pending Parcels",
+        "分享取件码图片" to "Share Pickup Codes Image",
+        "取件码清单图片" to "Pickup Codes Image",
+        "无法写入目标文件" to "Unable to write target file",
+        "无法读取备份文件" to "Unable to read backup file",
+        "备份文件格式无效或版本不受支持" to "Invalid or unsupported backup file format",
+        "蓝奏云密码" to "Lanzou Password",
+        "已选中" to "Selected",
+        "快递房识别规则二维码" to "Station Rules QR Code",
+        "目标快递房已有相同取件码，未重复移动" to "Code already exists in target station",
+
+        // 快捷入口未安装提示
+        "未检测到菜鸟客户端，请先安装后再试" to "Cainiao app not installed",
+        "未检测到淘宝或菜鸟客户端，请先安装后再试" to "Taobao or Cainiao app not installed",
+        "未检测到淘宝客户端，请先安装后再试" to "Taobao app not installed",
+        "未检测到拼多多客户端，请先安装后再试" to "Pinduoduo app not installed",
+        "未检测到京东客户端，请先安装后再试" to "JD app not installed",
+        "未检测到抖音或抖音极速版，请先安装后再试" to "Douyin app not installed",
+        "未检测到小红书客户端" to "Xiaohongshu app not installed",
+        "未检测到得物客户端" to "Dewu app not installed",
+        "未检测到唯品会客户端" to "Vipshop app not installed",
+        "未检测到哔哩哔哩客户端" to "Bilibili app not installed",
+        "未检测到快手或快手极速版" to "Kuaishou app not installed",
+        "未检测到美团客户端" to "Meituan app not installed",
+
+        // 受限设置与首次引导补全
+        "限制" to "Restricted",
+        "已解除限制" to "Unrestricted",
+        "解除设置限制" to "Allow Restricted Settings",
+        "短信权限" to "SMS Access",
+        "已触发系统安全提示，请点「再次前往」\n在应用信息页解除限制后返回即可" to
+            "System security prompt triggered. Tap 'Open Again',\nallow restricted settings in App Info, then return.",
+        "暂未检测到解除，若未找到受限设置\n可先点「直接授权」激活后再前往设置" to
+            "Still restricted. If the option isn't visible yet,\ntap 'Request Now' first to activate it.",
+        "系统已限制弹窗，请点「前往应用信息」\n在「权限 → 短信」中允许读取即可" to
+            "System blocked the prompt. Tap 'Open App Info'\nand enable SMS under Permissions.",
+        "点页面右上角「⋮」更多菜单\n开启「允许受限设置」并验证密码" to
+            "Tap the top-right '⋮' menu\nand enable 'Allow restricted settings'",
+        "在右上角「⋮」或页面最底部\n开启「允许受限设置」并验证密码" to
+            "Find '⋮' at top-right or at the bottom\nand enable 'Allow restricted settings'",
+        "在右上角「⋮」或页面底部菜单\n开启「允许受限设置」并验证密码" to
+            "Find '⋮' at top-right or in the bottom menu\nand enable 'Allow restricted settings'",
+        "点页面右上角菜单并进入设置\n开启「允许受限设置」并验证密码" to
+            "Open the top-right menu into Settings\nand enable 'Allow restricted settings'",
+
+        // 63 款大师图标全量英文名称与风格说明（100% 覆盖）
+        // 1. 平面与工业（15 款）
         "原研哉" to "Kenya Hara",
         "原生牛皮纸箱" to "Natural Kraft Box",
-        "蒙德里安" to "Piet Mondrian",
-        "经典三原色构图" to "Primary Grid Composition",
         "迪特·拉姆斯" to "Dieter Rams",
         "博朗 ET66 工业极简" to "Braun ET66 Minimal",
         "保罗·兰德" to "Paul Rand",
-        "文森特·梵高" to "Vincent van Gogh",
-        "星月夜钴蓝漩涡" to "Starry Night Cobalt",
-        "葛饰北斋" to "Hokusai",
+        "IBM 负空间条纹" to "IBM Negative Stripes",
+        "田中一光" to "Ikko Tanaka",
+        "日本舞踊几何平涂" to "Nihon Buyo Geometry",
+        "福田繁雄" to "Shigeo Fukuda",
+        "正负形反转错觉" to "Figure-Ground Illusion",
+        "佐藤可士和" to "Kashiwa Sato",
+        "红白极简模数格" to "Red-White Modular Grid",
+        "索尔·巴斯" to "Saul Bass",
+        "迷魂记锐利剪纸" to "Vertigo Sharp Cutout",
+        "马西莫·维涅里" to "Massimo Vignelli",
+        "纽约地铁彩线网格" to "NYC Subway Line Grid",
+        "米勒-布罗克曼" to "Josef Müller-Brockmann",
+        "瑞士网格等比阵列" to "Swiss Grid Array",
+        "奥托·艾舍" to "Otl Aicher",
+        "慕尼黑奥运模数线" to "Munich '72 Modular Lines",
+        "埃托雷·索特萨斯" to "Ettore Sottsass",
+        "孟菲斯撞色与颗粒" to "Memphis Pop & Terrazzo",
+        "苏珊·凯尔" to "Susan Kare",
+        "初代 Mac 1-bit 像素" to "Classic Mac 1-bit Pixel",
+        "米尔顿·格拉泽" to "Milton Glaser",
+        "彩虹波浪黑剪影" to "Rainbow Wave Silhouette",
+        "查理·哈珀" to "Charley Harper",
+        "复古硬边几何自然" to "Retro Geometric Wildlife",
+        "维姆·克劳威尔" to "Wim Crouwel",
+        "新字母表网格切槽" to "New Alphabet Grid",
+
+        // 2. 几何与错视（16 款）
+        "蒙德里安" to "Piet Mondrian",
+        "经典三原色构图" to "Primary Grid Composition",
+        "约瑟夫·阿尔伯斯" to "Josef Albers",
+        "向正方形致敬嵌套" to "Homage to the Square",
+        "马列维奇" to "Kazimir Malevich",
+        "至上主义悬浮色块" to "Suprematist Floating Blocks",
+        "瓦西里·康定斯基" to "Wassily Kandinsky",
+        "构图八号点线交响" to "Composition VIII Symphony",
+        "埃尔·利西茨基" to "El Lissitzky",
+        "红楔子构成主义" to "Red Wedge Constructivism",
+        "索尔·勒维特" to "Sol LeWitt",
+        "不完整开放立方体" to "Incomplete Open Cube",
+        "M. C. 埃舍尔" to "M. C. Escher",
+        "彭罗斯不可能立方" to "Penrose Impossible Cube",
+        "维克多·瓦萨雷里" to "Victor Vasarely",
+        "Vega-Nor 光学鼓包" to "Vega-Nor Optical Bulge",
+        "布里奇特·莱利" to "Bridget Riley",
+        "黑白压缩棋盘错视" to "Op-Art Compressed Check",
+        "弗兰克·斯特拉" to "Frank Stella",
+        "量角器荧光彩虹弧" to "Protractor Neon Arcs",
+        "埃尔斯沃斯·凯利" to "Ellsworth Kelly",
+        "红蓝绿无边纯平涂" to "Hard-Edge Color Panels",
+        "丹尼尔·布伦" to "Daniel Buren",
+        "等宽黑白竖条纹" to "Equal Vertical Stripes",
+        "保罗·克利" to "Paul Klee",
+        "塞内西奥低饱拼布" to "Senecio Muted Patchwork",
+        "赫伯特·拜耶" to "Herbert Bayer",
+        "包豪斯原色几何块" to "Bauhaus Primary Blocks",
+        "索尼娅·德劳内" to "Sonia Delaunay",
+        "电棱镜同心彩弧" to "Electric Prism Arcs",
+        "肯尼斯·诺兰" to "Kenneth Noland",
+        "靶心与 V 形色带" to "Target & Chevron Bands",
+
+        // 3. 波普与涂鸦（10 款）
         "安迪·沃霍尔" to "Andy Warhol",
+        "布里洛商业盒子" to "Brillo Pop Carton",
+        "罗伊·利希滕斯坦" to "Roy Lichtenstein",
+        "本戴网点漫画冲击" to "Ben-Day Comic Pop",
         "基思·哈林" to "Keith Haring",
+        "放射短线荧光波普" to "Radiant Neon Pop",
+        "巴斯奎特" to "Jean-Michel Basquiat",
+        "涂鸦叠色三尖皇冠" to "Neo-Expressionist Crown",
         "草间弥生" to "Yayoi Kusama",
+        "明黄透视黑波点" to "Yellow Infinity Dots",
         "村上隆" to "Takashi Murakami",
+        "超扁平彩虹太阳花" to "Superflat Rainbow Flower",
         "朱利安·奥培" to "Julian Opie",
+        "粗黑轮廓高明平涂" to "Bold Outline Flat Pop",
+        "谢泼德·费尔雷" to "Shepard Fairey",
+        "Hope 四色硬边套印" to "Hope Quad-Tone Print",
         "班克西" to "Banksy",
+        "黑白模版与红气球" to "Stencil & Red Balloon",
+        "大卫·霍克尼" to "David Hockney",
+        "加州泳池白色水花" to "California Pool Splash",
+
+        // 4. 色域与超现实（12 款）
+        "亨利·马蒂斯" to "Henri Matisse",
+        "蜗牛剪纸螺旋拼贴" to "The Snail Cut-Out Spiral",
+        "马克·罗斯科" to "Mark Rothko",
+        "橙红黄羽化色域" to "Warm Feathered Color Field",
+        "伊夫·克莱因" to "Yves Klein",
+        "纯正国际克莱因蓝" to "International Klein Blue",
+        "乔治·莫兰迪" to "Giorgio Morandi",
+        "灰绿燕麦低饱静物" to "Muted Sage & Oat Still Life",
+        "巴勃罗·毕加索" to "Pablo Picasso",
+        "三乐师立体主义拼贴" to "Three Musicians Cubism",
+        "勒内·马格里特" to "René Magritte",
+        "蓝天白云与青苹果" to "Blue Sky & Green Apple",
+        "爱德华·霍普" to "Edward Hopper",
+        "夜鹰冷暗暖光切角" to "Nighthawks Light & Shadow",
+        "胡安·米罗" to "Joan Miró",
+        "极简蓝底诗意点线" to "Poetic Lines on Cobalt",
+        "萨尔瓦多·达利" to "Salvador Dalí",
+        "软化熔融垂坠箱体" to "Melting Surreal Parcel",
+        "克里斯托夫妇" to "Christo & Jeanne-Claude",
+        "银蓝包裹红十字绳" to "Wrapped Parcel & Red Cord",
+        "詹姆斯·特瑞尔" to "James Turrell",
+        "天空空间发光天窗" to "Skyspace Luminous Aperture",
+        "杰夫·昆斯" to "Jeff Koons",
+        "气球狗电镀镜面" to "Mirror Chrome Balloon",
+
+        // 5. 建筑与空间（5 款）
+        "里卡多·波菲" to "Ricardo Bofill",
+        "红墙纪念碑谷阶梯" to "La Muralla Roja Steps",
+        "路易斯·巴拉甘" to "Luis Barragán",
+        "吉拉迪洋红暖黄影" to "Casa Gilardi Magenta",
         "安藤忠雄" to "Tadao Ando",
+        "清水混凝土光十字" to "Concrete Church of Light",
+        "勒·柯布西耶" to "Le Corbusier",
+        "萨伏伊白盒长条窗" to "Villa Savoye Ribbon Box",
+        "百水先生" to "Hundertwasser",
+        "波浪彩块金色圆顶" to "Wavy Blocks & Gold Dome",
+
+        // 6. 东方与经典（5 款）
+        "葛饰北斋" to "Katsushika Hokusai",
+        "神奈川普鲁士蓝浪" to "Great Wave Prussian Blue",
         "吴冠中" to "Wu Guanzhong",
+        "双燕留白水墨朱印" to "Twin Swallows Ink & Seal",
         "古斯塔夫·克里姆特" to "Gustav Klimt",
-        "阿尔丰斯·穆夏" to "Alphonse Mucha"
+        "黑金几何马赛克" to "Black & Gold Mosaic",
+        "阿尔丰斯·穆夏" to "Alphonse Mucha",
+        "新艺术粉彩金光环" to "Art Nouveau Pastel Halo",
+        "文森特·梵高" to "Vincent van Gogh",
+        "星月夜钴蓝漩涡" to "Starry Night Cobalt Swirl"
     )
 
     private val EN_PATTERNS: List<Pair<Regex, (MatchResult) -> String>> = listOf(
@@ -1100,6 +1319,38 @@ object AppLocalizer {
         Regex("""^将取件码\s+(.+)\s+移至目标快递房$""") to { m -> "Move code ${m.groupValues[1]} to target station" },
         Regex("""^将当前\s*(\d+)\s*件待分类快递统一移至目标快递房$""") to { m -> "Move ${m.groupValues[1]} unclassified parcels to target station" },
         Regex("""^识别商品备注：(.+)$""") to { m -> "Item remark: ${m.groupValues[1]}" },
-        Regex("""^移除：(.+)$""") to { m -> "Remove: ${m.groupValues[1]}" }
+        Regex("""^移除：(.+)$""") to { m -> "Remove: ${m.groupValues[1]}" },
+        Regex("""^共\s*(\d+)\s*件$""") to { m -> "${m.groupValues[1]} items" },
+        Regex("""^当前系统\s*·\s*(.+)$""") to { m -> "System · ${translateToEnglish(m.groupValues[1])}" },
+        Regex("""^当前(.+?)系统低于 Android 16，暂不支持第三方灵动岛，将使用常驻通知提醒。$""") to { m ->
+            "${translateToEnglish(m.groupValues[1].trim())} is below Android 16; Live Island unavailable, using persistent notification."
+        },
+        Regex("""^当前(.+?)系统已支持灵动岛，状态栏仅显示待取件数，点开可查看取件码。$""") to { m ->
+            "${translateToEnglish(m.groupValues[1].trim())} supports Live Island; status bar shows pending count, tap to view codes."
+        },
+        Regex("""^当前为(.+?)系统，不支持第三方应用上岛，将使用常驻通知提醒。$""") to { m ->
+            "${translateToEnglish(m.groupValues[1].trim())} restricts third-party Live Island; using persistent notification."
+        },
+        Regex("""^当前(.+?)系统支持灵动岛，请在系统通知设置中允许「实况更新」。$""") to { m ->
+            "${translateToEnglish(m.groupValues[1].trim())} supports Live Island; allow Live Updates in system notification settings."
+        },
+        Regex("""^智能解析成功：提取\s*(\d+)\s*个取件码$""") to { m -> "Parsed ${m.groupValues[1]} pickup code(s)" },
+        Regex("""^截图识别成功：提取\s*(\d+)\s*个取件码$""") to { m -> "OCR extracted ${m.groupValues[1]} pickup code(s)" },
+        Regex("""^已添加取件码\s+(.+)$""") to { m -> "Added code ${m.groupValues[1]}" },
+        Regex("""^取件码\s+(.+)\s+已在待取列表中$""") to { m -> "Code ${m.groupValues[1]} is already in pending list" },
+        Regex("""^已配置\s*(\d+)\s*个快递房识别规则$""") to { m -> "Configured ${m.groupValues[1]} station rules" },
+        Regex("""^已套用「(.+)」$""") to { m -> "Applied \"${translateToEnglish(m.groupValues[1])}\"" },
+        Regex("""^已删除取件码\s+(.+)$""") to { m -> "Deleted code ${m.groupValues[1]}" },
+        Regex("""^已删除\s*(\d+)\s*条取件码$""") to { m -> "Deleted ${m.groupValues[1]} pickup code(s)" },
+        Regex("""^已清空\s*(\d+)\s*条历史包裹$""") to { m -> "Cleared ${m.groupValues[1]} archived record(s)" },
+        Regex("""^已将\s+(.+)\s+移至「(.+)」$""") to { m -> "Moved ${m.groupValues[1]} to ${translateToEnglish(m.groupValues[2])}" },
+        Regex("""^已将\s*(\d+)\s*件待分类快递移至「(.+)」$""") to { m -> "Moved ${m.groupValues[1]} parcel(s) to ${translateToEnglish(m.groupValues[2])}" },
+        Regex("""^已保存商品备注：(.+)$""") to { m -> "Saved remark: ${m.groupValues[1]}" },
+        Regex("""^该快递房已存在取件码\s+(.+)$""") to { m -> "Code ${m.groupValues[1]} already exists in this station" },
+        Regex("""^已更新取件码：(.+)$""") to { m -> "Updated code: ${m.groupValues[1]}" },
+        Regex("""^已归入\s+(.+)$""") to { m -> "Assigned to ${translateToEnglish(m.groupValues[1])}" },
+        Regex("""^已复制密码\s+(.+)，未检测到浏览器$""") to { m -> "Copied code ${m.groupValues[1]}; no browser app found" },
+        Regex("""^导出失败：(.+)$""") to { m -> "Export failed: ${translateToEnglish(m.groupValues[1])}" },
+        Regex("""^恢复失败：(.+)$""") to { m -> "Restore failed: ${translateToEnglish(m.groupValues[1])}" }
     )
 }

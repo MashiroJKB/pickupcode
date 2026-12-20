@@ -170,6 +170,7 @@ data class AppSettings(
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
     val autoDeleteScreenshotAfterOcr: Boolean = false,
+    val christmasThemeEnabled: Boolean = true,
     val dailyRandomAppIcon: Boolean = false,
     val lastDailyIconRotateDate: String = "",
     val liveUpdateEnabled: Boolean = true,
@@ -187,7 +188,7 @@ data class AppSettings(
     val autoMarkPickedUpOnDoneNotification: Boolean = false,
     val includeSmsAppNotifications: Boolean = false,
     val appLanguage: AppLanguage = AppLanguage.ZH_CN,
-    val appShortcutIds: List<String> = emptyList(),
+    val appShortcutIds: List<String> = io.github.mashirojkb.pickupcode.util.AppShortcutsManager.defaultShortcutIds(),
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules(),
     val excludedCodeTokens: List<String> = emptyList()
@@ -244,6 +245,7 @@ class SettingsDataStore(private val context: Context) {
         val showWidgetProductRemark = prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] ?: true
         val useOriginalBrandIcons = prefs[KEY_USE_ORIGINAL_BRAND_ICONS] ?: false
         val autoDeleteScreenshotAfterOcr = prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] ?: false
+        val christmasThemeEnabled = prefs[KEY_CHRISTMAS_THEME_ENABLED] ?: true
         val dailyRandomAppIcon = prefs[KEY_DAILY_RANDOM_APP_ICON] ?: false
         val lastDailyIconRotateDate = prefs[KEY_LAST_DAILY_ICON_ROTATE_DATE].orEmpty()
         val liveUpdateEnabled = prefs[KEY_LIVE_UPDATE_ENABLED] ?: true
@@ -296,6 +298,7 @@ class SettingsDataStore(private val context: Context) {
             showWidgetProductRemark = showWidgetProductRemark,
             useOriginalBrandIcons = useOriginalBrandIcons,
             autoDeleteScreenshotAfterOcr = autoDeleteScreenshotAfterOcr,
+            christmasThemeEnabled = christmasThemeEnabled,
             dailyRandomAppIcon = dailyRandomAppIcon,
             lastDailyIconRotateDate = lastDailyIconRotateDate,
             liveUpdateEnabled = liveUpdateEnabled,
@@ -498,6 +501,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] = p.showWidgetProductRemark
             prefs[KEY_USE_ORIGINAL_BRAND_ICONS] = p.useOriginalBrandIcons
             prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] = p.autoDeleteScreenshotAfterOcr
+            prefs[KEY_CHRISTMAS_THEME_ENABLED] = p.christmasThemeEnabled
             prefs[KEY_LIVE_UPDATE_ENABLED] = p.liveUpdateEnabled
             prefs[KEY_LIVE_UPDATE_MODE] = p.liveUpdateMode.key
             prefs[KEY_LIVE_UPDATE_START_MINUTE] = p.liveUpdateStartMinute.coerceIn(0, 1439)
@@ -635,6 +639,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setAutoDeleteScreenshotAfterOcr(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] = enabled
+        }
+    }
+
+    suspend fun setChristmasThemeEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_CHRISTMAS_THEME_ENABLED] = enabled
         }
     }
 
@@ -891,6 +901,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_WIDGET_PRODUCT_REMARK = booleanPreferencesKey("show_widget_product_remark")
         private val KEY_USE_ORIGINAL_BRAND_ICONS = booleanPreferencesKey("use_original_brand_icons")
         private val KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR = booleanPreferencesKey("auto_delete_screenshot_after_ocr_v1")
+        private val KEY_CHRISTMAS_THEME_ENABLED = booleanPreferencesKey("christmas_theme_enabled_v1")
         private val KEY_DAILY_RANDOM_APP_ICON = booleanPreferencesKey("daily_random_app_icon_v1")
         private val KEY_LAST_DAILY_ICON_ROTATE_DATE = stringPreferencesKey("last_daily_icon_rotate_date_v1")
         private val KEY_LIVE_UPDATE_ENABLED = booleanPreferencesKey("live_update_enabled_v1")
@@ -1010,12 +1021,24 @@ class SettingsDataStore(private val context: Context) {
             normalizeIdentityCodeOrder(order).joinToString(",") { it.name }
 
         internal fun parseAppShortcutIds(raw: String?): List<String> {
-            if (raw.isNullOrBlank()) return emptyList()
-            return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (raw == null) {
+                return io.github.mashirojkb.pickupcode.util.AppShortcutsManager.defaultShortcutIds()
+            }
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed == io.github.mashirojkb.pickupcode.util.AppShortcutsManager.EMPTY_SHORTCUTS_SENTINEL) {
+                return emptyList()
+            }
+            return trimmed.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         }
 
-        internal fun serializeAppShortcutIds(ids: List<String>): String =
-            ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")
+        internal fun serializeAppShortcutIds(ids: List<String>): String {
+            val cleaned = ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            return if (cleaned.isEmpty()) {
+                io.github.mashirojkb.pickupcode.util.AppShortcutsManager.EMPTY_SHORTCUTS_SENTINEL
+            } else {
+                cleaned.joinToString(",")
+            }
+        }
 
         private val CHINESE_NUMERALS = mapOf(
             1 to "一",

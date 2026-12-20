@@ -22,6 +22,7 @@ data class AppShortcutOption(
 object AppShortcutsManager {
 
     const val MAX_SHORTCUTS = 4
+    const val EMPTY_SHORTCUTS_SENTINEL = "__NONE__"
 
     const val ID_SCREENSHOT_OCR = "shortcut_screenshot_ocr"
     const val ID_QUICK_ADD = "shortcut_quick_add"
@@ -67,8 +68,7 @@ object AppShortcutsManager {
         supportsScreenshotOcr: Boolean = ScreenshotOcrHelper.isSupported
     ): List<String> {
         val validIds = availableOptions(supportsScreenshotOcr).map { it.id }.toSet()
-        val filtered = selectedIds.filter { it in validIds }.distinct().take(MAX_SHORTCUTS)
-        return filtered.ifEmpty { defaultShortcutIds(supportsScreenshotOcr) }
+        return selectedIds.filter { it in validIds }.distinct().take(MAX_SHORTCUTS)
     }
 
     fun syncDynamicShortcuts(
@@ -126,7 +126,12 @@ object AppShortcutsManager {
         }
 
         runCatching {
-            ShortcutManagerCompat.setDynamicShortcuts(appContext, shortcuts)
+            if (shortcuts.isEmpty()) {
+                ShortcutManagerCompat.setDynamicShortcuts(appContext, emptyList())
+                ShortcutManagerCompat.removeAllDynamicShortcuts(appContext)
+            } else {
+                ShortcutManagerCompat.setDynamicShortcuts(appContext, shortcuts)
+            }
         }
     }
 }

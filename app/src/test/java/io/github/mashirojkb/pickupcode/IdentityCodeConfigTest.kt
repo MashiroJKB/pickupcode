@@ -951,5 +951,50 @@ class IdentityCodeConfigTest {
         assertEquals("冰糖橙 5斤装", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("冰糖橙 5斤装", zhTw))
         assertEquals("冰糖橙 5斤装", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("冰糖橙 5斤装", en))
         assertEquals("J6-3-7038", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("J6-3-7038", en))
+
+        // 63 款应用图标画廊（流派 + 63 位大师名称 + 63 条副标题）在英文模式下 100% 无中文残留
+        val cjkRegex = Regex("[\\u4E00-\\u9FFF]")
+        io.github.mashirojkb.pickupcode.util.AppIconCategory.entries.forEach { cat ->
+            val enCat = io.github.mashirojkb.pickupcode.util.AppLocalizer.translate(cat.title, en)
+            assertFalse("Category ${cat.name} not translated: $enCat", cjkRegex.containsMatchIn(enCat))
+        }
+        AppIconStyle.entries.forEach { style ->
+            val enName = io.github.mashirojkb.pickupcode.util.AppLocalizer.translate(style.displayName, en)
+            val enSub = io.github.mashirojkb.pickupcode.util.AppLocalizer.translate(style.subtitle, en)
+            assertFalse("Icon ${style.name} name not translated: $enName", cjkRegex.containsMatchIn(enName))
+            assertFalse("Icon ${style.name} subtitle not translated: $enSub", cjkRegex.containsMatchIn(enSub))
+        }
+        // 人名中的「里」在繁体中文下不误转为「裡」
+        assertEquals("馬西莫·維涅里", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("马西莫·维涅里", zhTw))
+        assertEquals("里卡多·波菲", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("里卡多·波菲", zhTw))
+        // 英文模式下支持通过英文艺术家名与风格词搜索画廊
+        val enSearch = filterAppIcons(selectedCategory = null, query = "Starry Night", language = en)
+        assertTrue(AppIconStyle.VANGOGH in enSearch)
+    }
+
+    @Test
+    fun `validates winter christmas theme defaults, backup round-trip, snowfall and share palette`() {
+        val defaults = io.github.mashirojkb.pickupcode.data.local.AppSettings()
+        assertTrue(defaults.christmasThemeEnabled)
+
+        val jsonOff = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.serialize(
+            settings = defaults.copy(christmasThemeEnabled = false),
+            items = emptyList()
+        )
+        val restoredOff = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.parse(jsonOff)
+        org.junit.Assert.assertNotNull(restoredOff)
+        assertFalse(restoredOff!!.preferences.christmasThemeEnabled)
+
+        val particles = io.github.mashirojkb.pickupcode.ui.components.createSnowParticles(count = 30)
+        assertEquals(30, particles.size)
+        assertEquals(6, particles.count { it.isSixPointFlake })
+
+        val normalLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = false, christmasThemeEnabled = false)
+        val xmasLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = false, christmasThemeEnabled = true)
+        assertNotEquals(normalLight.backgroundColor, xmasLight.backgroundColor)
+        assertEquals(0xFFECF2F8.toInt(), xmasLight.backgroundColor)
+
+        val xmasDark = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = true, christmasThemeEnabled = true)
+        assertEquals(0xFF0F1724.toInt(), xmasDark.backgroundColor)
     }
 }

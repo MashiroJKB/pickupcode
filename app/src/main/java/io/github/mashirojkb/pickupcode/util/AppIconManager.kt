@@ -485,7 +485,8 @@ enum class AppIconStyle(
 
 internal fun filterAppIcons(
     selectedCategory: AppIconCategory?,
-    query: String
+    query: String,
+    language: AppLanguage = AppLanguage.ZH_CN
 ): List<AppIconStyle> {
     val keyword = query.trim()
     return AppIconStyle.entries.filter { style ->
@@ -494,7 +495,12 @@ internal fun filterAppIcons(
             style.displayName.contains(keyword, ignoreCase = true) ||
             style.subtitle.contains(keyword, ignoreCase = true) ||
             style.category.title.contains(keyword, ignoreCase = true) ||
-            style.name.contains(keyword, ignoreCase = true)
+            style.name.contains(keyword, ignoreCase = true) ||
+            (language != AppLanguage.ZH_CN && (
+                AppLocalizer.translate(style.displayName, language).contains(keyword, ignoreCase = true) ||
+                    AppLocalizer.translate(style.subtitle, language).contains(keyword, ignoreCase = true) ||
+                    AppLocalizer.translate(style.category.title, language).contains(keyword, ignoreCase = true)
+                ))
         matchesCategory && matchesQuery
     }
 }

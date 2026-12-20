@@ -453,8 +453,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.8.0" }
-        }.getOrDefault("3.8.0")
+            info.versionName.orEmpty().ifBlank { "3.8.1" }
+        }.getOrDefault("3.8.1")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -1264,7 +1264,7 @@ fun PickupMainApp(
                     }
                 }
         ) {
-            LiquidGlassBackdrop {
+            LiquidGlassBackdrop(christmasThemeEnabled = settings.christmasThemeEnabled) {
                 val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val reducedMotion = rememberReducedMotionEnabled()
@@ -1381,6 +1381,7 @@ fun PickupMainApp(
                                                 useOriginalBrandIcons = settings.useOriginalBrandIcons,
                                                 identityCodeOrder = settings.identityCodeOrder,
                                                 isTabActive = currentTab == AppTab.HOME,
+                                                christmasThemeEnabled = settings.christmasThemeEnabled,
                                                 hasSmsPermission = hasSmsPermission,
                                                 supportsScreenshotOcr = ScreenshotOcrHelper.isSupported,
                                                 onEnterShareMode = {
@@ -1472,6 +1473,7 @@ fun PickupMainApp(
                     currentTab = currentTab,
                     selectedCount = activeSelectedCount,
                     isShareSelectionMode = isShareSelectionMode,
+                    christmasThemeEnabled = settings.christmasThemeEnabled,
                     onSelectTab = navigateToTab,
                     onReselectTab = { tab ->
                         scrollToTopJob?.cancel()
@@ -1556,6 +1558,7 @@ fun PickupMainApp(
                         onToggleWidgetProductRemark = viewModel::setShowWidgetProductRemark,
                         onToggleUseOriginalBrandIcons = viewModel::setUseOriginalBrandIcons,
                         onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
+                        onToggleChristmasTheme = viewModel::setChristmasThemeEnabled,
                         onToggleCainiaoAppBanner = viewModel::setShowCainiaoAppIdentityBanner,
                         onToggleCainiaoBanner = viewModel::setShowCainiaoIdentityBanner,
                         onToggleTaobaoBanner = viewModel::setShowTaobaoIdentityBanner,
@@ -1980,7 +1983,8 @@ fun PickupMainApp(
                         items = dialogShareItems,
                         stationRules = settings.stationRules,
                         includeRemarks = includeRemarks,
-                        sortMode = settings.pickupSortMode
+                        sortMode = settings.pickupSortMode,
+                        christmasThemeEnabled = settings.christmasThemeEnabled
                     )
                     isGeneratingShareImage = false
                     shareDialogShouldDismiss = true

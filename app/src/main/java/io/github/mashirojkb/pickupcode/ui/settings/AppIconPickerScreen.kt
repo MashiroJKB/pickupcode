@@ -80,8 +80,10 @@ import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.scrollEdgeFade
 import io.github.mashirojkb.pickupcode.util.AppIconCategory
 import io.github.mashirojkb.pickupcode.util.AppIconStyle
+import io.github.mashirojkb.pickupcode.util.LocalAppLanguage
 import io.github.mashirojkb.pickupcode.util.filterAppIcons
 import io.github.mashirojkb.pickupcode.util.groupAppIconsByCategory
+import io.github.mashirojkb.pickupcode.util.l10n
 import io.github.mashirojkb.pickupcode.util.pickNextRandomAppIconStyle
 import kotlinx.coroutines.launch
 
@@ -113,9 +115,10 @@ fun AppIconPickerScreen(
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
+    val appLanguage = LocalAppLanguage.current
     val galleryListState = rememberLazyListState()
-    val filteredIcons = remember(selectedCategory, searchQuery) {
-        filterAppIcons(selectedCategory = selectedCategory, query = searchQuery)
+    val filteredIcons = remember(selectedCategory, searchQuery, appLanguage) {
+        filterAppIcons(selectedCategory = selectedCategory, query = searchQuery, language = appLanguage)
     }
     val groupedSections = remember(filteredIcons) {
         groupAppIconsByCategory(filteredIcons)
@@ -677,7 +680,7 @@ private fun AppIconLivePreviewCard(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "${previewStyle.category.title} · ${previewStyle.subtitle}",
+                    text = "${l10n(previewStyle.category.title)} · ${l10n(previewStyle.subtitle)}",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

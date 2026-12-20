@@ -544,7 +544,7 @@ fun LiveUpdateCompatDialog(
                         "• 原生 / 类原生 Android 16+（Pixel、Nothing OS 等）",
                         "• 三星 One UI 8+",
                         "• OPPO ColorOS 16+ / 一加 OxygenOS 16+",
-                        "• 国际版小米澎湃 OS 3+"
+                        "• 小米澎湃 OS 3+"
                     ).forEach { line ->
                         Text(
                             text = line,
@@ -880,7 +880,7 @@ fun AppShortcutsConfigDialog(
                             .appleBounceClick(pressedScale = 0.98f) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 currentSelection = if (isChecked) {
-                                    if (currentSelection.size > 1) currentSelection - option.id else currentSelection
+                                    currentSelection - option.id
                                 } else {
                                     if (currentSelection.size < io.github.mashirojkb.pickupcode.util.AppShortcutsManager.MAX_SHORTCUTS) {
                                         currentSelection + option.id

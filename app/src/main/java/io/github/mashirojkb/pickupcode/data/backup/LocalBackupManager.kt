@@ -35,6 +35,7 @@ data class LocalBackupPreferences(
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
     val autoDeleteScreenshotAfterOcr: Boolean = false,
+    val christmasThemeEnabled: Boolean = true,
     val liveUpdateEnabled: Boolean = true,
     val liveUpdateMode: LiveUpdateMode = LiveUpdateMode.SCHEDULED,
     val liveUpdateStartMinute: Int = SettingsDataStore.DEFAULT_LIVE_UPDATE_START_MINUTE,
@@ -124,6 +125,7 @@ object LocalBackupManager {
             put("showWidgetProductRemark", settings.showWidgetProductRemark)
             put("useOriginalBrandIcons", settings.useOriginalBrandIcons)
             put("autoDeleteScreenshotAfterOcr", settings.autoDeleteScreenshotAfterOcr)
+            put("christmasThemeEnabled", settings.christmasThemeEnabled)
             put("liveUpdateEnabled", settings.liveUpdateEnabled)
             put("liveUpdateMode", settings.liveUpdateMode.key)
             put("liveUpdateStartMinute", settings.liveUpdateStartMinute)
@@ -229,13 +231,18 @@ object LocalBackupManager {
                     if (key.isNotEmpty()) enabledCodes.add(key)
                 }
             }
-            val shortcutIds = mutableListOf<String>()
-            val shortcutArr = prefsObj.optJSONArray("appShortcutIds")
-            if (shortcutArr != null) {
-                for (i in 0 until shortcutArr.length()) {
-                    val id = shortcutArr.optString(i, "").trim()
-                    if (id.isNotEmpty()) shortcutIds.add(id)
+            val shortcutIds = if (prefsObj.has("appShortcutIds") && !prefsObj.isNull("appShortcutIds")) {
+                val parsed = mutableListOf<String>()
+                val shortcutArr = prefsObj.optJSONArray("appShortcutIds")
+                if (shortcutArr != null) {
+                    for (i in 0 until shortcutArr.length()) {
+                        val id = shortcutArr.optString(i, "").trim()
+                        if (id.isNotEmpty()) parsed.add(id)
+                    }
                 }
+                parsed
+            } else {
+                io.github.mashirojkb.pickupcode.util.AppShortcutsManager.defaultShortcutIds()
             }
 
             val prefs = LocalBackupPreferences(
@@ -247,6 +254,7 @@ object LocalBackupManager {
                 showWidgetProductRemark = prefsObj.optBoolean("showWidgetProductRemark", true),
                 useOriginalBrandIcons = prefsObj.optBoolean("useOriginalBrandIcons", false),
                 autoDeleteScreenshotAfterOcr = prefsObj.optBoolean("autoDeleteScreenshotAfterOcr", false),
+                christmasThemeEnabled = prefsObj.optBoolean("christmasThemeEnabled", true),
                 liveUpdateEnabled = prefsObj.optBoolean("liveUpdateEnabled", true),
                 liveUpdateMode = LiveUpdateMode.fromKey(prefsObj.optString("liveUpdateMode", "")),
                 liveUpdateStartMinute = prefsObj.optInt("liveUpdateStartMinute", SettingsDataStore.DEFAULT_LIVE_UPDATE_START_MINUTE).coerceIn(0, 1439),
