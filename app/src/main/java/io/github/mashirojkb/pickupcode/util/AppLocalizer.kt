@@ -876,8 +876,8 @@ object AppLocalizer {
         "图标与版权声明" to "Icons & Legal Notice",
         "应用内涉及的第三方平台名称及图标版权归各自权利人所有，仅用于本地快捷跳转识别。" to
             "Third-party platform names and icons belong to their respective owners and are used solely for local quick-launch identification.",
-        "本项目遵循 MIT 开源协议，严格零联网权限，不收集或上传任何用户数据。" to
-            "Licensed under MIT. Strictly zero INTERNET permission — no user data is ever collected or uploaded.",
+        "本项目遵循 MIT + NO CLAUDE (MITNC-1.0) 协议，严格零联网权限，不收集或上传任何用户数据。" to
+            "Licensed under MIT + NO CLAUDE (MITNC-1.0). Strictly zero INTERNET permission — no user data is ever collected or uploaded.",
         "支付宝扫码领红包" to "Scan with Alipay",
         "已保存到相册，可打开支付宝扫一扫" to "Saved to Gallery — open Alipay to scan",
         "保存失败，请截图后在支付宝扫码" to "Save failed — please take a screenshot",

@@ -22,7 +22,7 @@
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
     <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/MashiroJKB/pickupcode?style=flat-square&color=64748B" alt="MIT License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-D93E3E?style=flat-square" alt="MIT + NO CLAUDE License (MITNC-1.0)" /></a>
     <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/%E9%85%B7%E5%AE%89-Yotsubato-11AB60?style=flat-square" alt="酷安主页 Yotsubato" /></a>
   </p>
 
@@ -56,7 +56,7 @@
 | **开屏广告与推送** | **无广告、无开屏，也不发营销推送** | 带开屏广告、营销弹窗和种草信息流 |
 | **多源取件码聚合** | **短信 + 白名单通知 + 离线 RapidOCR 截图**三路合一 | 仅限自家平台包裹，跨平台割裂 |
 | **桌面小组件体验** | **7 款固定尺寸**（双列 / 单列 / 快捷栏），免疫国产 ROM 变形 | 样式固定，多以推广入口为主 |
-| **体积与版本自由** | **完整版 + 轻量版**双包可选，MIT 开源 | 动辄 150~300 MB+ |
+| **体积与版本自由** | **完整版 + 轻量版**双包可选，MIT + NO CLAUDE（MITNC-1.0） | 动辄 150~300 MB+ |
 
 > [!IMPORTANT]
 > **物理断网级离线安全**：本项目绝不申请 `INTERNET` 联网权限，也不索取定位或相册存储权限。[`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) 仅声明本地短信读取（`READ_SMS` / `RECEIVE_SMS`）与纯本地实况通知、定时闹钟及忽略电池优化所需权限。可选的白名单通知读取与内嵌 RapidOCR（PP-OCRv4）离线截图识码均 **100% 在本机运行**，所有数据绝不上传云端。
@@ -233,6 +233,6 @@
 
 ## 开源协议与免责声明
 
-- 本项目遵循 [MIT License](LICENSE) 开源。应用纯本地离线运行且不申请任何网络权限，仅供学习交流与日常便捷使用。
+- 本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 协议发布。应用纯本地离线运行且不申请任何网络权限，仅供学习交流与日常便捷使用。
 - **图标风格与知识产权声明**：应用内 63 款桌面图标均为原创纯 XML `VectorDrawable` 矢量图形，围绕「快递包裹 / 取件码」主题独立绘制，仅以各艺术流派与设计风格为灵感致敬，**与任何在世或已故艺术家、设计师及其所属机构均无授权、合作或背书关系**，且不用于任何商业用途。如相关权利人认为某款图标的名称或视觉元素存在不妥之处，请通过 [Issues](https://github.com/MashiroJKB/pickupcode/issues) 联系，作者将在核实后第一时间修改或移除。
 - 应用内涉及的第三方平台名称及图标版权归各自权利人所有，仅用于本地快捷跳转识别。

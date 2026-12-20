@@ -263,7 +263,7 @@ fun AboutUpdateScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "本项目遵循 MIT 开源协议，严格零联网权限，不收集或上传任何用户数据。",
+                            text = "本项目遵循 MIT + NO CLAUDE (MITNC-1.0) 协议，严格零联网权限，不收集或上传任何用户数据。",
                             style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

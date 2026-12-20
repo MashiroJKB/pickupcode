@@ -22,7 +22,7 @@
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
     <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/MashiroJKB/pickupcode?style=flat-square&color=64748B" alt="MIT License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-D93E3E?style=flat-square" alt="MIT + NO CLAUDE License (MITNC-1.0)" /></a>
     <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/CoolApk-Yotsubato-11AB60?style=flat-square" alt="CoolApk Profile Yotsubato" /></a>
   </p>
 
@@ -56,7 +56,7 @@ Parcel pickup codes are scattered across SMS messages, courier notifications, an
 | **Ads & Push Noise** | **Zero ads, zero splash screens, zero marketing push** | Splash ads, pop-ups & feed recommendations |
 | **Multi-Source Parsing** | **SMS + Whitelisted Notifications + Offline RapidOCR** | Locked to a single carrier/platform |
 | **Home Screen Widgets** | **7 fixed-size layouts** (dual / single / shortcut bar), immune to OEM distortion | Fixed promo-heavy widgets |
-| **Size & Editions** | **Full + Lite** editions, MIT open-source | 150–300 MB+ bloat |
+| **Size & Editions** | **Full + Lite** editions, MIT + NO CLAUDE (MITNC-1.0) | 150–300 MB+ bloat |
 
 > [!IMPORTANT]
 > **Physically Offline Privacy**: PickupCode never declares `INTERNET`, location, or photo-gallery storage permissions. [`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) only requests local SMS reading (`READ_SMS` / `RECEIVE_SMS`) plus local notifications, exact alarms, and optional battery optimization exemption. Optional whitelisted notification reading and embedded RapidOCR (PP-OCRv4) screenshot scanning run **100% on-device**.
@@ -207,6 +207,6 @@ See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, a
 
 ## License & Disclaimer
 
-- Licensed under the [MIT License](LICENSE). Runs 100% offline with zero network permissions.
+- Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Runs 100% offline with zero network permissions.
 - **Icon Artwork Notice**: All 63 launcher icons are original XML `VectorDrawable` artworks inspired by various art movements around a parcel-box motif, with no affiliation, endorsement, or commercial sponsorship from any artist or estate. Please open an [Issue](https://github.com/MashiroJKB/pickupcode/issues) if any icon raises concerns.
 - Third-party platform names and icons belong to their respective owners and are used solely for local quick-launch identification.
