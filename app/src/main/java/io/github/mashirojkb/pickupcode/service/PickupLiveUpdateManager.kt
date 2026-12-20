@@ -24,6 +24,9 @@ import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.LiveUpdateMode
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.util.AppIconManager
+import io.github.mashirojkb.pickupcode.util.AppLocalizer
+import io.github.mashirojkb.pickupcode.util.OverdueAlertHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,16 +72,12 @@ object PickupLiveUpdateManager {
 
     const val ACTION_ALARM_START = "io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_ALARM_START"
     const val ACTION_ALARM_END = "io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_ALARM_END"
-    const val ACTION_DISMISS_WINDOW = "io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_DISMISS_WINDOW"
-
-    const val ALWAYS_DISMISSED_KEY = "ALWAYS_DISMISSED"
 
     private const val EXTRA_REQUEST_PROMOTED_ONGOING_KEY = "android.requestPromotedOngoing"
     private const val ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS_COMPAT =
         "android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS"
 
     private const val REQ_CODE_OPEN_APP = 3610
-    private const val REQ_CODE_DISMISS_WINDOW = 3611
     private const val REQ_CODE_ALARM_START = 3612
     private const val REQ_CODE_ALARM_END = 3613
 
@@ -145,6 +144,30 @@ object PickupLiveUpdateManager {
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
         return runCatching { pm.isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)
+    }
+
+    /**
+     * 判断当前系统是否需要国产 ROM 专属「允许自启动」步骤（类原生系统如 Pixel / Nothing / 三星自动放行）
+     */
+    fun needsOemAutoStartStep(
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        brand: String = Build.BRAND.orEmpty()
+    ): Boolean {
+        val sig = "$manufacturer $brand".lowercase(Locale.ROOT)
+        return "vivo" in sig || "iqoo" in sig ||
+            "xiaomi" in sig || "redmi" in sig || "poco" in sig ||
+            "oppo" in sig || "oneplus" in sig || "realme" in sig ||
+            "honor" in sig || "huawei" in sig || "meizu" in sig
+    }
+
+    fun isBackgroundKeepAliveReady(
+        isIgnoringBatteryOptimizations: Boolean,
+        autoStartConfirmed: Boolean,
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        brand: String = Build.BRAND.orEmpty()
+    ): Boolean {
+        if (!isIgnoringBatteryOptimizations) return false
+        return autoStartConfirmed || !needsOemAutoStartStep(manufacturer, brand)
     }
 
     /**
@@ -235,7 +258,7 @@ object PickupLiveUpdateManager {
                 isNativeIslandSupported = false,
                 useIslandTerminology = false,
                 badgeText = "暂不支持",
-                footerMessage = "当前为${romLabel}系统，不支持第三方应用上岛，将自动使用常驻通知提醒（定时与锁屏常驻均可用）。",
+                footerMessage = "当前为${romLabel}系统，不支持第三方应用上岛，将使用常驻通知提醒。",
                 showSystemPromoSettingsButton = true
             )
             isXiaomiRom -> LiveUpdateRomStatus(
@@ -263,7 +286,12 @@ object PickupLiveUpdateManager {
      * - 多个快递房存在待取包裹时标题「X个快递房 · Y个待取」；
      * - 仅一个快递房或全部包裹都在同一快递房内时标题「Y个待取」（不显示「X个快递房」）。
      */
-    internal fun formatLiveUpdateSummary(pendingItems: List<PickupItemEntity>): LiveUpdateSummary? {
+    internal fun formatLiveUpdateSummary(
+        pendingItems: List<PickupItemEntity>,
+        overdueAlertEnabled: Boolean = false,
+        overdueAlertDays: Int = 3,
+        nowMillis: Long = System.currentTimeMillis()
+    ): LiveUpdateSummary? {
         if (pendingItems.isEmpty()) return null
         val totalCount = pendingItems.size
         val distinctStationCount = pendingItems.map { it.stationNumber }.distinct().size
@@ -273,12 +301,23 @@ object PickupLiveUpdateManager {
         } else {
             "${totalCount}个待取"
         }
+        val overdueCount = OverdueAlertHelper.countOverdueItems(
+            pendingItems = pendingItems,
+            enabled = overdueAlertEnabled,
+            thresholdDays = overdueAlertDays,
+            nowMillis = nowMillis
+        )
+        val body = if (overdueCount > 0) {
+            "有 ${overdueCount} 件已滞留超 ${overdueAlertDays} 天，请尽快取件"
+        } else {
+            "点击打开查看取件码"
+        }
         return LiveUpdateSummary(
             totalCount = totalCount,
             distinctStationCount = distinctStationCount,
             chipText = chipText,
             title = title,
-            body = "点击打开查看取件码"
+            body = body
         )
     }
 
@@ -351,23 +390,11 @@ object PickupLiveUpdateManager {
         if (!settings.liveUpdateEnabled || pendingCount <= 0) return false
         if (settings.liveUpdateManualPinned) return true
         return when (settings.liveUpdateMode) {
-            LiveUpdateMode.ALWAYS_ON -> {
-                settings.liveUpdateDismissedWindowKey != ALWAYS_DISMISSED_KEY
-            }
+            LiveUpdateMode.ALWAYS_ON -> true
             LiveUpdateMode.SCHEDULED -> {
                 val zdt = Instant.ofEpochMilli(nowMillis).atZone(zoneId)
                 val nowMinute = zdt.hour * 60 + zdt.minute
-                if (!isWithinScheduleWindow(nowMinute, settings.liveUpdateStartMinute, settings.liveUpdateEndMinute)) {
-                    false
-                } else {
-                    val currentKey = computeCurrentWindowKey(
-                        nowMillis = nowMillis,
-                        zoneId = zoneId,
-                        startMinute = settings.liveUpdateStartMinute,
-                        endMinute = settings.liveUpdateEndMinute
-                    )
-                    settings.liveUpdateDismissedWindowKey != currentKey
-                }
+                isWithinScheduleWindow(nowMinute, settings.liveUpdateStartMinute, settings.liveUpdateEndMinute)
             }
         }
     }
@@ -381,14 +408,14 @@ object PickupLiveUpdateManager {
 
     suspend fun syncLiveUpdateSync(
         context: Context,
-        newParcelArrived: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") newParcelArrived: Boolean = false,
         nowMillis: Long = System.currentTimeMillis()
     ) {
         val appContext = context.applicationContext
         val app = appContext as? PickupApplication ?: return
         ensureNotificationChannel(appContext)
 
-        var settings = runCatching { app.settingsDataStore.settingsFlow.first() }.getOrNull() ?: return
+        val settings = runCatching { app.settingsDataStore.settingsFlow.first() }.getOrNull() ?: return
         val pendingItems = runCatching { app.database.pickupDao().getPendingItemsSnapshot() }.getOrDefault(emptyList())
 
         scheduleNextAlarms(appContext, settings, nowMillis)
@@ -401,15 +428,6 @@ object PickupLiveUpdateManager {
             return
         }
 
-        if (newParcelArrived &&
-            settings.liveUpdateEnabled &&
-            settings.liveUpdateMode == LiveUpdateMode.ALWAYS_ON &&
-            settings.liveUpdateDismissedWindowKey == ALWAYS_DISMISSED_KEY
-        ) {
-            app.settingsDataStore.setLiveUpdateDismissedWindowKey("")
-            settings = settings.copy(liveUpdateDismissedWindowKey = "")
-        }
-
         val shouldShow = shouldShowLiveUpdate(
             settings = settings,
             pendingCount = pendingItems.size,
@@ -420,7 +438,12 @@ object PickupLiveUpdateManager {
             return
         }
 
-        val summary = formatLiveUpdateSummary(pendingItems) ?: run {
+        val summary = formatLiveUpdateSummary(
+            pendingItems = pendingItems,
+            overdueAlertEnabled = settings.overdueAlertEnabled,
+            overdueAlertDays = settings.overdueAlertDays,
+            nowMillis = nowMillis
+        ) ?: run {
             cancelLiveUpdate(appContext)
             return
         }
@@ -447,24 +470,10 @@ object PickupLiveUpdateManager {
         scheduleNextAlarms(appContext, settings.copy(liveUpdateManualPinned = false), nowMillis)
     }
 
-    suspend fun handleUserDismissCurrentWindow(
-        context: Context,
-        nowMillis: Long = System.currentTimeMillis()
-    ) {
+    suspend fun stopManualPreview(context: Context) {
         val appContext = context.applicationContext
-        val app = appContext as? PickupApplication ?: return
-        val settings = runCatching { app.settingsDataStore.settingsFlow.first() }.getOrNull() ?: return
-        val dismissKey = when (settings.liveUpdateMode) {
-            LiveUpdateMode.ALWAYS_ON -> ALWAYS_DISMISSED_KEY
-            LiveUpdateMode.SCHEDULED -> computeCurrentWindowKey(
-                nowMillis = nowMillis,
-                zoneId = ZoneId.systemDefault(),
-                startMinute = settings.liveUpdateStartMinute,
-                endMinute = settings.liveUpdateEndMinute
-            )
-        }
-        app.settingsDataStore.setLiveUpdateManualPinned(false)
-        app.settingsDataStore.setLiveUpdateDismissedWindowKey(dismissKey)
+        val app = appContext as? PickupApplication
+        app?.settingsDataStore?.setLiveUpdateManualPinned(false)
         cancelLiveUpdate(appContext)
     }
 
@@ -476,9 +485,12 @@ object PickupLiveUpdateManager {
         val pendingItems = runCatching { app.database.pickupDao().getPendingItemsSnapshot() }.getOrDefault(emptyList())
         if (pendingItems.isEmpty()) return false
         val settings = runCatching { app.settingsDataStore.settingsFlow.first() }.getOrNull()
-        app.settingsDataStore.setLiveUpdateDismissedWindowKey("")
         app.settingsDataStore.setLiveUpdateManualPinned(true)
-        val summary = formatLiveUpdateSummary(pendingItems) ?: return false
+        val summary = formatLiveUpdateSummary(
+            pendingItems = pendingItems,
+            overdueAlertEnabled = settings?.overdueAlertEnabled ?: true,
+            overdueAlertDays = settings?.overdueAlertDays ?: 3
+        ) ?: return false
         postLiveUpdateNotification(
             context = appContext,
             summary = summary,
@@ -519,20 +531,19 @@ object PickupLiveUpdateManager {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val dismissIntent = Intent(context, LiveUpdateReceiver::class.java).apply {
-            action = ACTION_DISMISS_WINDOW
-        }
-        val dismissPendingIntent = PendingIntent.getBroadcast(
-            context,
-            REQ_CODE_DISMISS_WINDOW,
-            dismissIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val smallIconRes = AppIconManager.resolveNotificationSmallIconRes(
+            AppIconManager.getActiveIconStyle(context)
         )
 
+        val lang = AppLocalizer.getCachedLanguage(context)
+        val locTitle = AppLocalizer.translate(summary.title, lang)
+        val locBody = AppLocalizer.translate(summary.body, lang)
+        val locChip = AppLocalizer.translate(summary.chipText, lang)
+
         val builder = Notification.Builder(context, targetChannelId)
-            .setSmallIcon(R.drawable.ic_stat_pickup_box)
-            .setContentTitle(summary.title)
-            .setContentText(summary.body)
+            .setSmallIcon(smallIconRes)
+            .setContentTitle(locTitle)
+            .setContentText(locBody)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
@@ -542,16 +553,12 @@ object PickupLiveUpdateManager {
                 if (lockscreenPersistent) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_SECRET
             )
             .setContentIntent(openPendingIntent)
-            .setDeleteIntent(dismissPendingIntent)
-            .addAction(
-                Notification.Action.Builder(null, "暂时收起", dismissPendingIntent).build()
-            )
 
         if (lockscreenPersistent) {
             val publicVersion = Notification.Builder(context, targetChannelId)
-                .setSmallIcon(R.drawable.ic_stat_pickup_box)
-                .setContentTitle(summary.title)
-                .setContentText(summary.body)
+                .setSmallIcon(smallIconRes)
+                .setContentTitle(locTitle)
+                .setContentText(locBody)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setShowWhen(false)
@@ -562,7 +569,7 @@ object PickupLiveUpdateManager {
         }
 
         if (Build.VERSION.SDK_INT >= 36) {
-            builder.setShortCriticalText(summary.chipText)
+            builder.setShortCriticalText(locChip)
             val extras = Bundle().apply {
                 putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING_KEY, true)
             }

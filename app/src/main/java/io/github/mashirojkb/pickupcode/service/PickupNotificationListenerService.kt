@@ -42,10 +42,10 @@ class PickupNotificationListenerService : NotificationListenerService() {
         if (!shouldInspectStatusBarNotification(sbn, packageName)) return
 
         val pkg = sbn.packageName.orEmpty()
-        if (pkg !in ALLOWED_PACKAGES) return
+        if (pkg !in ALLOWED_PACKAGES && pkg !in SMS_APP_PACKAGES) return
 
         val extracted = extractNotificationText(sbn.notification)
-        if (extracted.isBlank() || !extracted.any { it.isDigit() }) return
+        if (extracted.isBlank() || !shouldProcessNotificationText(pkg, extracted)) return
 
         val postTime = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
 
@@ -71,10 +71,10 @@ class PickupNotificationListenerService : NotificationListenerService() {
         for (sbn in notifications) {
             if (!shouldInspectStatusBarNotification(sbn, packageName)) continue
             val pkg = sbn.packageName.orEmpty()
-            if (pkg !in ALLOWED_PACKAGES) continue
+            if (!isPackageAllowed(pkg, settings.includeSmsAppNotifications)) continue
 
             val extracted = extractNotificationText(sbn.notification)
-            if (extracted.isBlank() || !extracted.any { it.isDigit() }) continue
+            if (extracted.isBlank() || !shouldProcessNotificationText(pkg, extracted)) continue
 
             val postTime = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
             totalAffected += app.repository.ingestRawMessage(
@@ -97,9 +97,10 @@ class PickupNotificationListenerService : NotificationListenerService() {
         extractedText: String,
         postTime: Long
     ) {
-        if (senderPackage !in ALLOWED_PACKAGES) return
         val app = application as? PickupApplication ?: return
         val settings = runCatching { app.repository.settingsFlow.first() }.getOrNull() ?: return
+        if (!isPackageAllowed(senderPackage, settings.includeSmsAppNotifications)) return
+        if (!shouldProcessNotificationText(senderPackage, extractedText)) return
 
         val affected = app.repository.ingestRawMessage(
             rawText = extractedText,
@@ -116,23 +117,75 @@ class PickupNotificationListenerService : NotificationListenerService() {
     }
 
     companion object {
+        internal const val PACKAGE_WECHAT = "com.tencent.mm"
+
         internal val ALLOWED_PACKAGES: Set<String> = setOf(
-            "com.xunmeng.pinduoduo",       // 拼多多
-            "com.cainiao.wireless",        // 菜鸟
-            "com.taobao.taobao",           // 淘宝
-            "com.jingdong.app.mall",       // 京东
-            "com.ss.android.ugc.aweme",    // 抖音
-            "com.sf.activity",             // 顺丰速运
-            "com.fcbox.hivebox",           // 丰巢
-            "com.zto.ztoexpressclient",    // 中通快递
-            "com.yto.express",             // 圆通速递
-            "com.sto.express",             // 申通快递
-            "com.yunda.client",            // 韵达快递
-            "com.jtexpress.cn",            // 极兔速递
-            "com.chinapost.ems",           // 中国邮政 EMS
-            "com.zto.tuxi",                // 兔喜生活
-            "com.tuxi.client"              // 兔喜快递超市
+            "com.xunmeng.pinduoduo",            // 拼多多
+            "com.cainiao.wireless",             // 菜鸟
+            "com.taobao.taobao",                // 淘宝
+            "com.jingdong.app.mall",            // 京东
+            "com.ss.android.ugc.aweme",         // 抖音
+            "com.ss.android.ugc.aweme.lite",    // 抖音极速版
+            "com.xingin.xhs",                   // 小红书
+            "com.shizhuang.duapp",              // 得物
+            "com.achievo.vipshop",              // 唯品会
+            "tv.danmaku.bili",                  // 哔哩哔哩
+            "com.smile.gifmaker",               // 快手
+            "com.kuaishou.nebula",              // 快手极速版
+            "com.sankuai.meituan",              // 美团
+            "com.sankuai.meituan.takeoutnew",   // 美团外卖/团购
+            "com.meituan.retail.v.android",     // 美团优选
+            "com.eg.android.AlipayGphone",      // 支付宝（菜鸟小程序通知）
+            PACKAGE_WECHAT,                     // 微信（严格限定服务通知与快递代取消息）
+            "com.sf.activity",                  // 顺丰速运
+            "com.fcbox.hivebox",                // 丰巢
+            "com.zto.ztoexpressclient",         // 中通快递
+            "com.yto.express",                  // 圆通速递
+            "com.sto.express",                  // 申通快递
+            "com.yunda.client",                 // 韵达快递
+            "com.jtexpress.cn",                 // 极兔速递
+            "com.chinapost.ems",                // 中国邮政 EMS
+            "com.zto.tuxi",                     // 兔喜生活
+            "com.tuxi.client"                   // 兔喜快递超市
         )
+
+        /**
+         * 可选纳入监听的系统短信 App 包名集合（用于 5G 消息 / 服务信息补盲）
+         */
+        internal val SMS_APP_PACKAGES: Set<String> = setOf(
+            "com.android.mms",
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging",
+            "com.miui.mms",
+            "com.huawei.message",
+            "com.hihonor.mms",
+            "com.vivo.message",
+            "com.coloros.mms",
+            "com.oneplus.mms",
+            "com.meizu.mms"
+        )
+
+        private val WECHAT_PICKUP_CONTEXT_KEYWORDS = listOf(
+            "服务通知", "取件码", "提货码", "取货码", "自提码", "开柜码", "开箱码",
+            "快递", "驿站", "丰巢", "菜鸟", "代取", "已到站", "已入库", "已放至", "美团优选"
+        )
+
+        internal fun isPackageAllowed(pkg: String, includeSmsAppNotifications: Boolean): Boolean {
+            if (pkg in ALLOWED_PACKAGES) return true
+            return includeSmsAppNotifications && pkg in SMS_APP_PACKAGES
+        }
+
+        internal fun shouldProcessNotificationText(pkg: String, extractedText: String): Boolean {
+            if (extractedText.isBlank()) return false
+            // 已取通知可能不带数字（如「您的包裹已取走」），放行给仓库的可选自动核销开关处理
+            val hasDigit = extractedText.any { it.isDigit() }
+            val hasDoneHint = extractedText.contains("已取") || extractedText.contains("已签收") || extractedText.contains("取件成功")
+            if (!hasDigit && !hasDoneHint) return false
+            if (pkg == PACKAGE_WECHAT) {
+                return WECHAT_PICKUP_CONTEXT_KEYWORDS.any { extractedText.contains(it, ignoreCase = true) }
+            }
+            return true
+        }
 
         private fun shouldInspectStatusBarNotification(
             sbn: StatusBarNotification,

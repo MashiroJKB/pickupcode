@@ -32,9 +32,6 @@ class LiveUpdateReceiver : BroadcastReceiver() {
                     PickupLiveUpdateManager.ACTION_ALARM_END -> {
                         PickupLiveUpdateManager.handleAlarmEnd(appContext)
                     }
-                    PickupLiveUpdateManager.ACTION_DISMISS_WINDOW -> {
-                        PickupLiveUpdateManager.handleUserDismissCurrentWindow(appContext)
-                    }
                     Intent.ACTION_BOOT_COMPLETED,
                     Intent.ACTION_TIME_CHANGED,
                     Intent.ACTION_TIMEZONE_CHANGED,

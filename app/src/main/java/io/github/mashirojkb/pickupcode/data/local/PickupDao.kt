@@ -21,6 +21,14 @@ interface PickupDao {
     @Query(
         """
         SELECT * FROM pickup_items
+        ORDER BY created_at DESC, id DESC
+        """
+    )
+    suspend fun getAllItemsSnapshot(): List<PickupItemEntity>
+
+    @Query(
+        """
+        SELECT * FROM pickup_items
         WHERE is_picked_up = 0
         ORDER BY created_at DESC, id DESC
         """
@@ -54,6 +62,9 @@ interface PickupDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: PickupItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<PickupItemEntity>)
 
     @Update
     suspend fun update(item: PickupItemEntity)
@@ -98,6 +109,9 @@ interface PickupDao {
 
     @Query("DELETE FROM pickup_items WHERE is_picked_up = 1")
     suspend fun deleteAllPickedUp(): Int
+
+    @Query("DELETE FROM pickup_items")
+    suspend fun deleteAllItems(): Int
 
     /**
      * 清理旧版本遗留的演示示例数据

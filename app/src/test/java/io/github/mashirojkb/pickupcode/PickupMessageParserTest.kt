@@ -561,14 +561,16 @@ class PickupMessageParserTest {
         assertTrue(merged.rawMessage.contains("【通知】"))
         assertTrue(merged.rawMessage.contains("降噪耳机"))
 
-        // 3. 内置通知白名单包名校验（含拼多多与主流快递/电商，排除聊天等无关应用）
+        // 3. 内置通知白名单包名校验（含主流快递/电商与受控微信服务通知，排除 QQ 等无关聊天，微信普通闲聊拦截）
         val allPkgs = io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService.ALLOWED_PACKAGES
         assertTrue("com.xunmeng.pinduoduo" in allPkgs)
         assertTrue("com.cainiao.wireless" in allPkgs)
         assertTrue("com.taobao.taobao" in allPkgs)
         assertTrue("com.jingdong.app.mall" in allPkgs)
         assertTrue("com.sf.activity" in allPkgs)
-        assertEquals(false, "com.tencent.mm" in allPkgs)
+        assertTrue("com.tencent.mm" in allPkgs)
+        assertEquals(false, io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService.shouldProcessNotificationText("com.tencent.mm", "张三：今天中午12点吃什么？"))
+        assertTrue(io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService.shouldProcessNotificationText("com.tencent.mm", "服务通知：您的包裹取件码 12-3-4008 已到站"))
         assertEquals(false, "com.tencent.mobileqq" in allPkgs)
     }
 

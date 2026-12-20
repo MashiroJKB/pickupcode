@@ -1,5 +1,6 @@
 package io.github.mashirojkb.pickupcode.ui.components
 
+import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -36,13 +37,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -75,9 +72,12 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
+import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
+import io.github.mashirojkb.pickupcode.util.OverdueAlertHelper
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -261,6 +261,8 @@ fun StationGroupCard(
     isExpanded: Boolean = true,
     collapseEnabled: Boolean = true,
     showMarkAllAction: Boolean = true,
+    overdueAlertEnabled: Boolean = true,
+    overdueAlertDays: Int = 3,
     onToggleExpand: () -> Unit = {},
     onToggleSelectItem: (PickupItemEntity) -> Unit,
     onLongPressItem: (PickupItemEntity) -> Unit,
@@ -457,7 +459,7 @@ fun StationGroupCard(
                                 }
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Add,
+                                imageVector = AppIcons.Add,
                                 contentDescription = "添加取件码到$stationDisplayName",
                                 tint = headerIconTint,
                                 modifier = Modifier.size(17.dp)
@@ -569,11 +571,17 @@ fun StationGroupCard(
                 ) {
                     items.forEach { item ->
                         key(item.id) {
+                            val overdueDays = OverdueAlertHelper.computeOverdueDays(
+                                item = item,
+                                enabled = overdueAlertEnabled,
+                                thresholdDays = overdueAlertDays
+                            )
                             PickupItemCard(
                                 item = item,
                                 isSelected = item.id in selectedItemIds,
                                 isShareSelectionMode = isShareSelectionMode,
                                 accentColor = accentColor,
+                                overdueDays = overdueDays,
                                 onToggleSelect = { onToggleSelectItem(item) },
                                 onLongPress = { onLongPressItem(item) },
                                 onClickMoreActions = { onClickMoreActions(item) },
@@ -599,6 +607,7 @@ fun PickupItemCard(
     isSelected: Boolean,
     isShareSelectionMode: Boolean = false,
     accentColor: Color,
+    overdueDays: Int = 0,
     onToggleSelect: () -> Unit,
     onLongPress: () -> Unit,
     onClickMoreActions: () -> Unit,
@@ -709,15 +718,44 @@ fun PickupItemCard(
         Column(
             modifier = Modifier.weight(1f)
         ) {
-            Text(
-                text = item.code,
-                style = PickupCodeMonospaceStyle.copy(fontSize = codeFontSize),
-                color = MaterialTheme.colorScheme.onSurface,
-                softWrap = false,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
-            )
+            ) {
+                Text(
+                    text = item.code,
+                    style = PickupCodeMonospaceStyle.copy(fontSize = codeFontSize),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (overdueDays > 0) {
+                    val overdueColor = if (isDark) AppleRedDark else AppleRedLight
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                color = overdueColor.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                shape = AppleCorners.PillShape
+                            )
+                            .clip(AppleCorners.PillShape)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "滞留${overdueDays}天",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp
+                            ),
+                            color = overdueColor,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(3.dp))
 
@@ -750,7 +788,7 @@ fun PickupItemCard(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
-                    imageVector = Icons.Rounded.EditNote,
+                    imageVector = AppIcons.EditNote,
                     contentDescription = "编辑商品备注",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
                     modifier = Modifier.size(15.dp)
@@ -799,7 +837,7 @@ fun PickupItemCard(
                 }
         ) {
             Icon(
-                imageVector = Icons.Rounded.MoreVert,
+                imageVector = AppIcons.MoreVert,
                 contentDescription = "更多操作",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 modifier = Modifier.size(20.dp)

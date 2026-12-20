@@ -60,18 +60,31 @@
         android:clipToOutline="true"
         android:clipToPadding="true">
 
-        <ListView
-            android:id="@+id/widget_list_view"
+        <LinearLayout
+            android:id="@+id/widget_list_content_column"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top"
-            android:cacheColorHint="@android:color/transparent"
-            android:divider="@android:color/transparent"
-            android:dividerHeight="0dp"
-            android:fadingEdgeLength="6dp"
-            android:listSelector="@android:color/transparent"
-            android:requiresFadingEdge="vertical"
-            android:scrollbars="none" />
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <ListView
+                android:id="@+id/widget_list_view"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:cacheColorHint="@android:color/transparent"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="0dp"
+                android:fadingEdgeLength="6dp"
+                android:listSelector="@android:color/transparent"
+                android:requiresFadingEdge="vertical"
+                android:scrollbars="none" />
+
+            <!-- 列表未填满时接管底部全部空白区域点击，直达主界面，避免被 ListView 拦截 -->
+            <FrameLayout
+                android:id="@+id/widget_blank_click_area"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/widget_empty_view"

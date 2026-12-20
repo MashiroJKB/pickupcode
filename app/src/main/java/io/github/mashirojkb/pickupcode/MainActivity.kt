@@ -10,6 +10,7 @@ import android.graphics.Shader as AndroidShader
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -33,7 +34,9 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatePriority
@@ -59,7 +62,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -77,6 +80,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -93,34 +97,46 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
 import io.github.mashirojkb.pickupcode.ui.PickupViewModel
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
 import io.github.mashirojkb.pickupcode.ui.components.HomeBottomFloatingBar
-import io.github.mashirojkb.pickupcode.ui.home.AddOrPastePickupDialog
+import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
+import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHost
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHostState
-import io.github.mashirojkb.pickupcode.ui.home.EditProductRemarkDialog
 import io.github.mashirojkb.pickupcode.ui.home.HomeScreen
 import io.github.mashirojkb.pickupcode.ui.home.LocalDialogOverlayHost
-import io.github.mashirojkb.pickupcode.ui.home.LongPressQuickActionDialog
-import io.github.mashirojkb.pickupcode.ui.home.MoveUnclassifiedStationDialog
-import io.github.mashirojkb.pickupcode.ui.home.PickedUpHistoryDialog
-import io.github.mashirojkb.pickupcode.ui.home.RawMessageDetailDialog
-import io.github.mashirojkb.pickupcode.ui.home.SharePickupMethodDialog
-import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingPermissionDialog
 import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingStep
-import io.github.mashirojkb.pickupcode.ui.home.StationCountSetupDialog
 import io.github.mashirojkb.pickupcode.ui.home.copyPickupCodeToClipboard
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.AddOrPastePickupDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.EditProductRemarkDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.LongPressQuickActionDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.MoveUnclassifiedStationDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.PickedUpHistoryDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.RawMessageDetailDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.SharePickupMethodDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsOnboardingPermissionDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsTroubleshootDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.StationCountSetupDialog
+import io.github.mashirojkb.pickupcode.ui.settings.AboutUpdateScreen
 import io.github.mashirojkb.pickupcode.ui.settings.AppIconPickerScreen
+import io.github.mashirojkb.pickupcode.ui.settings.AppearanceSettingsScreen
+import io.github.mashirojkb.pickupcode.ui.settings.DataBackupScreen
+import io.github.mashirojkb.pickupcode.ui.settings.NotificationBackgroundScreen
+import io.github.mashirojkb.pickupcode.ui.settings.RulesSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
+import io.github.mashirojkb.pickupcode.ui.settings.SettingsSubPage
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdrop
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdropState
@@ -129,7 +145,11 @@ import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeTheme
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import io.github.mashirojkb.pickupcode.util.AppIconManager
+import io.github.mashirojkb.pickupcode.util.AppLocalizer
+import io.github.mashirojkb.pickupcode.util.LocalAppLanguage
+import io.github.mashirojkb.pickupcode.util.AppShortcutsManager
 import io.github.mashirojkb.pickupcode.util.PickupShareHelper
+import io.github.mashirojkb.pickupcode.util.StationRuleQrHelper
 import io.github.mashirojkb.pickupcode.util.pickNextRandomAppIconStyle
 import io.github.mashirojkb.pickupcode.util.shouldRotateDailyAppIcon
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsHelper
@@ -152,12 +172,16 @@ class MainActivity : ComponentActivity() {
     private var openHomeSignal by mutableIntStateOf(0)
     private var sharedImageUri by mutableStateOf<Uri?>(null)
     private var sharedImageSignal by mutableIntStateOf(0)
+    private var shortcutActionPending by mutableStateOf<String?>(null)
+    private var shortcutPlatformPending by mutableStateOf<String?>(null)
+    private var shortcutSignal by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         enableHighRefreshRate()
         dispatchIncomingSharedImage(intent)
+        dispatchIncomingShortcut(intent)
 
         setContent {
             val isDark = isSystemInDarkTheme()
@@ -185,7 +209,14 @@ class MainActivity : ComponentActivity() {
                     openHomeSignal = openHomeSignal,
                     sharedImageUri = sharedImageUri,
                     sharedImageSignal = sharedImageSignal,
-                    onConsumeSharedImage = { sharedImageUri = null }
+                    onConsumeSharedImage = { sharedImageUri = null },
+                    shortcutAction = shortcutActionPending,
+                    shortcutPlatformType = shortcutPlatformPending,
+                    shortcutSignal = shortcutSignal,
+                    onConsumeShortcut = {
+                        shortcutActionPending = null
+                        shortcutPlatformPending = null
+                    }
                 )
             }
         }
@@ -196,6 +227,28 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         openHomeSignal++
         dispatchIncomingSharedImage(intent)
+        dispatchIncomingShortcut(intent)
+    }
+
+    private fun dispatchIncomingShortcut(incomingIntent: Intent?) {
+        val action = incomingIntent?.action ?: return
+        when (action) {
+            AppShortcutsManager.ACTION_SHORTCUT_OCR,
+            AppShortcutsManager.ACTION_SHORTCUT_QUICK_ADD -> {
+                shortcutActionPending = action
+                shortcutPlatformPending = null
+                shortcutSignal++
+                incomingIntent.action = null
+            }
+            AppShortcutsManager.ACTION_SHORTCUT_PLATFORM -> {
+                shortcutActionPending = action
+                shortcutPlatformPending = incomingIntent.getStringExtra(
+                    AppShortcutsManager.EXTRA_SHORTCUT_PLATFORM_TYPE
+                )
+                shortcutSignal++
+                incomingIntent.action = null
+            }
+        }
     }
 
     private fun dispatchIncomingSharedImage(incomingIntent: Intent?) {
@@ -223,11 +276,22 @@ class MainActivity : ComponentActivity() {
         enableHighRefreshRate()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            enableHighRefreshRate()
+        }
+    }
+
     /**
-     * 适配 120Hz / 最高刷新率显示模式
+     * 适配 120Hz / 最高刷新率显示模式，并在 Android 15+ (ARR) 显式声明高帧率投票，
+     * 避免国产系统（OriginOS / HyperOS 等）在非手指拖拽的页面返回动画期间自动降回 60Hz。
      */
     private fun enableHighRefreshRate() {
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                window.decorView.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+            }
             val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 display
             } else {
@@ -247,7 +311,9 @@ class MainActivity : ComponentActivity() {
 
             if (bestMode != null) {
                 val layoutParams = window.attributes
-                if (layoutParams.preferredDisplayModeId != bestMode.modeId) {
+                if (layoutParams.preferredDisplayModeId != bestMode.modeId ||
+                    layoutParams.preferredRefreshRate != bestMode.refreshRate
+                ) {
                     layoutParams.preferredDisplayModeId = bestMode.modeId
                     layoutParams.preferredRefreshRate = bestMode.refreshRate
                     window.attributes = layoutParams
@@ -264,7 +330,11 @@ fun PickupMainApp(
     openHomeSignal: Int = 0,
     sharedImageUri: Uri? = null,
     sharedImageSignal: Int = 0,
-    onConsumeSharedImage: () -> Unit = {}
+    onConsumeSharedImage: () -> Unit = {},
+    shortcutAction: String? = null,
+    shortcutPlatformType: String? = null,
+    shortcutSignal: Int = 0,
+    onConsumeShortcut: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -285,7 +355,8 @@ fun PickupMainApp(
         var activeToast: Toast? = null
         viewModel.toastEvents.collect { message ->
             activeToast?.cancel()
-            activeToast = Toast.makeText(appContext, message, Toast.LENGTH_SHORT).also { it.show() }
+            val localized = AppLocalizer.translate(message, latestSettings.appLanguage)
+            activeToast = Toast.makeText(appContext, localized, Toast.LENGTH_SHORT).also { it.show() }
         }
     }
 
@@ -358,17 +429,49 @@ fun PickupMainApp(
         }
     }
 
+    var activeSettingsSubPageName by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeSettingsSubPage = remember(activeSettingsSubPageName) {
+        activeSettingsSubPageName?.let { name ->
+            runCatching { SettingsSubPage.valueOf(name) }.getOrNull()
+        }
+    }
+    // 缓存最近一次非空二级页，确保 AnimatedVisibility 退场滑出期间仍有实体内容可渲染（修复 Compose Nullable State 退场闪断）
+    var lastRenderedSettingsSubPage by remember { mutableStateOf<SettingsSubPage?>(activeSettingsSubPage) }
+    if (activeSettingsSubPage != null) {
+        lastRenderedSettingsSubPage = activeSettingsSubPage
+    }
+    var showSmsTroubleshootDialog by remember { mutableStateOf(false) }
+
+    val appVersionName = remember(context) {
+        runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            info.versionName.orEmpty().ifBlank { "3.8.0" }
+        }.getOrDefault("3.8.0")
+    }
+
     LaunchedEffect(openHomeSignal) {
         if (openHomeSignal > 0) {
             showAppIconPickerScreen = false
+            activeSettingsSubPageName = null
             if (currentTab != AppTab.HOME) {
                 navigateToTab(AppTab.HOME)
             }
         }
     }
 
-    BackHandler(enabled = showSettingsScreen && !showAppIconPickerScreen) {
+    BackHandler(enabled = showSettingsScreen && activeSettingsSubPage == null && !showAppIconPickerScreen) {
         navigateToTab(AppTab.HOME)
+    }
+    BackHandler(enabled = activeSettingsSubPage != null && !showAppIconPickerScreen) {
+        activeSettingsSubPageName = null
     }
     BackHandler(enabled = showAppIconPickerScreen) {
         showAppIconPickerScreen = false
@@ -411,6 +514,37 @@ fun PickupMainApp(
     var pendingOcrTargetStation by remember { mutableStateOf<Int?>(null) }
     var showStationCountSetupDialog by remember { mutableStateOf(false) }
 
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { targetUri ->
+        if (targetUri != null) {
+            coroutineScope.launch {
+                val res = LocalBackupManager.exportToUri(context, targetUri)
+                res.onSuccess { summary ->
+                    viewModel.showToast("已导出备份：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则")
+                }.onFailure { err ->
+                    viewModel.showToast("导出失败：${err.message ?: "请重试"}")
+                }
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { sourceUri ->
+        if (sourceUri != null) {
+            coroutineScope.launch {
+                val res = LocalBackupManager.importFromUri(context, sourceUri)
+                res.onSuccess { summary ->
+                    activeAppIconStyle = AppIconManager.getActiveIconStyle(context)
+                    viewModel.showToast("恢复完成：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则")
+                }.onFailure { err ->
+                    viewModel.showToast("恢复失败：${err.message ?: "备份文件无效"}")
+                }
+            }
+        }
+    }
+
     val screenshotDeleteLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
@@ -437,6 +571,21 @@ fun PickupMainApp(
         }
     }
 
+    val ruleQrImagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            coroutineScope.launch {
+                val decoded = StationRuleQrHelper.decodeRuleTokenFromUri(context, pickedUri)
+                if (decoded.isNullOrBlank()) {
+                    viewModel.showToast("未在图片中识别到有效规则二维码")
+                } else {
+                    viewModel.importStationRulesFromText(decoded)
+                }
+            }
+        }
+    }
+
     val screenshotPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { pickedUri ->
@@ -458,9 +607,56 @@ fun PickupMainApp(
         }
     }
 
+    LaunchedEffect(shortcutSignal, shortcutAction, shortcutPlatformType) {
+        val action = shortcutAction ?: return@LaunchedEffect
+        val platformName = shortcutPlatformType
+        onConsumeShortcut()
+        when (action) {
+            AppShortcutsManager.ACTION_SHORTCUT_OCR -> {
+                if (ScreenshotOcrHelper.isSupported) {
+                    ScreenshotOcrHelper.warmupAsync(context)
+                    pendingOcrTargetStation = null
+                    screenshotPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                } else {
+                    quickAddTargetStation = null
+                    showAddOrPasteDialog = true
+                }
+            }
+            AppShortcutsManager.ACTION_SHORTCUT_QUICK_ADD -> {
+                quickAddTargetStation = null
+                showAddOrPasteDialog = true
+            }
+            AppShortcutsManager.ACTION_SHORTCUT_PLATFORM -> {
+                val type = platformName?.let { runCatching { IdentityCodeType.valueOf(it) }.getOrNull() }
+                if (type != null) {
+                    TaobaoDeepLinkLauncher.launchIdentityCode(
+                        context = context,
+                        type = type,
+                        onFeedbackMessage = viewModel::showToast
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isSettingsLoaded, settings.appShortcutIds, settings.useOriginalBrandIcons) {
+        if (!isSettingsLoaded) return@LaunchedEffect
+        AppShortcutsManager.syncDynamicShortcuts(
+            context = context,
+            selectedIds = settings.appShortcutIds,
+            useOriginalBrandIcons = settings.useOriginalBrandIcons
+        )
+    }
+
     LaunchedEffect(sharedImageSignal, sharedImageUri) {
         val uri = sharedImageUri ?: return@LaunchedEffect
         onConsumeSharedImage()
+        if (!ScreenshotOcrHelper.isSupported) {
+            viewModel.showToast("轻量版不含离线截图识别，请安装完整版")
+            return@LaunchedEffect
+        }
         if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
         viewModel.recognizeScreenshotAndIngest(
             context = context,
@@ -773,6 +969,7 @@ fun PickupMainApp(
             AppIconManager.switchAppIcon(context, nextStyle)
             activeAppIconStyle = nextStyle
             viewModel.markDailyIconRotatedToday(todayKey)
+            PickupLiveUpdateManager.syncLiveUpdateAsync(context)
         }
     }
 
@@ -981,18 +1178,53 @@ fun PickupMainApp(
     }
 
     val dialogReducedMotion = rememberReducedMotionEnabled()
+    // 高帧率 120Hz 无过冲物理弹簧：所有状态读取全部延后至 graphicsLayer / drawBehind 绘制阶段，
+    // 确保推入与返回上一级页面期间根树 0 次重组，满帧跟手无 60Hz 掉帧感。
+    val subPageSlideSpring = remember {
+        spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 460f,
+            visibilityThreshold = IntOffset.VisibilityThreshold
+        )
+    }
+    val subPageParallaxSpring = remember {
+        spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 460f,
+            visibilityThreshold = 0.001f
+        )
+    }
+    val subPageParallaxState = animateFloatAsState(
+        targetValue = if (activeSettingsSubPage != null) 1f else 0f,
+        animationSpec = subPageParallaxSpring,
+        label = "settings_subpage_parallax"
+    )
+    val iconPickerParallaxState = animateFloatAsState(
+        targetValue = if (showAppIconPickerScreen) 1f else 0f,
+        animationSpec = subPageParallaxSpring,
+        label = "icon_picker_parallax"
+    )
 
-    CompositionLocalProvider(LocalDialogOverlayHost provides dialogOverlayHost) {
+    CompositionLocalProvider(
+        LocalDialogOverlayHost provides dialogOverlayHost,
+        LocalAppLanguage provides settings.appLanguage
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(if (isDark) Color.Black else Color(0xFFE5E5EA))
     ) {
-        // 景深承载层：弹窗弹出时同步做 iOS 26 景深微缩（1.0 -> 0.968）+ Android 12+ 实时 GPU 高斯模糊（0 -> 9dp）
+        // 景深承载层：弹窗弹出时做景深微缩 + GPU 模糊；设置二级页推入/返回时纯 GPU 视差左移联动（零重组）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    val parallax = subPageParallaxState.value
+                    translationX = if (!dialogReducedMotion && parallax > 0.001f) {
+                        -size.width * 0.22f * parallax
+                    } else {
+                        0f
+                    }
                     val depth = dialogOverlayHost.maxDepthProgress
                     if (depth > 0.004f) {
                         if (!dialogReducedMotion) {
@@ -1021,10 +1253,15 @@ fun PickupMainApp(
                     backdropState.hostRootOrigin = coords.positionInRoot()
                 }
                 .drawWithContent {
-                    backdropLayer.record {
-                        this@drawWithContent.drawContent()
+                    // 二级页/三级页滑动动画期间跳过重复离屏重录整屏，直接复用已缓存的 backdropLayer，降低一半 GPU 负载保 120Hz 满帧
+                    if (subPageParallaxState.value <= 0.001f && iconPickerParallaxState.value <= 0.001f) {
+                        backdropLayer.record {
+                            this@drawWithContent.drawContent()
+                        }
+                        drawLayer(backdropLayer)
+                    } else {
+                        drawContent()
                     }
-                    drawLayer(backdropLayer)
                 }
         ) {
             LiquidGlassBackdrop {
@@ -1126,6 +1363,8 @@ fun PickupMainApp(
                                                 pickupSortMode = settings.pickupSortMode,
                                                 enableStationCollapse = settings.enableStationCollapse,
                                                 enableStationMarkAll = settings.enableStationMarkAll,
+                                                overdueAlertEnabled = settings.overdueAlertEnabled,
+                                                overdueAlertDays = settings.overdueAlertDays,
                                                 homeSectionOrder = settings.homeSectionOrder,
                                                 isDataReady = isItemsLoaded && isSettingsLoaded,
                                                 selectedItemIds = selectedItemIds,
@@ -1138,10 +1377,12 @@ fun PickupMainApp(
                                                 showJdIdentityBanner = settings.showJdIdentityBanner,
                                                 showJdOrderIdentityBanner = settings.showJdOrderIdentityBanner,
                                                 showDouyinIdentityBanner = settings.showDouyinIdentityBanner,
+                                                enabledIdentityTypesOverride = settings.enabledIdentityTypes(),
                                                 useOriginalBrandIcons = settings.useOriginalBrandIcons,
                                                 identityCodeOrder = settings.identityCodeOrder,
                                                 isTabActive = currentTab == AppTab.HOME,
                                                 hasSmsPermission = hasSmsPermission,
+                                                supportsScreenshotOcr = ScreenshotOcrHelper.isSupported,
                                                 onEnterShareMode = {
                                                     if (pendingItems.isEmpty()) {
                                                         viewModel.showToast("暂无待取快递可分享")
@@ -1195,6 +1436,7 @@ fun PickupMainApp(
                                                 onMarkStationAllPickedUp = viewModel::markStationItemsPickedUp,
                                                 onMoveUnclassifiedItems = { activeMoveUnclassifiedItems = it },
                                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
+                                                onOpenSmsTroubleshoot = { showSmsTroubleshootDialog = true },
                                                 onFeedbackMessage = viewModel::showToast,
                                                 listState = homeListState
                                             )
@@ -1205,86 +1447,14 @@ fun PickupMainApp(
                                                 settings = settings,
                                                 hasSmsPermission = hasSmsPermission,
                                                 hasNotificationAccess = hasNotificationAccess,
+                                                canPostPromotedNotifications = canPostPromotedNotifications,
+                                                activeAppIconStyle = activeAppIconStyle,
+                                                appVersionName = appVersionName,
                                                 onRequestSmsPermission = requestSmsPermissions,
                                                 onRequestNotificationAccess = requestNotificationAccess,
-                                                onToggleCainiaoAppBanner = viewModel::setShowCainiaoAppIdentityBanner,
-                                                onToggleCainiaoBanner = viewModel::setShowCainiaoIdentityBanner,
-                                                onToggleTaobaoBanner = viewModel::setShowTaobaoIdentityBanner,
-                                                onTogglePinduoduoBanner = viewModel::setShowPinduoduoIdentityBanner,
-                                                onToggleJdBanner = viewModel::setShowJdIdentityBanner,
-                                                onToggleJdOrderBanner = viewModel::setShowJdOrderIdentityBanner,
-                                                onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
-                                                onSelectPickupSortMode = viewModel::setPickupSortMode,
-                                                onToggleStationCollapse = viewModel::setEnableStationCollapse,
-                                                onToggleStationMarkAll = viewModel::setEnableStationMarkAll,
-                                                onToggleWidgetProductRemark = viewModel::setShowWidgetProductRemark,
-                                                onToggleUseOriginalBrandIcons = viewModel::setUseOriginalBrandIcons,
-                                                onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
-                                                hasPostNotificationsPermission = hasPostNotificationsPermission,
-                                                canPostPromotedNotifications = canPostPromotedNotifications,
-                                                canScheduleExactAlarms = canScheduleExactAlarms,
-                                                isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
-                                                isLiveUpdateActive = isLiveUpdateActive,
-                                                onToggleLiveUpdateEnabled = { enabled ->
-                                                    viewModel.setLiveUpdateEnabled(context, enabled)
-                                                    if (enabled && !hasPostNotificationsPermission) {
-                                                        requestPostNotificationsPermission()
-                                                    }
+                                                onOpenSubPage = { subPage ->
+                                                    activeSettingsSubPageName = subPage.name
                                                 },
-                                                onSelectLiveUpdateMode = { mode ->
-                                                    viewModel.setLiveUpdateMode(context, mode)
-                                                },
-                                                onUpdateLiveUpdateSchedule = { startMin, endMin ->
-                                                    viewModel.setLiveUpdateSchedule(context, startMin, endMin)
-                                                },
-                                                onToggleLiveUpdateLockscreenPersistent = { enabled ->
-                                                    viewModel.setLiveUpdateLockscreenPersistent(context, enabled)
-                                                },
-                                                onToggleExcludeFromRecents = { exclude ->
-                                                    viewModel.setExcludeFromRecents(context, exclude)
-                                                },
-                                                onToggleLiveUpdateManualPreview = {
-                                                    if (!isLiveUpdateActive && !hasPostNotificationsPermission) {
-                                                        requestPostNotificationsPermission()
-                                                    } else {
-                                                        viewModel.toggleLiveUpdateManualPreview(
-                                                            context = context,
-                                                            currentlyActive = isLiveUpdateActive,
-                                                            onCompleted = { activeNow ->
-                                                                isLiveUpdateActive = activeNow
-                                                            }
-                                                        )
-                                                    }
-                                                },
-                                                onRequestPostNotificationsPermission = requestPostNotificationsPermission,
-                                                onOpenPromotedNotificationSettings = {
-                                                    PickupLiveUpdateManager.openPromotedNotificationSettings(context)
-                                                },
-                                                onOpenExactAlarmSettings = {
-                                                    PickupLiveUpdateManager.openExactAlarmSettings(context)
-                                                },
-                                                onRequestIgnoreBatteryOptimizations = {
-                                                    PickupLiveUpdateManager.requestIgnoreBatteryOptimizations(context)
-                                                },
-                                                onOpenBackgroundAutoStartSettings = {
-                                                    PickupLiveUpdateManager.openBackgroundAutoStartSettings(context)
-                                                },
-                                                activeAppIconStyle = activeAppIconStyle,
-                                                onOpenAppIconPicker = { showAppIconPickerScreen = true },
-                                                onReorderIdentityCodes = viewModel::reorderIdentityCodes,
-                                                onReorderHomeSections = viewModel::reorderHomeSections,
-                                                onAddStation = viewModel::addStationRule,
-                                                onDeleteStation = viewModel::deleteStationRule,
-                                                onReorderStations = viewModel::reorderStationRules,
-                                                onAddStationKeyword = viewModel::addStationKeyword,
-                                                onRemoveStationKeyword = viewModel::removeStationKeyword,
-                                                onUpdateStationRuleInfo = viewModel::updateStationRuleInfo,
-                                                onResetStationRules = viewModel::resetStationRules,
-                                                onAddExcludedCodeToken = viewModel::addExcludedCodeToken,
-                                                onRemoveExcludedCodeToken = viewModel::removeExcludedCodeToken,
-                                                onExportStationRules = { viewModel.exportStationRulesToClipboard(context) },
-                                                onImportStationRules = viewModel::importStationRulesFromText,
-                                                onFeedbackMessage = viewModel::showToast,
                                                 listState = settingsListState
                                             )
                                         }
@@ -1327,17 +1497,233 @@ fun PickupMainApp(
         }
         }
 
-        // 层级 2.5：应用图标分类挑选全屏二级页（右滑推入、覆盖并自然隐藏底部悬浮导航栏）
+        // 二级页底层柔和压暗遮罩（纯 drawBehind 绘制期读取，动画 120Hz 全程零重组）
+        val subPageScrimMaxAlpha = if (isDark) 0.28f else 0.14f
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val parallax = subPageParallaxState.value
+                    if (parallax > 0.002f) {
+                        drawRect(Color.Black.copy(alpha = subPageScrimMaxAlpha * parallax))
+                    }
+                }
+        )
+
+        // 层级 2.4：设置二级子页面（120Hz 高刷物理弹簧右滑推入/返回，缓存 lastRenderedSettingsSubPage 保留完整退出动画）
+        AnimatedVisibility(
+            visible = activeSettingsSubPage != null,
+            enter = if (dialogReducedMotion) {
+                fadeIn(animationSpec = tween(durationMillis = 160))
+            } else {
+                slideInHorizontally(
+                    initialOffsetX = { fullWidth -> fullWidth },
+                    animationSpec = subPageSlideSpring
+                )
+            },
+            exit = if (dialogReducedMotion) {
+                fadeOut(animationSpec = tween(durationMillis = 140))
+            } else {
+                slideOutHorizontally(
+                    targetOffsetX = { fullWidth -> fullWidth },
+                    animationSpec = subPageSlideSpring
+                )
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val iconParallax = iconPickerParallaxState.value
+                    translationX = if (!dialogReducedMotion && iconParallax > 0.001f) {
+                        -size.width * 0.22f * iconParallax
+                    } else {
+                        0f
+                    }
+                }
+        ) {
+            val currentSubPage = lastRenderedSettingsSubPage
+            when (currentSubPage) {
+                SettingsSubPage.APPEARANCE -> {
+                    AppearanceSettingsScreen(
+                        settings = settings,
+                        activeAppIconStyle = activeAppIconStyle,
+                        onOpenAppIconPicker = { showAppIconPickerScreen = true },
+                        onSelectAppLanguage = { lang ->
+                            viewModel.setAppLanguage(context, lang)
+                        },
+                        onSelectPickupSortMode = viewModel::setPickupSortMode,
+                        onToggleStationCollapse = viewModel::setEnableStationCollapse,
+                        onToggleStationMarkAll = viewModel::setEnableStationMarkAll,
+                        onToggleWidgetProductRemark = viewModel::setShowWidgetProductRemark,
+                        onToggleUseOriginalBrandIcons = viewModel::setUseOriginalBrandIcons,
+                        onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
+                        onToggleCainiaoAppBanner = viewModel::setShowCainiaoAppIdentityBanner,
+                        onToggleCainiaoBanner = viewModel::setShowCainiaoIdentityBanner,
+                        onToggleTaobaoBanner = viewModel::setShowTaobaoIdentityBanner,
+                        onTogglePinduoduoBanner = viewModel::setShowPinduoduoIdentityBanner,
+                        onToggleJdBanner = viewModel::setShowJdIdentityBanner,
+                        onToggleJdOrderBanner = viewModel::setShowJdOrderIdentityBanner,
+                        onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
+                        onToggleIdentityCode = viewModel::setIdentityCodeEnabled,
+                        onReorderIdentityCodes = viewModel::reorderIdentityCodes,
+                        onResetIdentityCodeOrder = viewModel::resetIdentityCodeOrder,
+                        onReorderHomeSections = viewModel::reorderHomeSections,
+                        onUpdateAppShortcuts = { ids ->
+                            viewModel.setAppShortcutIds(context, ids)
+                        },
+                        onFeedbackMessage = viewModel::showToast,
+                        onBack = { activeSettingsSubPageName = null }
+                    )
+                }
+                SettingsSubPage.RULES -> {
+                    RulesSettingsScreen(
+                        settings = settings,
+                        items = items,
+                        onAddStation = viewModel::addStationRule,
+                        onDeleteStation = viewModel::deleteStationRule,
+                        onReorderStations = viewModel::reorderStationRules,
+                        onAddStationKeyword = viewModel::addStationKeyword,
+                        onRemoveStationKeyword = viewModel::removeStationKeyword,
+                        onUpdateStationRuleInfo = viewModel::updateStationRuleInfo,
+                        onSplitStationRule = viewModel::splitStationRule,
+                        onToggleAutoAddNewStation = viewModel::setAutoAddNewStation,
+                        onToggleAutoMarkPickedUpOnDoneNotification = viewModel::setAutoMarkPickedUpOnDoneNotification,
+                        onResetStationRules = viewModel::resetStationRules,
+                        onAddExcludedCodeToken = viewModel::addExcludedCodeToken,
+                        onRemoveExcludedCodeToken = viewModel::removeExcludedCodeToken,
+                        onExportStationRules = { viewModel.exportStationRulesToClipboard(context) },
+                        onImportStationRules = viewModel::importStationRulesFromText,
+                        onExportStationRulesTokenText = viewModel::exportStationRulesTokenText,
+                        onPickRuleQrImage = {
+                            ruleQrImagePickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onFeedbackMessage = viewModel::showToast,
+                        onBack = { activeSettingsSubPageName = null }
+                    )
+                }
+                SettingsSubPage.NOTIFICATION_BACKGROUND -> {
+                    NotificationBackgroundScreen(
+                        settings = settings,
+                        hasNotificationAccess = hasNotificationAccess,
+                        hasPostNotificationsPermission = hasPostNotificationsPermission,
+                        canPostPromotedNotifications = canPostPromotedNotifications,
+                        canScheduleExactAlarms = canScheduleExactAlarms,
+                        isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+                        isLiveUpdateActive = isLiveUpdateActive,
+                        onRequestNotificationAccess = requestNotificationAccess,
+                        onToggleLiveUpdateEnabled = { enabled ->
+                            viewModel.setLiveUpdateEnabled(context, enabled)
+                            if (enabled && !hasPostNotificationsPermission) {
+                                requestPostNotificationsPermission()
+                            }
+                        },
+                        onSelectLiveUpdateMode = { mode ->
+                            viewModel.setLiveUpdateMode(context, mode)
+                        },
+                        onUpdateLiveUpdateSchedule = { startMin, endMin ->
+                            viewModel.setLiveUpdateSchedule(context, startMin, endMin)
+                        },
+                        onToggleLiveUpdateLockscreenPersistent = { enabled ->
+                            viewModel.setLiveUpdateLockscreenPersistent(context, enabled)
+                        },
+                        onToggleExcludeFromRecents = { exclude ->
+                            viewModel.setExcludeFromRecents(context, exclude)
+                        },
+                        onToggleLiveUpdateManualPreview = {
+                            if (!isLiveUpdateActive && !hasPostNotificationsPermission) {
+                                requestPostNotificationsPermission()
+                            } else {
+                                viewModel.toggleLiveUpdateManualPreview(
+                                    context = context,
+                                    currentlyActive = isLiveUpdateActive,
+                                    onCompleted = { activeNow ->
+                                        isLiveUpdateActive = activeNow
+                                    }
+                                )
+                            }
+                        },
+                        onRequestPostNotificationsPermission = requestPostNotificationsPermission,
+                        onOpenPromotedNotificationSettings = {
+                            PickupLiveUpdateManager.openPromotedNotificationSettings(context)
+                        },
+                        onOpenExactAlarmSettings = {
+                            PickupLiveUpdateManager.openExactAlarmSettings(context)
+                        },
+                        onRequestIgnoreBatteryOptimizations = {
+                            PickupLiveUpdateManager.requestIgnoreBatteryOptimizations(context)
+                        },
+                        onOpenBackgroundAutoStartSettings = {
+                            PickupLiveUpdateManager.openBackgroundAutoStartSettings(context)
+                        },
+                        onConfirmAutoStartDone = {
+                            viewModel.setAutoStartConfirmed(true)
+                        },
+                        onToggleOverdueAlertEnabled = { enabled ->
+                            viewModel.setOverdueAlertEnabled(context, enabled)
+                        },
+                        onSelectOverdueAlertDays = { days ->
+                            viewModel.setOverdueAlertDays(context, days)
+                        },
+                        onToggleIncludeSmsAppNotifications = viewModel::setIncludeSmsAppNotifications,
+                        onBack = { activeSettingsSubPageName = null }
+                    )
+                }
+                SettingsSubPage.DATA_BACKUP -> {
+                    DataBackupScreen(
+                        pickedUpCount = items.count { it.isPickedUp },
+                        onExportBackup = {
+                            exportBackupLauncher.launch(LocalBackupManager.defaultBackupFileName())
+                        },
+                        onImportBackup = {
+                            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        onClearPickedUpHistory = viewModel::clearAllPickedUpHistory,
+                        onBack = { activeSettingsSubPageName = null }
+                    )
+                }
+                SettingsSubPage.ABOUT_UPDATE -> {
+                    AboutUpdateScreen(
+                        appVersionName = appVersionName,
+                        editionLabel = ScreenshotOcrHelper.editionLabel,
+                        onFeedbackMessage = viewModel::showToast,
+                        onBack = { activeSettingsSubPageName = null }
+                    )
+                }
+                null -> Unit
+            }
+        }
+
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val parallax = iconPickerParallaxState.value
+                    if (parallax > 0.002f) {
+                        drawRect(Color.Black.copy(alpha = subPageScrimMaxAlpha * parallax))
+                    }
+                }
+        )
+
+        // 层级 2.5：应用图标分类挑选全屏二级页（120Hz 高刷物理弹簧右滑进出与零重组视差过渡）
         AnimatedVisibility(
             visible = showAppIconPickerScreen,
-            enter = slideInHorizontally(
-                initialOffsetX = { fullWidth -> fullWidth },
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-            ) + fadeIn(animationSpec = tween(durationMillis = 200)),
-            exit = slideOutHorizontally(
-                targetOffsetX = { fullWidth -> fullWidth },
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(durationMillis = 160)),
+            enter = if (dialogReducedMotion) {
+                fadeIn(animationSpec = tween(durationMillis = 160))
+            } else {
+                slideInHorizontally(
+                    initialOffsetX = { fullWidth -> fullWidth },
+                    animationSpec = subPageSlideSpring
+                )
+            },
+            exit = if (dialogReducedMotion) {
+                fadeOut(animationSpec = tween(durationMillis = 140))
+            } else {
+                slideOutHorizontally(
+                    targetOffsetX = { fullWidth -> fullWidth },
+                    animationSpec = subPageSlideSpring
+                )
+            },
             modifier = Modifier.fillMaxSize()
         ) {
             AppIconPickerScreen(
@@ -1349,6 +1735,7 @@ fun PickupMainApp(
                     activeAppIconStyle = targetStyle
                     viewModel.markDailyIconRotatedToday()
                     if (switched) {
+                        PickupLiveUpdateManager.syncLiveUpdateAsync(context)
                         viewModel.showToast("已切换为「${targetStyle.displayName}」图标，返回桌面稍候生效")
                     }
                 },
@@ -1393,6 +1780,21 @@ fun PickupMainApp(
     }
 
     // 1. 取件码详情与编辑弹窗（支持查看原始短信、编辑取件码、归属快递房、编辑商品备注与删除）
+    if (showSmsTroubleshootDialog) {
+        SmsTroubleshootDialog(
+            hasSmsPermission = hasSmsPermission,
+            hasNotificationAccess = hasNotificationAccess,
+            onRequestSmsPermission = requestSmsPermissions,
+            onOpenAppInfo = {
+                if (!RestrictedSettingsHelper.openAppDetailsSettings(context)) {
+                    viewModel.showToast("无法打开应用权限页面")
+                }
+            },
+            onOpenNotificationAccess = requestNotificationAccess,
+            onDismiss = { showSmsTroubleshootDialog = false }
+        )
+    }
+
     activeDetailItem?.let { currentItem ->
         val latestItem = items.firstOrNull { it.id == currentItem.id } ?: currentItem
         RawMessageDetailDialog(
@@ -1465,6 +1867,7 @@ fun PickupMainApp(
         AddOrPastePickupDialog(
             stationRules = settings.stationRules,
             initialStationNumber = quickAddTargetStation,
+            supportsScreenshotOcr = ScreenshotOcrHelper.isSupported,
             isRecognizingScreenshot = isRecognizingScreenshot,
             onDismiss = {
                 if (!isRecognizingScreenshot) {
@@ -1537,6 +1940,20 @@ fun PickupMainApp(
             onConfirmCount = { count ->
                 showStationCountSetupDialog = false
                 viewModel.configureInitialStationCount(count)
+            },
+            onSelectCampusTemplate = {
+                showStationCountSetupDialog = false
+                viewModel.applyStationRulesPreset(
+                    presetName = "校园多快递房模板",
+                    rules = SettingsDataStore.campusPresetStationRules()
+                )
+            },
+            onSelectCommunityTemplate = {
+                showStationCountSetupDialog = false
+                viewModel.applyStationRulesPreset(
+                    presetName = "小区多驿站通用模板",
+                    rules = SettingsDataStore.communityPresetStationRules()
+                )
             }
         )
     }

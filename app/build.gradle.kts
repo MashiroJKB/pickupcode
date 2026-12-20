@@ -13,12 +13,35 @@ android {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 36
-        versionCode = 108
-        versionName = "3.7.0"
+        versionCode = 109
+        versionName = "3.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    androidResources {
+        localeFilters += listOf("zh", "zh-rCN", "zh-rTW", "en")
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:!*cls_infer.onnx"
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+        }
+        create("lite") {
+            dimension = "edition"
         }
     }
 
@@ -28,8 +51,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
-            ndk {
-                abiFilters += listOf("arm64-v8a")
+            vcsInfo {
+                include = false
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -38,9 +61,6 @@ android {
         }
         debug {
             isMinifyEnabled = false
-            ndk {
-                abiFilters += listOf("arm64-v8a", "x86_64")
-            }
         }
     }
 
@@ -51,6 +71,9 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = false
+        shaders = false
+        resValues = false
     }
 
     packaging {
@@ -59,7 +82,35 @@ android {
             useLegacyPackaging = true
         }
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf(
+                "DebugProbesKt.bin",
+                "META-INF/*.kotlin_module",
+                "/META-INF/{AL2.0,LGPL2.1}"
+            )
+        }
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+androidComponents {
+    onVariants { variant ->
+        check(variant.applicationId.get() == "io.github.mashirojkb.pickupcode") {
+            "禁止修改 applicationId 或为 flavor 添加 applicationIdSuffix！"
+        }
+        val edition = variant.flavorName.orEmpty().ifBlank { "full" }
+        val verName = android.defaultConfig.versionName ?: "3.8.0"
+        val isRelease = variant.buildType == "release"
+        variant.outputs.forEach { output ->
+            val impl = output as? com.android.build.api.variant.impl.VariantOutputImpl
+            if (impl != null) {
+                impl.outputFileName.set(
+                    if (isRelease) "pickupcode-v$verName-$edition.apk"
+                    else "pickupcode-v$verName-$edition-debug.apk"
+                )
+            }
         }
     }
 }
@@ -75,7 +126,6 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
-    implementation(libs.androidx.material.icons.extended)
     debugImplementation(libs.androidx.ui.tooling)
 
     // Room Local Database
@@ -89,11 +139,15 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
-    // Offline On-Device OCR (RapidOCR PP-OCRv4 via ONNX Runtime, strictly local)
-    // 强制升级底层 ONNX Runtime 1.21.0 & OpenCV 4.12.0 以原生兼容 Android 15+/17 16 KB 内存页对齐
-    implementation(libs.rapidocr.android)
-    implementation(libs.onnxruntime.android)
-    implementation(libs.opencv.android)
+    // 纯本地离线二维码生成与图片解码（零权限、零联网）
+    implementation(libs.zxing.core)
+
+    // Offline On-Device OCR (仅 full 渠道打包 RapidOCR PP-OCRv4 / ONNX Runtime / OpenCV)
+    "fullImplementation"(libs.rapidocr.android)
+    "fullImplementation"(libs.onnxruntime.android)
+    "fullImplementation"(libs.opencv.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.org.json)
 }

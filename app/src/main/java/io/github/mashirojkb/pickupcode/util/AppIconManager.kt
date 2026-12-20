@@ -563,6 +563,16 @@ object AppIconManager {
 
     fun currentLocalDateKey(): String = LocalDate.now().toString()
 
+    @DrawableRes
+    fun resolveNotificationSmallIconRes(style: AppIconStyle): Int = when (style.category) {
+        AppIconCategory.GRAPHIC_INDUSTRIAL -> R.drawable.ic_stat_pickup_box
+        AppIconCategory.GEOMETRIC_OP -> R.drawable.ic_stat_pickup_geometric
+        AppIconCategory.POP_STREET -> R.drawable.ic_stat_pickup_pop
+        AppIconCategory.COLOR_SURREAL -> R.drawable.ic_stat_pickup_surreal
+        AppIconCategory.ARCHITECTURE -> R.drawable.ic_stat_pickup_arch
+        AppIconCategory.EASTERN_CLASSIC -> R.drawable.ic_stat_pickup_eastern
+    }
+
     fun getActiveIconStyle(context: Context): AppIconStyle {
         val pm = context.packageManager
         val pkg = context.packageName

@@ -12,6 +12,8 @@
   
   <h1>取件码 · PickupCode</h1>
 
+  <p><b>简体中文</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.en.md">English</a></p>
+
   <p><b>纯本地离线 · 零联网权限 · 免费开源的 Android 取件码管理工具</b></p>
 
   <p>
@@ -20,15 +22,16 @@
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
     <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/actions/workflows/ci.yml"><img src="https://github.com/MashiroJKB/pickupcode/actions/workflows/ci.yml/badge.svg" alt="Android CI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/MashiroJKB/pickupcode?style=flat-square&color=64748B" alt="MIT License" /></a>
-    <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/%E9%85%B7%E5%AE%89-%E4%BD%9C%E8%80%85%E4%B8%BB%E9%A1%B5-11AB60?style=flat-square" alt="酷安主页" /></a>
+    <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/%E9%85%B7%E5%AE%89-Yotsubato-11AB60?style=flat-square" alt="酷安主页 Yotsubato" /></a>
   </p>
 
   <p>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg" /><img src="docs/btn-github-light.svg" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg" /><img src="docs/btn-lanzou-light.svg" alt="蓝奏云下载（提取码 43tf）" height="40" /></picture></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg" /><img src="docs/btn-github-light.svg" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg" /><img src="docs/btn-lanzou-light.svg" alt="蓝奏云下载（提取码 43tf）" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg" /><img src="docs/btn-obtainium-light.svg" alt="Obtainium 追更" height="40" /></picture></a>
   </p>
 
-  <p><a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><b>Obtainium 一键追更</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<b>蓝奏云提取码：</b><code>43tf</code></p>
+  <p><b>蓝奏云提取码：</b><code>43tf</code>&nbsp;&nbsp;·&nbsp;&nbsp;完整版（含离线 OCR）与轻量版双包可选</p>
 
   <p>
     <a href="#为什么选择取件码">方案对比</a> ·
@@ -67,13 +70,13 @@
 
 ### 1. 三路自动解析与快递房分组
 
-- **短信自动扫描**：扫描最近 7 天快递短信，自动过滤验证码、营销短信与带 `-` 的驿站门牌号。支持拆分一信多码、兼容拼多多亮灯取货服务站短信，并按规则自动归入对应快递房。
-- **白名单通知合并（可选）**：首次打开与应用短信授权在同一引导弹窗内按需开启，仅按内置白名单本地读取主流快递/电商 App 通知，并与短信取件码自动合并去重。授权后设置页自动隐藏。
+- **短信自动扫描与三级解析**：扫描最近 7 天快递短信，经过负向拦截、显式标签与弱语境识别三级流水线，过滤普通验证码和营销推广，也能排除在途通知与带 `-` 的驿站门牌号。支持拆分一信多码与复合区域码，兼容拼多多亮灯取货服务站短信，并按规则自动归入对应快递房。
+- **白名单通知合并（可选）**：仅按内置白名单本地读取快递与电商 App 通知（覆盖拼多多与菜鸟、淘宝与京东，并支持顺丰、小红书和得物等 11 家平台及受控微信服务通知），并与短信取件码自动合并去重。还可在设置中按需开启「监听系统短信通知」补盲 5G 消息/服务信息，或开启「收到已取通知自动核销」。
 - **离线截图识码（RapidOCR PP-OCRv4）**：支持「+ 添加取件码 → 截图识别」（零相册权限）或截完图直接「分享 → 取件码」：
-  - 版面强锚点引擎自动屏蔽隐私小号分机与带区号打码手机号，减少重复码与误识假码。
-  - 支持单字备注、电商前缀剥离与多行商品标题拼接，再次识码会自动更新自动生成的备注，手动改过的备注则保留不覆盖。
+  - 版面强锚点引擎自动定位菜鸟详情页顶部商品栏，屏蔽隐私小号分机与带区号打码手机号，并按卡片边界分桶拆分多包裹截图。
+  - 内置商品标题清洗器自动剥离促销与平台前缀并拼接多行标题。再次识码会自动更新自动生成的备注，手动改过的备注则保留不覆盖。
   - 可在设置页开启「**识别后自动删除原图**」。
-- **高效归类与核销**：首页卡片、编辑弹窗和历史记录都能完整换行显示商品备注。「待分类快递房」提供逐条一键移动入口，支持按名称或到站时间排序，核销时可以整房「一键已取」、批量勾选或长按快捷操作。
+- **智能归类、超期预警与核销**：首页卡片、编辑弹窗和历史记录都能完整换行显示商品备注，支持超期滞留本地标红预警（默认 3 天，可自定义）。支持「自动添加新驿站」与「误合并快递房手动规则拆分」，待分类包裹提供逐条一键归类，核销时支持整房「一键已取」、批量勾选（点选后顶栏固定）或长按快捷操作。
 
 <p align="center">
   <img src="docs/screenshots/home-light-dark.png" alt="首页主界面浅色与深色模式对比" width="92%" />
@@ -91,10 +94,10 @@
   <img src="docs/screenshots/widgets-4x4-4x2.png" alt="多尺寸桌面小组件预览" width="92%" />
 </p>
 
-### 3. 七大平台快捷入口直达
+### 3. 15 路主流平台快捷入口直达
 
-- 首页与桌面小组件内置 **菜鸟 APP / 菜鸟身份码 / 淘宝身份码 / 拼多多取件码 / 京东身份码 / 京东订单 / 抖音订单** 7 路直达入口，支持在设置页自由开关与长按拖动排序，全端实时同步。
-- 菜鸟与京东入口默认以极简角标区分，也可在设置页开启「**共用原图标**」一键隐藏角标。
+- 首页与桌面小组件内置 **15 路**直达入口：身份码与取件码支持菜鸟（APP 及身份码）和淘宝（身份码及待收货），也覆盖拼多多（取件码及待收货）与京东（身份码及订单）。订单直达另接入抖音（含极速版）和小红书，并包含得物与唯品会，以及 B 站会员购、快手（含极速版）和美团。全部入口均支持在设置页自由开关与长按拖动排序，全端实时同步。
+- 身份码与取件码入口统一采用纯矢量极简条形码角标区分，也可在设置页开启「**共用原图标**」一键隐藏角标。
 
 <p align="center">
   <img src="docs/screenshots/shortcuts.png" alt="平台快捷入口与自定义排序" width="92%" />
@@ -111,8 +114,8 @@
 
 ### 5. Android 16 灵动岛 / 实况通知与后台防杀
 
-- **定时提醒与锁屏常驻**：支持上岛的系统自动呈现「**灵动岛**」，未开放上岛的系统自动降级为「**实况通知**」。默认开启每日定时（`17:30 ～ 22:00`，支持自定义与跨午夜时段）与锁屏常驻，也可切换「有件常驻」。状态栏胶囊显示 `N件待取`，展开极简汇总 `X个快递房 · Y个待取`，点击直达 App（不放核销按钮防误触），全部取完自动消失。
-- **轻量后台防杀**：平时不占用后台内存，仅在收到新短信/通知或到点时触发刷新。设置页内置「在最近任务中隐藏」「允许后台高耗电」「允许自启动」快捷跳转引导。
+- **定时提醒与锁屏常驻**：支持上岛的系统自动呈现「**灵动岛**」，未开放上岛的系统自动降级为「**实况通知**」。默认开启每日定时（`17:30 ～ 22:00`，支持自定义与跨午夜时段）与锁屏常驻，也可切换「有件常驻」。状态栏胶囊显示 `N件待取`，通知栏小图标同步当前自定义应用图标风格，展开极简汇总 `X个快递房 · Y个待取`，点击直达 App（不放核销按钮防误触），全部取完自动消失。
+- **轻量后台防杀与前置引导**：平时不占用后台内存，仅在收到新短信/通知或到点时触发刷新。开启实况通知或通知读取前内置两步后台保活引导，设置页同时提供「在最近任务中隐藏」「允许后台高耗电」「允许自启动」快捷跳转。
 
 **各系统 / ROM 实况上岛兼容性**
 
@@ -124,10 +127,11 @@
 | **小米澎湃 OS 3+** | **国际版支持**<br>**国行不支持** | 国际版支持标准 Live Updates，国行「超级岛」暂不支持，自动降级为常驻通知 |
 | **其他系统** | **降级为常驻通知** | 自动降级为静音置顶通知，定时提醒、后台刷新与取完自动收起均正常可用 |
 
-### 6. 高度可定制设置与规则口令分享
+### 6. 二级分类设置与本地全量备份（支持三语）
 
-- 「**显示与操作**」分区支持独立开关「快递房收起功能」「快递房一键已取」「桌面组件显示商品备注」「共用原图标」「识别后自动删除原图」，并可自由拖动首页三大区块顺序。
-- **识别规则**可以自定义关键词、屏蔽误识别内容，支持增删排序和规则模拟测试。配好规则后一键导出文本口令，直接发给家人、室友或同事导入。
+- **清晰二级设置与三语切换**：收拢为「外观与布局」「识别与规则」「通知与后台保活」「数据与备份」「关于与更新」5 大入口，内置 **简体中文 / 繁體中文 / English** 应用内即时切换（同步更新桌面小组件与实况通知），并提供一键添加桌面组件引导、桌面长按快捷方式（App Shortcuts）配置与下拉控制中心快捷磁贴（Quick Settings Tile）。
+- **零权限本地全量 JSON 备份**：基于系统 SAF 文件选择器导出或恢复 `pickupcode-backup-YYYYMMDD.json`（不额外申请存储权限），包含快递房规则与屏蔽词，连同全部偏好及待取和历史包裹一并保留，换机或后续跨版本升级前可一键留底。
+- **开箱预设与规则分享**：内置「校园多快递房 / 小区多驿站」开箱预设模板，支持自定义关键词与屏蔽误识别词，并提供误合并规则拆分和可解释模拟测试。配好规则后可导出纯文本口令或本地二维码，发给家人、室友或同事扫码导入。
 
 <p align="center">
   <img src="docs/screenshots/settings-rules.png" alt="设置页显示与操作及自定义识别规则" width="92%" />
@@ -154,8 +158,8 @@
 
 | 版本 | 当前安装包 | 体积 | 特性说明 |
 | :--- | :--- | :--- | :--- |
-| **完整版（推荐）** | `pickupcode-v3.7.0.apk` | 约 34.3 MB | 包含离线 RapidOCR 截图识码与 63 款大师图标，支持 Android 16 灵动岛/实况通知及 16 KB 内存页适配 |
-| **轻量版** | `pickupcode-v3.5.8.2（无截图识别轻量版）.apk` | 约 3.34 MB | 移除离线 OCR 引擎，体积小巧，已同步支持灵动岛/实况通知、锁屏常驻与后台运行控制 |
+| **完整版（推荐）** | `pickupcode-v3.8.0-full.apk` | 约 34.2 MB | 内含离线 RapidOCR 截图识码、63 款大师图标与 15 路快捷入口，支持三语界面、本地 JSON 备份及 Android 16 灵动岛/实况通知（适配 16 KB 内存页） |
+| **轻量版** | `pickupcode-v3.8.0-lite.apk` | 约 3.9 MB | 移除离线 OCR 引擎，体积小巧，其余功能与完整版保持完全同步（支持短信与通知识码、三语切换，并自带本地 JSON 备份及灵动岛/实况通知） |
 
 ### 下载与追更渠道
 
@@ -170,8 +174,13 @@
 
 ### 完整版和轻量版怎么选？可以互相覆盖安装吗？
 
-- 日常只靠短信/App 通知收码、在意安装包体积，选 **3.34 MB 轻量版**即可。经常在拼多多/淘宝/微信里看到取件码截图需要本地识码，选 **完整版**。
-- 两个版本签名与包名一致，**支持直接互相覆盖安装**，本地已保存的取件码、历史记录与快递房规则数据不会丢失。
+- 日常只靠短信/App 通知收码、在意安装包体积，选 **3.9 MB 轻量版**即可。经常在拼多多/淘宝/微信里看到取件码截图需要本地识码，选 **完整版**。
+- 同大版本（3.x 系列）下两个版本签名与包名一致，**支持直接互相覆盖安装**，本地已保存的取件码、历史记录与快递房规则数据不会丢失。后续 **v4.0.0** 计划切换正式签名，升级前请先在「设置 → 数据与备份」导出 JSON 备份，安装新版后一键导入即可完整还原。
+
+### 给了短信权限还是读不到短信怎么办？
+
+- **小米 / 澎湃 OS**：需额外前往系统「应用信息 → 权限管理 → 其他权限 → 通知类短信」设为「始终允许」。
+- **5G 消息 / 服务信息（网络短信）**：部分无发件人号码的网络短信不走系统传统短信库，可在系统短信设置中关闭「5G 消息 / 服务信息」，或在 App「设置 → 通知与后台保活」开启通知读取及「监听系统短信通知」作为补盲。
 
 ### 有快递短信没识别出来，或者误识别了验证码怎么办？
 
@@ -200,7 +209,7 @@
 ./gradlew testDebugUnitTest
 ```
 
-更多架构与产品细节见 [产品与技术规范（PRD.md）](PRD.md)。如果你有未适配的快递短信模板、国产 ROM 兼容性反馈或功能建议，欢迎提交 [Issue](https://github.com/MashiroJKB/pickupcode/issues)、Pull Request，或前往作者的 [酷安主页](https://www.coolapk.com/u/10380546) 交流反馈。
+更多架构与产品细节见 [产品与技术规范（PRD.md）](PRD.md)。如果你有未适配的快递短信模板、国产 ROM 兼容性反馈或功能建议，欢迎提交 [Issue](https://github.com/MashiroJKB/pickupcode/issues)、Pull Request，或前往作者的 [酷安主页（Yotsubato）](https://www.coolapk.com/u/10380546) 交流反馈。
 
 ## 致谢
 
@@ -227,3 +236,4 @@
 
 - 本项目遵循 [MIT License](LICENSE) 开源。应用纯本地离线运行且不申请任何网络权限，仅供学习交流与日常便捷使用。
 - **图标风格与知识产权声明**：应用内 63 款桌面图标均为原创纯 XML `VectorDrawable` 矢量图形，围绕「快递包裹 / 取件码」主题独立绘制，仅以各艺术流派与设计风格为灵感致敬，**与任何在世或已故艺术家、设计师及其所属机构均无授权、合作或背书关系**，且不用于任何商业用途。如相关权利人认为某款图标的名称或视觉元素存在不妥之处，请通过 [Issues](https://github.com/MashiroJKB/pickupcode/issues) 联系，作者将在核实后第一时间修改或移除。
+- 应用内涉及的第三方平台名称及图标版权归各自权利人所有，仅用于本地快捷跳转识别。

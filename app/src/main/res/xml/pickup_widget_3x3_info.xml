@@ -4,6 +4,7 @@
     android:initialLayout="@layout/widget_pickup_code_compact"
     android:minHeight="180dp"
     android:minWidth="216dp"
+    android:previewImage="@drawable/widget_preview_3x3"
     android:previewLayout="@layout/widget_pickup_code_3x3_preview"
     android:resizeMode="none"
     android:targetCellHeight="3"

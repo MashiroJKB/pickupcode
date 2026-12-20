@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -21,6 +22,7 @@ import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import io.github.mashirojkb.pickupcode.ui.components.loadAppleRoundedIconBitmapForWidget
+import io.github.mashirojkb.pickupcode.util.AppLocalizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,22 +33,11 @@ import kotlinx.coroutines.sync.withLock
 
 internal data class WidgetBrandIconCache(
     val useOriginalBrandIcons: Boolean,
-    val cainiaoApp: Bitmap,
-    val cainiao: Bitmap,
-    val taobao: Bitmap,
-    val pinduoduo: Bitmap,
-    val jd: Bitmap,
-    val jdOrder: Bitmap,
-    val douyin: Bitmap
+    val isDark: Boolean,
+    val icons: Map<IdentityCodeType, Bitmap>
 ) {
-    fun isValid(): Boolean =
-        !cainiaoApp.isRecycled &&
-            !cainiao.isRecycled &&
-            !taobao.isRecycled &&
-            !pinduoduo.isRecycled &&
-            !jd.isRecycled &&
-            !jdOrder.isRecycled &&
-            !douyin.isRecycled
+    fun isValid(): Boolean = icons.size == IdentityCodeType.entries.size && icons.values.none { it.isRecycled }
+    fun bitmapFor(type: IdentityCodeType): Bitmap = icons.getValue(type)
 }
 
 internal enum class WidgetDisplayMode {
@@ -160,6 +151,13 @@ class PickupWidgetProvider : AppWidgetProvider() {
             ACTION_LAUNCH_JD -> handleShortcutLaunchBroadcast(context, IdentityCodeType.JD)
             ACTION_LAUNCH_JD_ORDER -> handleShortcutLaunchBroadcast(context, IdentityCodeType.JD_ORDER)
             ACTION_LAUNCH_DOUYIN -> handleShortcutLaunchBroadcast(context, IdentityCodeType.DOUYIN)
+            ACTION_LAUNCH_IDENTITY -> {
+                val typeName = intent.getStringExtra(EXTRA_IDENTITY_TYPE)
+                val type = typeName?.let { runCatching { IdentityCodeType.valueOf(it) }.getOrNull() }
+                if (type != null) {
+                    handleShortcutLaunchBroadcast(context, type)
+                }
+            }
 
             ACTION_ITEM_CLICK -> {
                 val itemId = intent.getLongExtra(EXTRA_ITEM_ID, -1L)
@@ -199,6 +197,8 @@ class PickupWidgetProvider : AppWidgetProvider() {
         const val ACTION_LAUNCH_JD = "io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_JD"
         const val ACTION_LAUNCH_JD_ORDER = "io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_JD_ORDER"
         const val ACTION_LAUNCH_DOUYIN = "io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_DOUYIN"
+        const val ACTION_LAUNCH_IDENTITY = "io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_IDENTITY"
+        const val EXTRA_IDENTITY_TYPE = "extra_identity_type"
         const val ACTION_ITEM_CLICK = "io.github.mashirojkb.pickupcode.widget.ACTION_ITEM_CLICK"
         const val EXTRA_ITEM_ID = "extra_item_id"
         const val EXTRA_MARK_DONE = "extra_mark_done"
@@ -214,102 +214,136 @@ class PickupWidgetProvider : AppWidgetProvider() {
             context: Context,
             useOriginalBrandIcons: Boolean = false
         ): WidgetBrandIconCache {
+            val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
             val existing = cachedIcons
-            if (existing != null && existing.isValid() && existing.useOriginalBrandIcons == useOriginalBrandIcons) {
+            if (existing != null &&
+                existing.isValid() &&
+                existing.useOriginalBrandIcons == useOriginalBrandIcons &&
+                existing.isDark == isDark
+            ) {
                 return existing
             }
             return synchronized(iconCacheLock) {
                 val doubleChecked = cachedIcons
-                if (doubleChecked != null && doubleChecked.isValid() && doubleChecked.useOriginalBrandIcons == useOriginalBrandIcons) {
+                if (doubleChecked != null &&
+                    doubleChecked.isValid() &&
+                    doubleChecked.useOriginalBrandIcons == useOriginalBrandIcons &&
+                    doubleChecked.isDark == isDark
+                ) {
                     doubleChecked
                 } else {
                     val appContext = context.applicationContext
+                    val map = IdentityCodeType.entries.associateWith { type ->
+                        loadAppleRoundedIconBitmapForWidget(appContext, type, 192, useOriginalBrandIcons)
+                    }
                     WidgetBrandIconCache(
                         useOriginalBrandIcons = useOriginalBrandIcons,
-                        cainiaoApp = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO_APP, 192, useOriginalBrandIcons),
-                        cainiao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.CAINIAO, 192, useOriginalBrandIcons),
-                        taobao = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.TAOBAO, 192, useOriginalBrandIcons),
-                        pinduoduo = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.PINDUODUO, 192, useOriginalBrandIcons),
-                        jd = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD, 192, useOriginalBrandIcons),
-                        jdOrder = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.JD_ORDER, 192, useOriginalBrandIcons),
-                        douyin = loadAppleRoundedIconBitmapForWidget(appContext, IdentityCodeType.DOUYIN, 192, useOriginalBrandIcons)
+                        isDark = isDark,
+                        icons = map
                     ).also { cachedIcons = it }
                 }
             }
+        }
+
+        private fun createIdentityBroadcastPendingIntent(
+            context: Context,
+            type: IdentityCodeType,
+            requestCode: Int
+        ): PendingIntent {
+            val broadcastIntent = Intent(context, PickupWidgetProvider::class.java).apply {
+                action = ACTION_LAUNCH_IDENTITY
+                putExtra(EXTRA_IDENTITY_TYPE, type.name)
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                broadcastIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
         }
 
         internal fun resolveShortcutBinding(
             context: Context,
             type: IdentityCodeType,
             brandIcons: WidgetBrandIconCache
-        ): Pair<Bitmap, PendingIntent> = when (type) {
-            IdentityCodeType.CAINIAO_APP -> brandIcons.cainiaoApp to
-                createDirectPackageLaunchOrFallbackPendingIntent(
+        ): Pair<Bitmap, PendingIntent> {
+            val bitmap = brandIcons.bitmapFor(type)
+            val pendingIntent = when (type) {
+                IdentityCodeType.CAINIAO_APP ->
+                    createDirectPackageLaunchOrFallbackPendingIntent(
+                        context = context,
+                        targetPackage = TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE,
+                        fallbackBroadcastAction = ACTION_LAUNCH_CAINIAO_APP,
+                        requestCode = 100
+                    )
+                IdentityCodeType.CAINIAO ->
+                    createDirectLaunchOrFallbackPendingIntent(
+                        context = context,
+                        primaryUri = TaobaoDeepLinkLauncher.CAINIAO_IDENTITY_DEEPLINK,
+                        fallbackUri = TaobaoDeepLinkLauncher.TAOBAO_IDENTITY_DEEPLINK,
+                        targetPackage = TaobaoDeepLinkLauncher.TAOBAO_PACKAGE,
+                        allowImplicitFallback = false,
+                        fallbackBroadcastAction = ACTION_LAUNCH_CAINIAO,
+                        requestCode = 301
+                    )
+                IdentityCodeType.TAOBAO ->
+                    createDirectLaunchOrFallbackPendingIntent(
+                        context = context,
+                        primaryUri = TaobaoDeepLinkLauncher.TAOBAO_IDENTITY_DEEPLINK,
+                        fallbackUri = TaobaoDeepLinkLauncher.CAINIAO_IDENTITY_DEEPLINK,
+                        targetPackage = TaobaoDeepLinkLauncher.TAOBAO_PACKAGE,
+                        allowImplicitFallback = false,
+                        fallbackBroadcastAction = ACTION_LAUNCH_TAOBAO,
+                        requestCode = 302
+                    )
+                IdentityCodeType.PINDUODUO ->
+                    createDirectLaunchOrFallbackPendingIntent(
+                        context = context,
+                        primaryUri = TaobaoDeepLinkLauncher.PINDUODUO_IDENTITY_DEEPLINK,
+                        fallbackUri = null,
+                        targetPackage = TaobaoDeepLinkLauncher.PINDUODUO_PACKAGE,
+                        allowImplicitFallback = true,
+                        fallbackBroadcastAction = ACTION_LAUNCH_PINDUODUO,
+                        requestCode = 303
+                    )
+                IdentityCodeType.JD ->
+                    createDirectLaunchOrFallbackPendingIntent(
+                        context = context,
+                        primaryUri = TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK,
+                        fallbackUri = null,
+                        targetPackage = TaobaoDeepLinkLauncher.JD_PACKAGE,
+                        allowImplicitFallback = true,
+                        fallbackBroadcastAction = ACTION_LAUNCH_JD,
+                        requestCode = 304
+                    )
+                IdentityCodeType.JD_ORDER ->
+                    createDirectLaunchOrFallbackPendingIntent(
+                        context = context,
+                        primaryUri = TaobaoDeepLinkLauncher.JD_ORDER_DEEPLINK,
+                        fallbackUri = null,
+                        targetPackage = TaobaoDeepLinkLauncher.JD_PACKAGE,
+                        allowImplicitFallback = true,
+                        fallbackBroadcastAction = ACTION_LAUNCH_JD_ORDER,
+                        requestCode = 306
+                    )
+                IdentityCodeType.DOUYIN ->
+                    createDirectLaunchOrFallbackPendingIntent(
+                        context = context,
+                        primaryUri = TaobaoDeepLinkLauncher.DOUYIN_ORDER_DEEPLINK,
+                        fallbackUri = TaobaoDeepLinkLauncher.DOUYIN_LITE_ORDER_DEEPLINK,
+                        targetPackage = TaobaoDeepLinkLauncher.DOUYIN_PACKAGE,
+                        allowImplicitFallback = true,
+                        fallbackBroadcastAction = ACTION_LAUNCH_DOUYIN,
+                        requestCode = 305
+                    )
+                else -> createIdentityBroadcastPendingIntent(
                     context = context,
-                    targetPackage = TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE,
-                    fallbackBroadcastAction = ACTION_LAUNCH_CAINIAO_APP,
-                    requestCode = 100
+                    type = type,
+                    requestCode = 320 + type.ordinal
                 )
-            IdentityCodeType.CAINIAO -> brandIcons.cainiao to
-                createDirectLaunchOrFallbackPendingIntent(
-                    context = context,
-                    primaryUri = TaobaoDeepLinkLauncher.CAINIAO_IDENTITY_DEEPLINK,
-                    fallbackUri = TaobaoDeepLinkLauncher.TAOBAO_IDENTITY_DEEPLINK,
-                    targetPackage = TaobaoDeepLinkLauncher.TAOBAO_PACKAGE,
-                    allowImplicitFallback = false,
-                    fallbackBroadcastAction = ACTION_LAUNCH_CAINIAO,
-                    requestCode = 301
-                )
-            IdentityCodeType.TAOBAO -> brandIcons.taobao to
-                createDirectLaunchOrFallbackPendingIntent(
-                    context = context,
-                    primaryUri = TaobaoDeepLinkLauncher.TAOBAO_IDENTITY_DEEPLINK,
-                    fallbackUri = TaobaoDeepLinkLauncher.CAINIAO_IDENTITY_DEEPLINK,
-                    targetPackage = TaobaoDeepLinkLauncher.TAOBAO_PACKAGE,
-                    allowImplicitFallback = false,
-                    fallbackBroadcastAction = ACTION_LAUNCH_TAOBAO,
-                    requestCode = 302
-                )
-            IdentityCodeType.PINDUODUO -> brandIcons.pinduoduo to
-                createDirectLaunchOrFallbackPendingIntent(
-                    context = context,
-                    primaryUri = TaobaoDeepLinkLauncher.PINDUODUO_IDENTITY_DEEPLINK,
-                    fallbackUri = null,
-                    targetPackage = TaobaoDeepLinkLauncher.PINDUODUO_PACKAGE,
-                    allowImplicitFallback = true,
-                    fallbackBroadcastAction = ACTION_LAUNCH_PINDUODUO,
-                    requestCode = 303
-                )
-            IdentityCodeType.JD -> brandIcons.jd to
-                createDirectLaunchOrFallbackPendingIntent(
-                    context = context,
-                    primaryUri = TaobaoDeepLinkLauncher.JD_IDENTITY_DEEPLINK,
-                    fallbackUri = null,
-                    targetPackage = TaobaoDeepLinkLauncher.JD_PACKAGE,
-                    allowImplicitFallback = true,
-                    fallbackBroadcastAction = ACTION_LAUNCH_JD,
-                    requestCode = 304
-                )
-            IdentityCodeType.JD_ORDER -> brandIcons.jdOrder to
-                createDirectLaunchOrFallbackPendingIntent(
-                    context = context,
-                    primaryUri = TaobaoDeepLinkLauncher.JD_ORDER_DEEPLINK,
-                    fallbackUri = null,
-                    targetPackage = TaobaoDeepLinkLauncher.JD_PACKAGE,
-                    allowImplicitFallback = true,
-                    fallbackBroadcastAction = ACTION_LAUNCH_JD_ORDER,
-                    requestCode = 306
-                )
-            IdentityCodeType.DOUYIN -> brandIcons.douyin to
-                createDirectLaunchOrFallbackPendingIntent(
-                    context = context,
-                    primaryUri = TaobaoDeepLinkLauncher.DOUYIN_ORDER_DEEPLINK,
-                    fallbackUri = null,
-                    targetPackage = TaobaoDeepLinkLauncher.DOUYIN_PACKAGE,
-                    allowImplicitFallback = true,
-                    fallbackBroadcastAction = ACTION_LAUNCH_DOUYIN,
-                    requestCode = 305
-                )
+            }
+            return bitmap to pendingIntent
         }
 
         internal fun createOpenAppPendingIntent(context: Context): PendingIntent {
@@ -424,12 +458,16 @@ class PickupWidgetProvider : AppWidgetProvider() {
             val vPadPx = (5f * density).toInt()
             views.setViewPadding(android.R.id.background, hPadPx, vPadPx, hPadPx, vPadPx)
 
+            val lang = AppLocalizer.getCachedLanguage(context)
             if (orderedEnabledTypes.isEmpty()) {
                 for ((slotId, _) in slotPairs) {
                     views.setViewVisibility(slotId, View.GONE)
                 }
                 views.setViewVisibility(R.id.widget_shortcut_empty, View.VISIBLE)
-                val emptyText = if (isThreeCell) "开启快捷入口" else "前往设置开启快捷入口"
+                val emptyText = AppLocalizer.translate(
+                    if (isThreeCell) "开启快捷入口" else "前往设置开启快捷入口",
+                    lang
+                )
                 views.setTextViewText(R.id.widget_shortcut_empty, emptyText)
                 views.setTextViewTextSize(R.id.widget_shortcut_empty, TypedValue.COMPLEX_UNIT_DIP, 12.5f)
                 return views
@@ -473,11 +511,16 @@ class PickupWidgetProvider : AppWidgetProvider() {
             val orderedEnabledTypes = snapshot.enabledIdentityTypes()
             val enabledShortcutCount = orderedEnabledTypes.size
 
-            views.setTextViewText(R.id.widget_title, boldWidgetText("取件码"))
+            val lang = AppLocalizer.getCachedLanguage(context)
+            views.setTextViewText(R.id.widget_title, boldWidgetText(AppLocalizer.translate("取件码", lang)))
             views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_DIP, 17f)
-            val pendingLabel = if (enabledShortcutCount >= 4) "$pendingCount 件" else "待取 $pendingCount 件"
+            val pendingLabel = AppLocalizer.translate(
+                if (enabledShortcutCount >= 4) "$pendingCount 件" else "待取 $pendingCount 件",
+                lang
+            )
             views.setTextViewText(R.id.widget_pending_count, boldWidgetText(pendingLabel))
             views.setTextViewTextSize(R.id.widget_pending_count, TypedValue.COMPLEX_UNIT_DIP, 12f)
+            views.setTextViewText(R.id.widget_empty_view, AppLocalizer.translate("暂无待取快递", lang))
             views.setViewVisibility(
                 R.id.widget_pending_count,
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && enabledShortcutCount >= 4) {
@@ -492,7 +535,11 @@ class PickupWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(android.R.id.background, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_header_bar, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_header_title_area, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_title, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_pending_count, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_list_container, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_list_content_column, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_blank_click_area, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_empty_view, openAppPendingIntent)
 
             val (iconSizeDp, iconGapDp, firstGapDp) = resolveWidgetShortcutLayout(enabledShortcutCount)
@@ -556,16 +603,25 @@ class PickupWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_pickup_code_compact)
 
             // 4×3 / 4×2（双列）与 3×3 / 3×2（单列）共享纯净紧凑顶栏（无跳转图标）
-            views.setTextViewText(R.id.widget_title, boldWidgetText("取件码"))
+            val lang = AppLocalizer.getCachedLanguage(context)
+            views.setTextViewText(R.id.widget_title, boldWidgetText(AppLocalizer.translate("取件码", lang)))
             views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_DIP, 15f)
-            views.setTextViewText(R.id.widget_pending_count, boldWidgetText("$pendingCount 件待取"))
+            views.setTextViewText(
+                R.id.widget_pending_count,
+                boldWidgetText(AppLocalizer.translate("$pendingCount 件待取", lang))
+            )
             views.setTextViewTextSize(R.id.widget_pending_count, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+            views.setTextViewText(R.id.widget_empty_view, AppLocalizer.translate("暂无待取快递", lang))
             views.setTextViewTextSize(R.id.widget_empty_view, TypedValue.COMPLEX_UNIT_DIP, 12.5f)
 
             val openAppPendingIntent = createOpenAppPendingIntent(context)
             views.setOnClickPendingIntent(android.R.id.background, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_header_bar, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_title, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_pending_count, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_list_container, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_list_content_column, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_blank_click_area, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_empty_view, openAppPendingIntent)
 
             bindWidgetListAdapter(
@@ -614,7 +670,15 @@ class PickupWidgetProvider : AppWidgetProvider() {
                     views.setRemoteAdapter(R.id.widget_list_view, itemsBuilder.build())
                 }
                 views.setViewVisibility(
+                    R.id.widget_list_content_column,
+                    if (rows.isEmpty()) View.GONE else View.VISIBLE
+                )
+                views.setViewVisibility(
                     R.id.widget_list_view,
+                    if (rows.isEmpty()) View.GONE else View.VISIBLE
+                )
+                views.setViewVisibility(
+                    R.id.widget_blank_click_area,
                     if (rows.isEmpty()) View.GONE else View.VISIBLE
                 )
                 views.setViewVisibility(

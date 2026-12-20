@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 162 40" width="162" height="40" role="img" aria-label="Obtainium 追更">
+  <rect x="0.5" y="0.5" width="161" height="39" rx="10" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1" />
+  <g transform="translate(16, 11.5)" fill="none" stroke="#7C3AED" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14.2,7.2 A6.2,6.2 0 0,0 3.2,4.8" />
+    <path d="M2.6,1.8 L2.9,5.1 L6.2,4.8" />
+    <path d="M2.8,9.8 A6.2,6.2 0 0,0 13.8,12.2" />
+    <path d="M14.4,15.2 L14.1,11.9 L10.8,12.2" />
+  </g>
+  <text x="41" y="25" fill="#1F2328" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="600" letter-spacing="0.1">Obtainium 追更</text>
+</svg>

@@ -66,37 +66,50 @@ import org.junit.Test
 class IdentityCodeConfigTest {
 
     @Test
-    fun `maintains exact seven-entry identity code ordering and corner badge mapping`() {
+    fun `maintains exact platform ordering and unified vector barcode corner badge mapping`() {
+        assertEquals(15, IdentityCodeType.entries.size)
         assertEquals(
             listOf(
                 IdentityCodeType.CAINIAO_APP,
                 IdentityCodeType.CAINIAO,
                 IdentityCodeType.TAOBAO,
+                IdentityCodeType.TAOBAO_ORDER,
                 IdentityCodeType.PINDUODUO,
+                IdentityCodeType.PINDUODUO_ORDER,
                 IdentityCodeType.JD,
                 IdentityCodeType.JD_ORDER,
-                IdentityCodeType.DOUYIN
+                IdentityCodeType.DOUYIN,
+                IdentityCodeType.XIAOHONGSHU,
+                IdentityCodeType.DEWU,
+                IdentityCodeType.VIPSHOP,
+                IdentityCodeType.BILIBILI,
+                IdentityCodeType.KUAISHOU,
+                IdentityCodeType.MEITUAN
             ),
             IdentityCodeType.entries
         )
         assertEquals("菜鸟APP", IdentityCodeType.CAINIAO_APP.title)
         assertEquals("菜鸟身份码", IdentityCodeType.CAINIAO.title)
         assertEquals("淘宝身份码", IdentityCodeType.TAOBAO.title)
+        assertEquals("淘宝待收货", IdentityCodeType.TAOBAO_ORDER.title)
         assertEquals("拼多多取件码", IdentityCodeType.PINDUODUO.title)
+        assertEquals("拼多多待收货", IdentityCodeType.PINDUODUO_ORDER.title)
         assertEquals("京东身份码", IdentityCodeType.JD.title)
         assertEquals("京东订单", IdentityCodeType.JD_ORDER.title)
         assertEquals("抖音订单", IdentityCodeType.DOUYIN.title)
+        assertEquals("小红书订单", IdentityCodeType.XIAOHONGSHU.title)
+        assertEquals("得物订单", IdentityCodeType.DEWU.title)
+        assertEquals("唯品会订单", IdentityCodeType.VIPSHOP.title)
+        assertEquals("B站会员购", IdentityCodeType.BILIBILI.title)
+        assertEquals("快手小店", IdentityCodeType.KUAISHOU.title)
+        assertEquals("美团订单", IdentityCodeType.MEITUAN.title)
         assertEquals("com.cainiao.wireless", TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE)
 
-        // 方案 A 极简角标区分与「共用原图标」开关校验
-        assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(IdentityCodeType.CAINIAO_APP, useOriginalBrandIcons = false))
-        assertEquals(BrandCornerBadge.QR_CODE, resolveBrandCornerBadge(IdentityCodeType.CAINIAO, useOriginalBrandIcons = false))
-        assertEquals(BrandCornerBadge.QR_CODE, resolveBrandCornerBadge(IdentityCodeType.JD, useOriginalBrandIcons = false))
-        assertEquals(BrandCornerBadge.ORDER_LIST, resolveBrandCornerBadge(IdentityCodeType.JD_ORDER, useOriginalBrandIcons = false))
-        assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(IdentityCodeType.TAOBAO, useOriginalBrandIcons = false))
-        assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(IdentityCodeType.PINDUODUO, useOriginalBrandIcons = false))
-        assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(IdentityCodeType.DOUYIN, useOriginalBrandIcons = false))
+        // 全平台统一纯矢量条形码角标规范与「共用原图标」开关校验：
+        // 仅身份码/取件码入口带 BARCODE 角标，全部订单/App 入口保持纯净原图标
         for (type in IdentityCodeType.entries) {
+            val expected = if (type.isIdentityCodeEntry) BrandCornerBadge.BARCODE else BrandCornerBadge.NONE
+            assertEquals(expected, resolveBrandCornerBadge(type, useOriginalBrandIcons = false))
             assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(type, useOriginalBrandIcons = true))
         }
     }
@@ -573,13 +586,29 @@ class IdentityCodeConfigTest {
             IdentityCodeType.CAINIAO
         )
         val serialized = SettingsDataStore.serializeIdentityCodeOrder(customOrder)
-        assertEquals(customOrder, SettingsDataStore.parseIdentityCodeOrder(serialized))
+        assertEquals(
+            SettingsDataStore.normalizeIdentityCodeOrder(customOrder),
+            SettingsDataStore.parseIdentityCodeOrder(serialized)
+        )
 
-        // 部分顺序自动补齐剩余入口
+        // 部分顺序自动补齐剩余入口，且同图标兄弟入口紧邻归位
         val partialParsed = SettingsDataStore.parseIdentityCodeOrder("DOUYIN,TAOBAO,INVALID_KEY")
         assertEquals(IdentityCodeType.DOUYIN, partialParsed[0])
         assertEquals(IdentityCodeType.TAOBAO, partialParsed[1])
+        assertEquals(IdentityCodeType.TAOBAO_ORDER, partialParsed[2])
         assertEquals(IdentityCodeType.entries.size, partialParsed.size)
+
+        // 旧版 7 项顺序升级后，新增淘宝/拼多多待收货自动紧贴同平台原图标排布
+        val legacy7 = listOf(
+            IdentityCodeType.CAINIAO_APP,
+            IdentityCodeType.CAINIAO,
+            IdentityCodeType.TAOBAO,
+            IdentityCodeType.PINDUODUO,
+            IdentityCodeType.JD,
+            IdentityCodeType.JD_ORDER,
+            IdentityCodeType.DOUYIN
+        )
+        assertEquals(IdentityCodeType.entries, SettingsDataStore.normalizeIdentityCodeOrder(legacy7))
 
         // AppSettings 与 WidgetSnapshot 启用列表均严格按自定义顺序输出
         val customSettings = AppSettings(
@@ -901,5 +930,26 @@ class IdentityCodeConfigTest {
             val next = pickNextRandomAppIconStyle(AppIconStyle.HARA, seeded)
             assertNotEquals(AppIconStyle.HARA, next)
         }
+    }
+
+    @Test
+    fun `validates three-language localization without mutating user data`() {
+        val zhCn = io.github.mashirojkb.pickupcode.util.AppLanguage.ZH_CN
+        val zhTw = io.github.mashirojkb.pickupcode.util.AppLanguage.ZH_TW
+        val en = io.github.mashirojkb.pickupcode.util.AppLanguage.EN
+
+        assertEquals(listOf(zhCn, zhTw, en), io.github.mashirojkb.pickupcode.util.AppLanguage.entries)
+        assertEquals("外观与布局", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("外观与布局", zhCn))
+        assertEquals("外觀與版面", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("外观与布局", zhTw))
+        assertEquals("Appearance & Layout", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("外观与布局", en))
+
+        assertEquals("Station 3", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("3号快递房", en))
+        assertEquals("3號快遞房", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("3号快递房", zhTw))
+        assertEquals("Overdue 4d", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("滞留4天", en))
+
+        // 用户自定义商品备注与取件码绝不被误改
+        assertEquals("冰糖橙 5斤装", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("冰糖橙 5斤装", zhTw))
+        assertEquals("冰糖橙 5斤装", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("冰糖橙 5斤装", en))
+        assertEquals("J6-3-7038", io.github.mashirojkb.pickupcode.util.AppLocalizer.translate("J6-3-7038", en))
     }
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 建筑与空间分类：纯白单色阶梯方窗包裹剪影 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2.5L4,7V20.5H20V7L12,2.5ZM8,9.5H11V13H8V9.5ZM13,9.5H16V13H13V9.5ZM10.5,15H13.5V20.5H10.5V15Z" />
+</vector>

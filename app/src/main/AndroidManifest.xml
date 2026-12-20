@@ -18,13 +18,21 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Android 11+ 包可见性声明：用于直接唤起菜鸟APP/菜鸟/淘宝/拼多多/京东/抖音 -->
+    <!-- Android 11+ 包可见性声明：用于直接唤起各主流快递/电商平台 -->
     <queries>
         <package android:name="com.cainiao.wireless" />
         <package android:name="com.taobao.taobao" />
         <package android:name="com.xunmeng.pinduoduo" />
         <package android:name="com.jingdong.app.mall" />
         <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.ss.android.ugc.aweme.lite" />
+        <package android:name="com.xingin.xhs" />
+        <package android:name="com.shizhuang.duapp" />
+        <package android:name="com.achievo.vipshop" />
+        <package android:name="tv.danmaku.bili" />
+        <package android:name="com.smile.gifmaker" />
+        <package android:name="com.kuaishou.nebula" />
+        <package android:name="com.sankuai.meituan" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="tbopen" />
@@ -44,6 +52,34 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="snssdk1128" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="snssdk2329" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="xhsdiscover" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="dewu" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="vipshop" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="bilibili" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="kwai" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="imeituan" />
         </intent>
     </queries>
 
@@ -1027,7 +1063,8 @@
             </intent-filter>
         </receiver>
 
-        <!-- 桌面小组件（4×4 全能双列版） -->
+        <!-- 桌面小组件（按 4 格宽双列/快捷 → 3 格宽单列/快捷整齐排列，全部保留原 ComponentName 确保覆盖升级无损） -->
+        <!-- 1. 4×4 全能双列版 -->
         <receiver
             android:name=".widget.PickupWidgetProvider"
             android:exported="true"
@@ -1041,6 +1078,7 @@
                 <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_JD" />
                 <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_JD_ORDER" />
                 <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_DOUYIN" />
+                <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_IDENTITY" />
                 <action android:name="io.github.mashirojkb.pickupcode.widget.ACTION_ITEM_CLICK" />
             </intent-filter>
             <meta-data
@@ -1048,7 +1086,7 @@
                 android:resource="@xml/pickup_widget_info" />
         </receiver>
 
-        <!-- 桌面小组件（4×3 纯净双列版） -->
+        <!-- 2. 4×3 纯净双列版 -->
         <receiver
             android:name=".widget.PickupWidget4x3Provider"
             android:exported="true"
@@ -1061,20 +1099,7 @@
                 android:resource="@xml/pickup_widget_4x3_info" />
         </receiver>
 
-        <!-- 桌面小组件（3×3 纯净单列版） -->
-        <receiver
-            android:name=".widget.PickupWidget3x3Provider"
-            android:exported="true"
-            android:label="@string/widget_3x3_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/pickup_widget_3x3_info" />
-        </receiver>
-
-        <!-- 桌面小组件（4×2 纯净双列版） -->
+        <!-- 3. 4×2 纯净双列版 -->
         <receiver
             android:name=".widget.PickupWidgetCompactProvider"
             android:exported="true"
@@ -1087,20 +1112,7 @@
                 android:resource="@xml/pickup_widget_compact_info" />
         </receiver>
 
-        <!-- 桌面小组件（3×2 纯净单列版） -->
-        <receiver
-            android:name=".widget.PickupWidget3x2Provider"
-            android:exported="true"
-            android:label="@string/widget_3x2_label">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/pickup_widget_3x2_info" />
-        </receiver>
-
-        <!-- 桌面小组件（4×1 固定快捷跳转栏） -->
+        <!-- 4. 4×1 固定快捷跳转栏 -->
         <receiver
             android:name=".widget.PickupWidgetShortcutProvider"
             android:exported="true"
@@ -1113,7 +1125,33 @@
                 android:resource="@xml/pickup_widget_shortcut_info" />
         </receiver>
 
-        <!-- 桌面小组件（3×1 固定快捷跳转栏） -->
+        <!-- 5. 3×3 纯净单列版 -->
+        <receiver
+            android:name=".widget.PickupWidget3x3Provider"
+            android:exported="true"
+            android:label="@string/widget_3x3_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pickup_widget_3x3_info" />
+        </receiver>
+
+        <!-- 6. 3×2 纯净单列版 -->
+        <receiver
+            android:name=".widget.PickupWidget3x2Provider"
+            android:exported="true"
+            android:label="@string/widget_3x2_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pickup_widget_3x2_info" />
+        </receiver>
+
+        <!-- 7. 3×1 固定快捷跳转栏 -->
         <receiver
             android:name=".widget.PickupWidgetShortcut3x1Provider"
             android:exported="true"
@@ -1137,9 +1175,20 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
                 <action android:name="io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_ALARM_START" />
                 <action android:name="io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_ALARM_END" />
-                <action android:name="io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_DISMISS_WINDOW" />
             </intent-filter>
         </receiver>
+
+        <!-- 下拉通知栏快捷磁贴（Quick Settings Tile）：一键呼出截图识码或快速添加 -->
+        <service
+            android:name=".service.PickupQuickTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_pickup_box"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- 可选的纯本地通知读取服务（仅白名单快递/电商 App，用户主动授予通知使用权后生效） -->
         <service

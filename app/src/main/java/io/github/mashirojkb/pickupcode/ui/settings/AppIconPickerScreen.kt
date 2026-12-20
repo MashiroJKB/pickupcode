@@ -1,5 +1,6 @@
 package io.github.mashirojkb.pickupcode.ui.settings
 
+import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -36,16 +37,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,6 +77,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import io.github.mashirojkb.pickupcode.ui.theme.scrollEdgeFade
 import io.github.mashirojkb.pickupcode.util.AppIconCategory
 import io.github.mashirojkb.pickupcode.util.AppIconStyle
 import io.github.mashirojkb.pickupcode.util.filterAppIcons
@@ -159,7 +154,7 @@ fun AppIconPickerScreen(
                     }
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    imageVector = AppIcons.KeyboardArrowLeft,
                     contentDescription = "返回设置",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(24.dp)
@@ -217,7 +212,7 @@ fun AppIconPickerScreen(
                     }
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Shuffle,
+                    imageVector = AppIcons.Shuffle,
                     contentDescription = "随机预览图标",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(19.dp)
@@ -249,7 +244,7 @@ fun AppIconPickerScreen(
                     }
             ) {
                 Icon(
-                    imageVector = if (showSearchBar) Icons.Rounded.Close else Icons.Rounded.Search,
+                    imageVector = if (showSearchBar) AppIcons.Close else AppIcons.Search,
                     contentDescription = if (showSearchBar) "关闭搜索" else "搜索图标",
                     tint = if (showSearchBar) blueAccent else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp)
@@ -277,7 +272,7 @@ fun AppIconPickerScreen(
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Search,
+                    imageVector = AppIcons.Search,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -317,7 +312,7 @@ fun AppIconPickerScreen(
                             }
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = AppIcons.Close,
                             contentDescription = "清空搜索",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(13.dp)
@@ -419,13 +414,18 @@ fun AppIconPickerScreen(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = 2.dp,
-                    bottom = navBarBottom + 24.dp
+                    top = 10.dp,
+                    bottom = navBarBottom + 28.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .scrollEdgeFade(
+                        topFadeHeight = 16.dp,
+                        bottomFadeHeight = navBarBottom + 24.dp,
+                        topClearRatio = 0.08f
+                    )
             ) {
                 // 每日随机轮换开关卡片（仅未搜索时展示于画廊顶部，滚动即自动让出全屏视野）
                 if (searchQuery.isBlank()) {
@@ -461,7 +461,7 @@ fun AppIconPickerScreen(
                                         )
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Shuffle,
+                                        imageVector = AppIcons.Shuffle,
                                         contentDescription = null,
                                         tint = Color.White,
                                         modifier = Modifier.size(18.dp)
@@ -745,7 +745,7 @@ private fun AppIconLivePreviewCard(
                     .padding(horizontal = 14.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = AppIcons.Check,
                     contentDescription = null,
                     tint = if (isCurrentActive) greenAccent else primaryContent,
                     modifier = Modifier.size(17.dp)
@@ -777,7 +777,7 @@ private fun AppIconLivePreviewCard(
                         .padding(horizontal = 12.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
+                        imageVector = AppIcons.RestartAlt,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
@@ -923,7 +923,7 @@ private fun AppIconGalleryTile(
                         .background(color = greenAccent, shape = CircleShape)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Check,
+                        imageVector = AppIcons.Check,
                         contentDescription = "使用中",
                         tint = Color.White,
                         modifier = Modifier.size(11.dp)

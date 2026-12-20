@@ -7,9 +7,9 @@ import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.ui.home.HomeScreen
-import io.github.mashirojkb.pickupcode.ui.home.RawMessageDetailDialog
-import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingPermissionDialog
 import io.github.mashirojkb.pickupcode.ui.home.SmsOnboardingStep
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.RawMessageDetailDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsOnboardingPermissionDialog
 import io.github.mashirojkb.pickupcode.ui.settings.AppIconPickerScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdrop
@@ -170,32 +170,7 @@ private fun PreviewSettingsContent(
                 hasNotificationAccess = hasNotificationAccess,
                 onRequestSmsPermission = {},
                 onRequestNotificationAccess = {},
-                onToggleCainiaoAppBanner = {},
-                onToggleCainiaoBanner = {},
-                onToggleTaobaoBanner = {},
-                onTogglePinduoduoBanner = {},
-                onToggleJdBanner = {},
-                onToggleJdOrderBanner = {},
-                onToggleDouyinBanner = {},
-                onSelectPickupSortMode = {},
-                onToggleStationCollapse = {},
-                onToggleStationMarkAll = {},
-                onToggleWidgetProductRemark = {},
-                onToggleUseOriginalBrandIcons = {},
-                onReorderIdentityCodes = {},
-                onReorderHomeSections = {},
-                onAddStation = { _, _, _ -> },
-                onDeleteStation = {},
-                onReorderStations = {},
-                onAddStationKeyword = { _, _ -> },
-                onRemoveStationKeyword = { _, _ -> },
-                onUpdateStationRuleInfo = { _, _, _, _, _ -> },
-                onResetStationRules = {},
-                onAddExcludedCodeToken = {},
-                onRemoveExcludedCodeToken = {},
-                onExportStationRules = {},
-                onImportStationRules = {},
-                onFeedbackMessage = {}
+                onOpenSubPage = {}
             )
         }
     }

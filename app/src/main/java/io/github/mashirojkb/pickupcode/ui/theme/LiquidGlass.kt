@@ -1005,3 +1005,68 @@ fun FloatingLiquidGlassSurface(
         )
     }
 }
+
+/**
+ * 与主界面 1:1 同源的顶部 & 底部柔和渐隐边缘过渡（Apple HIG Scroll Edge Effect）：
+ * 通过 Offscreen + DstIn 非线性渐变遮罩消除上下硬切边，滚动时内容自然淡入系统栏与底缘。
+ */
+fun Modifier.scrollEdgeFade(
+    topFadeHeight: Dp,
+    bottomFadeHeight: Dp,
+    topClearRatio: Float = 0.42f
+): Modifier = this
+    .graphicsLayer {
+        compositingStrategy = CompositingStrategy.Offscreen
+    }
+    .drawWithCache {
+        val topEndPx = topFadeHeight.toPx().coerceIn(0f, size.height * 0.45f)
+        val topBrush = if (topEndPx > 1f) {
+            val clearStop = topClearRatio.coerceIn(0f, 0.78f)
+            val midStop1 = (clearStop + (1f - clearStop) * 0.35f).coerceIn(clearStop, 0.99f)
+            val midStop2 = (clearStop + (1f - clearStop) * 0.72f).coerceIn(midStop1, 0.995f)
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                clearStop to Color.Transparent,
+                midStop1 to Color.Black.copy(alpha = 0.28f),
+                midStop2 to Color.Black.copy(alpha = 0.78f),
+                1f to Color.Black,
+                startY = 0f,
+                endY = topEndPx
+            )
+        } else {
+            null
+        }
+        val bottomHeightPx = bottomFadeHeight.toPx().coerceIn(0f, size.height * 0.45f)
+        val bottomBrush = if (bottomHeightPx > 1f && size.height > bottomHeightPx) {
+            val bottomStartY = size.height - bottomHeightPx
+            Brush.verticalGradient(
+                0f to Color.Black,
+                0.28f to Color.Black.copy(alpha = 0.76f),
+                0.74f to Color.Black.copy(alpha = 0.24f),
+                1f to Color.Transparent,
+                startY = bottomStartY,
+                endY = size.height
+            )
+        } else {
+            null
+        }
+        onDrawWithContent {
+            drawContent()
+            if (topBrush != null) {
+                drawRect(
+                    brush = topBrush,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, topEndPx),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+            if (bottomBrush != null) {
+                drawRect(
+                    brush = bottomBrush,
+                    topLeft = Offset(0f, size.height - bottomHeightPx),
+                    size = Size(size.width, bottomHeightPx),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+        }
+    }

@@ -358,7 +358,8 @@ class PickupViewModel(
                     rawText = recognizedText,
                     source = PickupItemEntity.SOURCE_MANUAL,
                     senderOrPackage = "screenshot_ocr",
-                    preferredStationNumber = preferredStationNumber
+                    preferredStationNumber = preferredStationNumber,
+                    ocrLines = ocrResult.lines
                 )
                 if (count > 0) {
                     showToast("截图识别成功：提取 $count 个取件码")
@@ -402,6 +403,14 @@ class PickupViewModel(
             settingsDataStore.configureStationRulesByCount(safeCount)
             repository.reapplyStationRules()
             showToast("已配置 $safeCount 个快递房识别规则")
+        }
+    }
+
+    fun applyStationRulesPreset(presetName: String, rules: List<io.github.mashirojkb.pickupcode.data.local.StationRule>) {
+        viewModelScope.launch {
+            settingsDataStore.configureStationRulesPreset(rules)
+            repository.reapplyStationRules()
+            showToast("已套用「$presetName」")
         }
     }
 
@@ -460,17 +469,48 @@ class PickupViewModel(
     }
 
     fun setShowDouyinIdentityBanner(enabled: Boolean) {
+        setIdentityCodeEnabled(io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType.DOUYIN, enabled)
+    }
+
+    fun setIdentityCodeEnabled(
+        type: io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType,
+        enabled: Boolean
+    ) {
         viewModelScope.launch {
-            settingsDataStore.setShowDouyinIdentityBanner(enabled)
-            showToast(
-                if (enabled) "已开启：抖音订单" else "已关闭：抖音订单"
-            )
+            settingsDataStore.setIdentityCodeEnabled(type, enabled)
+            showToast(if (enabled) "已开启：${type.title}" else "已关闭：${type.title}")
         }
     }
 
     fun reorderHomeSections(orderedSections: List<io.github.mashirojkb.pickupcode.data.local.HomeSectionType>) {
         viewModelScope.launch {
             settingsDataStore.setHomeSectionOrder(orderedSections)
+        }
+    }
+
+    fun setAppLanguage(
+        context: Context,
+        language: io.github.mashirojkb.pickupcode.util.AppLanguage
+    ) {
+        viewModelScope.launch {
+            settingsDataStore.setAppLanguage(language)
+            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(context)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateAsync(context)
+            io.github.mashirojkb.pickupcode.util.AppShortcutsManager.syncDynamicShortcuts(
+                context = context,
+                selectedIds = settingsState.value.appShortcutIds,
+                useOriginalBrandIcons = settingsState.value.useOriginalBrandIcons
+            )
+            showToast("已切换语言为：${language.displayName}")
+        }
+    }
+
+    fun resetIdentityCodeOrder() {
+        viewModelScope.launch {
+            settingsDataStore.setIdentityCodeOrder(
+                io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType.entries
+            )
+            showToast("已恢复身份码默认排序")
         }
     }
 
@@ -593,6 +633,90 @@ class PickupViewModel(
         }
     }
 
+    fun setAutoStartConfirmed(confirmed: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setAutoStartConfirmed(confirmed)
+        }
+    }
+
+    fun setOverdueAlertEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setOverdueAlertEnabled(enabled)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
+            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(context)
+            showToast(if (enabled) "已开启超期滞留预警" else "已关闭超期滞留预警")
+        }
+    }
+
+    fun setOverdueAlertDays(context: Context, days: Int) {
+        viewModelScope.launch {
+            settingsDataStore.setOverdueAlertDays(days)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
+            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(context)
+            showToast("超期提醒阈值已设为 $days 天")
+        }
+    }
+
+    fun setAutoAddNewStation(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setAutoAddNewStation(enabled)
+            showToast(if (enabled) "已开启自动添加新驿站" else "已关闭自动添加新驿站")
+        }
+    }
+
+    fun setAutoMarkPickedUpOnDoneNotification(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setAutoMarkPickedUpOnDoneNotification(enabled)
+            showToast(if (enabled) "已开启已取通知自动核销" else "已关闭已取通知自动核销")
+        }
+    }
+
+    fun setIncludeSmsAppNotifications(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setIncludeSmsAppNotifications(enabled)
+            showToast(if (enabled) "已开启系统短信通知补盲" else "已关闭系统短信通知补盲")
+        }
+    }
+
+    fun splitStationRule(
+        sourceStationNumber: Int,
+        sourceRemainingKeywords: List<String>,
+        newStationName: String,
+        newStationKeywords: List<String>
+    ) {
+        viewModelScope.launch {
+            val newNum = settingsDataStore.splitStationRule(
+                sourceStationNumber = sourceStationNumber,
+                sourceRemainingKeywords = sourceRemainingKeywords,
+                newStationName = newStationName,
+                newStationKeywords = newStationKeywords
+            )
+            if (newNum > 0) {
+                repository.reapplyStationRules()
+                val label = newStationName.trim().ifEmpty { newStationKeywords.firstOrNull().orEmpty() }
+                showToast("已拆出「$label」并重新归类")
+            } else {
+                showToast("请至少填写一个差异化关键词")
+            }
+        }
+    }
+
+    fun setAppShortcutIds(context: Context, ids: List<String>) {
+        viewModelScope.launch {
+            val normalized = io.github.mashirojkb.pickupcode.util.AppShortcutsManager.normalizeShortcutIds(ids)
+            settingsDataStore.setAppShortcutIds(normalized)
+            io.github.mashirojkb.pickupcode.util.AppShortcutsManager.syncDynamicShortcuts(
+                context = context,
+                selectedIds = normalized,
+                useOriginalBrandIcons = settingsState.value.useOriginalBrandIcons
+            )
+            showToast("已更新桌面快捷方式")
+        }
+    }
+
+    fun exportStationRulesTokenText(): String =
+        settingsDataStore.exportStationRulesToken(settingsState.value.stationRules)
+
     fun toggleLiveUpdateManualPreview(
         context: Context,
         currentlyActive: Boolean,
@@ -602,7 +726,7 @@ class PickupViewModel(
             val isIsland = isIslandTerminology(context)
             val name = if (isIsland) "灵动岛" else "实况通知"
             if (currentlyActive) {
-                io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.handleUserDismissCurrentWindow(context)
+                io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.stopManualPreview(context)
                 showToast("已收起$name")
                 onCompleted(false)
             } else {

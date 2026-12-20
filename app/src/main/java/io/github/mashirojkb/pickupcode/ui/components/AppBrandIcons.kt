@@ -1,6 +1,7 @@
 package io.github.mashirojkb.pickupcode.ui.components
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -9,28 +10,31 @@ import android.graphics.Color as AndroidColor
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
-import android.graphics.RectF
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Shader
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
@@ -43,26 +47,21 @@ import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 
 internal enum class BrandCornerBadge {
     NONE,
-    QR_CODE,
-    ORDER_LIST
+    BARCODE
 }
 
 /**
- * 方案 A 极简右下角功能角标规则：
+ * 全平台统一纯矢量极简条形码角标规范：
  * - 开启「共用原图标」后一律隐藏角标（NONE）；
- * - 菜鸟APP与菜鸟身份码共用菜鸟APP图标，菜鸟身份码叠加二维码角标区分；
- * - 京东身份码与京东订单共用京东图标，分别叠加二维码角标与订单清单角标区分。
+ * - 所有「身份码 / 取件码」入口（菜鸟身份码 / 淘宝身份码 / 拼多多取件码 / 京东身份码）统一展示极简条形码角标；
+ * - 所有「订单 / 查件 / App」入口保持纯净原图标（NONE）。
  */
 internal fun resolveBrandCornerBadge(
     type: IdentityCodeType,
     useOriginalBrandIcons: Boolean
 ): BrandCornerBadge {
     if (useOriginalBrandIcons) return BrandCornerBadge.NONE
-    return when (type) {
-        IdentityCodeType.CAINIAO, IdentityCodeType.JD -> BrandCornerBadge.QR_CODE
-        IdentityCodeType.JD_ORDER -> BrandCornerBadge.ORDER_LIST
-        else -> BrandCornerBadge.NONE
-    }
+    return if (type.isIdentityCodeEntry) BrandCornerBadge.BARCODE else BrandCornerBadge.NONE
 }
 
 private fun buildAndroidAppleSquirclePath(sizePx: Float): AndroidPath {
@@ -75,206 +74,63 @@ private fun buildAndroidAppleSquirclePath(sizePx: Float): AndroidPath {
     )
 }
 
-private fun brandDrawableRes(type: IdentityCodeType): Int = when (type) {
+internal fun brandDrawableRes(type: IdentityCodeType): Int = when (type) {
     IdentityCodeType.CAINIAO_APP, IdentityCodeType.CAINIAO -> R.drawable.ic_brand_cainiao_app
-    IdentityCodeType.TAOBAO -> R.drawable.ic_brand_taobao
-    IdentityCodeType.PINDUODUO -> R.drawable.ic_brand_pinduoduo
+    IdentityCodeType.TAOBAO, IdentityCodeType.TAOBAO_ORDER -> R.drawable.ic_brand_taobao
+    IdentityCodeType.PINDUODUO, IdentityCodeType.PINDUODUO_ORDER -> R.drawable.ic_brand_pinduoduo
     IdentityCodeType.JD, IdentityCodeType.JD_ORDER -> R.drawable.ic_brand_jd
     IdentityCodeType.DOUYIN -> R.drawable.ic_brand_douyin
-}
-
-private fun DrawScope.drawComposeBrandCornerBadge(
-    badge: BrandCornerBadge,
-    progress: Float
-) {
-    if (badge == BrandCornerBadge.NONE || progress <= 0.005f) return
-    val s = minOf(size.width, size.height)
-    if (s <= 0f) return
-    val clampedAlpha = progress.coerceIn(0f, 1f)
-    val badgeScale = 0.45f + 0.55f * progress.coerceAtLeast(0f)
-    val radius = s * 0.205f
-    val inset = s * 0.032f
-    val cx = size.width - radius - inset
-    val cy = size.height - radius - inset
-
-    scale(scale = badgeScale, pivot = Offset(cx, cy)) {
-        drawCircle(
-            color = Color.Black.copy(alpha = 0.16f * clampedAlpha),
-            radius = radius + s * 0.016f,
-            center = Offset(cx, cy + s * 0.008f)
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = clampedAlpha),
-            radius = radius,
-            center = Offset(cx, cy)
-        )
-
-        val glyphColor = Color(0xFF1C1C1E).copy(alpha = clampedAlpha)
-        val g = radius * 1.06f
-        val left = cx - g * 0.5f
-        val top = cy - g * 0.5f
-
-        when (badge) {
-            BrandCornerBadge.QR_CODE -> {
-                val boxSize = g * 0.38f
-                val strokeW = (g * 0.135f).coerceAtLeast(1f)
-                val corner = CornerRadius(g * 0.07f, g * 0.07f)
-                drawRoundRect(
-                    color = glyphColor,
-                    topLeft = Offset(left, top),
-                    size = Size(boxSize, boxSize),
-                    cornerRadius = corner,
-                    style = Stroke(width = strokeW)
-                )
-                drawRoundRect(
-                    color = glyphColor,
-                    topLeft = Offset(left + g - boxSize, top),
-                    size = Size(boxSize, boxSize),
-                    cornerRadius = corner,
-                    style = Stroke(width = strokeW)
-                )
-                drawRoundRect(
-                    color = glyphColor,
-                    topLeft = Offset(left, top + g - boxSize),
-                    size = Size(boxSize, boxSize),
-                    cornerRadius = corner,
-                    style = Stroke(width = strokeW)
-                )
-                val dotSize = g * 0.17f
-                val brLeft = left + g - boxSize
-                val brTop = top + g - boxSize
-                drawRoundRect(
-                    color = glyphColor,
-                    topLeft = Offset(brLeft, brTop),
-                    size = Size(dotSize, dotSize),
-                    cornerRadius = CornerRadius(dotSize * 0.25f, dotSize * 0.25f)
-                )
-                drawRoundRect(
-                    color = glyphColor,
-                    topLeft = Offset(brLeft + boxSize - dotSize, brTop + boxSize - dotSize),
-                    size = Size(dotSize, dotSize),
-                    cornerRadius = CornerRadius(dotSize * 0.25f, dotSize * 0.25f)
-                )
-            }
-
-            BrandCornerBadge.ORDER_LIST -> {
-                val lineStroke = (g * 0.155f).coerceAtLeast(1.1f)
-                val dotRadius = lineStroke * 0.52f
-                val dotX = left + dotRadius + g * 0.02f
-                val lineStartX = left + g * 0.34f
-                val lineEndX = left + g * 0.96f
-                val ys = listOf(top + g * 0.20f, cy, top + g * 0.80f)
-                for (y in ys) {
-                    drawCircle(
-                        color = glyphColor,
-                        radius = dotRadius,
-                        center = Offset(dotX, y)
-                    )
-                    drawLine(
-                        color = glyphColor,
-                        start = Offset(lineStartX, y),
-                        end = Offset(lineEndX, y),
-                        strokeWidth = lineStroke,
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-
-            BrandCornerBadge.NONE -> Unit
-        }
-    }
-}
-
-private fun drawAndroidBrandCornerBadge(
-    canvas: AndroidCanvas,
-    sizePx: Float,
-    badge: BrandCornerBadge
-) {
-    if (badge == BrandCornerBadge.NONE || sizePx <= 0f) return
-    val radius = sizePx * 0.205f
-    val inset = sizePx * 0.032f
-    val cx = sizePx - radius - inset
-    val cy = sizePx - radius - inset
-
-    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.argb(41, 0, 0, 0)
-        style = Paint.Style.FILL
-    }
-    canvas.drawCircle(cx, cy + sizePx * 0.008f, radius + sizePx * 0.016f, shadowPaint)
-
-    val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = AndroidColor.WHITE
-        style = Paint.Style.FILL
-    }
-    canvas.drawCircle(cx, cy, radius, circlePaint)
-
-    val g = radius * 1.06f
-    val left = cx - g * 0.5f
-    val top = cy - g * 0.5f
-    val glyphColor = AndroidColor.rgb(0x1C, 0x1C, 0x1E)
-
-    when (badge) {
-        BrandCornerBadge.QR_CODE -> {
-            val boxSize = g * 0.38f
-            val strokeW = (g * 0.135f).coerceAtLeast(1f)
-            val corner = g * 0.07f
-            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = glyphColor
-                style = Paint.Style.STROKE
-                strokeWidth = strokeW
-            }
-            canvas.drawRoundRect(RectF(left, top, left + boxSize, top + boxSize), corner, corner, strokePaint)
-            canvas.drawRoundRect(RectF(left + g - boxSize, top, left + g, top + boxSize), corner, corner, strokePaint)
-            canvas.drawRoundRect(RectF(left, top + g - boxSize, left + boxSize, top + g), corner, corner, strokePaint)
-
-            val dotSize = g * 0.17f
-            val brLeft = left + g - boxSize
-            val brTop = top + g - boxSize
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = glyphColor
-                style = Paint.Style.FILL
-            }
-            val dotCorner = dotSize * 0.25f
-            canvas.drawRoundRect(RectF(brLeft, brTop, brLeft + dotSize, brTop + dotSize), dotCorner, dotCorner, fillPaint)
-            canvas.drawRoundRect(
-                RectF(brLeft + boxSize - dotSize, brTop + boxSize - dotSize, brLeft + boxSize, brTop + boxSize),
-                dotCorner,
-                dotCorner,
-                fillPaint
-            )
-        }
-
-        BrandCornerBadge.ORDER_LIST -> {
-            val lineStroke = (g * 0.155f).coerceAtLeast(1.1f)
-            val dotRadius = lineStroke * 0.52f
-            val dotX = left + dotRadius + g * 0.02f
-            val lineStartX = left + g * 0.34f
-            val lineEndX = left + g * 0.96f
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = glyphColor
-                style = Paint.Style.FILL
-            }
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = glyphColor
-                style = Paint.Style.STROKE
-                strokeWidth = lineStroke
-                strokeCap = Paint.Cap.ROUND
-            }
-            val ys = floatArrayOf(top + g * 0.20f, cy, top + g * 0.80f)
-            for (y in ys) {
-                canvas.drawCircle(dotX, y, dotRadius, fillPaint)
-                canvas.drawLine(lineStartX, y, lineEndX, y, linePaint)
-            }
-        }
-
-        BrandCornerBadge.NONE -> Unit
-    }
+    IdentityCodeType.XIAOHONGSHU -> R.drawable.ic_brand_xiaohongshu
+    IdentityCodeType.DEWU -> R.drawable.ic_brand_dewu
+    IdentityCodeType.VIPSHOP -> R.drawable.ic_brand_vipshop
+    IdentityCodeType.BILIBILI -> R.drawable.ic_brand_bilibili
+    IdentityCodeType.KUAISHOU -> R.drawable.ic_brand_kuaishou
+    IdentityCodeType.MEITUAN -> R.drawable.ic_brand_meituan
 }
 
 /**
- * 菜鸟 / 淘宝 / 拼多多 / 京东 / 抖音 原生应用图标组件：
- * - 统一使用硬件抗锯齿 Apple iOS 连续圆角（clipAppleIconSquircle）裁剪；
- * - 未开启「共用原图标」时，自动为菜鸟身份码/京东身份码/京东订单叠加右下角极简功能角标。
+ * 在桌面小组件高倍抗锯齿 Canvas 上叠加纯矢量条形码角标（配 1.5dp 浅/深色自适应切口描边）
+ */
+private fun drawAndroidBarcodeCornerBadge(
+    context: Context,
+    canvas: AndroidCanvas,
+    sizePx: Float,
+    isDark: Boolean
+) {
+    if (sizePx <= 0f) return
+    val radius = sizePx * 0.21f
+    val ringWidth = sizePx * 0.036f // ~1.5dp at 42dp icon
+    val inset = sizePx * 0.022f
+    val cx = sizePx - radius - inset
+    val cy = sizePx - radius - inset
+
+    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDark) AndroidColor.rgb(0x1C, 0x1C, 0x1E) else AndroidColor.WHITE
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, radius + ringWidth, ringPaint)
+
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDark) AndroidColor.rgb(0x2C, 0x2C, 0x2E) else AndroidColor.rgb(0xF5, 0xF5, 0xF7)
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, radius, fillPaint)
+
+    val drawable = ContextCompat.getDrawable(context, R.drawable.ic_badge_barcode)?.mutate() ?: return
+    val glyphTint = if (isDark) AndroidColor.WHITE else AndroidColor.rgb(0x1C, 0x1C, 0x1E)
+    drawable.colorFilter = PorterDuffColorFilter(glyphTint, PorterDuff.Mode.SRC_IN)
+    val iconHalf = (radius * 0.66f).toInt().coerceAtLeast(1)
+    drawable.setBounds(
+        (cx - iconHalf).toInt(),
+        (cy - iconHalf).toInt(),
+        (cx + iconHalf).toInt(),
+        (cy + iconHalf).toInt()
+    )
+    drawable.draw(canvas)
+}
+
+/**
+ * 全平台原生应用图标组件（Apple 连续圆角裁剪 + 纯矢量极简条形码角标 + 1.5dp 切口描边）
  */
 @Composable
 fun AppBrandIcon(
@@ -283,6 +139,7 @@ fun AppBrandIcon(
     useOriginalBrandIcons: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isDark = isSystemInDarkTheme()
     val badge = resolveBrandCornerBadge(type, useOriginalBrandIcons)
     val reducedMotion = rememberReducedMotionEnabled()
     var lastVisibleBadge by remember(type) { mutableStateOf(badge) }
@@ -297,28 +154,52 @@ fun AppBrandIcon(
     )
     val effectiveProgress = if (reducedMotion) (if (showBadge) 1f else 0f) else animatedBadgeProgress
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .clipAppleIconSquircle()
-    ) {
+    Box(modifier = modifier.size(size)) {
         Image(
             painter = painterResource(id = brandDrawableRes(type)),
             contentDescription = type.title,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .clipAppleIconSquircle()
         )
-        if (lastVisibleBadge != BrandCornerBadge.NONE && effectiveProgress > 0.005f) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawComposeBrandCornerBadge(lastVisibleBadge, effectiveProgress)
+        if (lastVisibleBadge == BrandCornerBadge.BARCODE && effectiveProgress > 0.005f) {
+            val badgeDiameter = (size * 0.42f).coerceAtLeast(16.dp)
+            val cutoutRingColor = if (isDark) Color(0xFF1C1C1E) else Color.White
+            val badgeBgColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF5F5F7)
+            val barcodeTint = if (isDark) Color.White else Color(0xFF1C1C1E)
+            val badgeScale = 0.45f + 0.55f * effectiveProgress.coerceAtLeast(0f)
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 1.dp, y = 1.dp)
+                    .size(badgeDiameter)
+                    .graphicsLayer {
+                        scaleX = badgeScale
+                        scaleY = badgeScale
+                        alpha = effectiveProgress.coerceIn(0f, 1f)
+                    }
+                    .clip(CircleShape)
+                    .background(badgeBgColor)
+                    .border(width = 1.5.dp, color = cutoutRingColor, shape = CircleShape)
+                    .padding(3.dp)
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_badge_barcode),
+                    contentDescription = null,
+                    tint = barcodeTint,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }
 }
 
 /**
- * 为桌面液态玻璃小组件生成统一 Apple 连续圆角抗锯齿裁剪的高清应用图标 Bitmap：
- * 采用 BitmapShader + ANTI_ALIAS_FLAG 路径着色渲染，并与 App 主界面同步绘制方案 A 极简角标。
+ * 为桌面液态玻璃小组件生成统一 Apple 连续圆角抗锯齿裁剪的高清应用图标 Bitmap，
+ * 同步渲染纯矢量条形码角标（配 1.5dp 浅/深色切口描边）。
  */
 fun loadAppleRoundedIconBitmapForWidget(
     context: Context,
@@ -387,8 +268,10 @@ fun loadAppleRoundedIconBitmapForWidget(
         canvas.drawPath(squirclePath, fallbackPaint)
     }
     val badge = resolveBrandCornerBadge(type, useOriginalBrandIcons)
-    if (badge != BrandCornerBadge.NONE) {
-        drawAndroidBrandCornerBadge(canvas, sizePx.toFloat(), badge)
+    if (badge == BrandCornerBadge.BARCODE) {
+        val nightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val isDark = nightMode == Configuration.UI_MODE_NIGHT_YES
+        drawAndroidBarcodeCornerBadge(context, canvas, sizePx.toFloat(), isDark)
     }
     return output
 }

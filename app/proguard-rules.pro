@@ -12,3 +12,10 @@
 -dontwarn ai.onnxruntime.**
 -dontwarn org.opencv.**
 -dontwarn de.lighti.clipper.**
+
+# Strip verbose/debug/info logs in Release builds
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

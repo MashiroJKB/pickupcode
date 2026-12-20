@@ -131,28 +131,46 @@ class PickupLiveUpdateManagerTest {
         assertFalse(PickupLiveUpdateManager.shouldShowLiveUpdate(base, 2, outWindow, shanghaiZone))
         assertTrue(PickupLiveUpdateManager.shouldShowLiveUpdate(base.copy(liveUpdateManualPinned = true), 2, outWindow, shanghaiZone))
 
-        val todayKey = PickupLiveUpdateManager.computeCurrentWindowKey(inWindow, shanghaiZone, 17 * 60 + 30, 22 * 60)
-        val dismissedToday = base.copy(liveUpdateDismissedWindowKey = todayKey)
-        assertFalse(PickupLiveUpdateManager.shouldShowLiveUpdate(dismissedToday, 2, inWindow, shanghaiZone))
-        assertTrue(
-            PickupLiveUpdateManager.shouldShowLiveUpdate(
-                dismissedToday,
-                2,
-                epochAt(2026, 12, 17, 18, 0),
-                shanghaiZone
-            )
-        )
-
         val alwaysOn = base.copy(liveUpdateMode = LiveUpdateMode.ALWAYS_ON)
         assertTrue(PickupLiveUpdateManager.shouldShowLiveUpdate(alwaysOn, 1, outWindow, shanghaiZone))
-        assertFalse(
-            PickupLiveUpdateManager.shouldShowLiveUpdate(
-                alwaysOn.copy(liveUpdateDismissedWindowKey = PickupLiveUpdateManager.ALWAYS_DISMISSED_KEY),
-                1,
-                outWindow,
-                shanghaiZone
-            )
+    }
+
+    @Test
+    fun summaryHighlightsOverdueParcelsWhenEnabled() {
+        val now = epochAt(2026, 12, 20, 12, 0)
+        val fourDaysAgo = now - 4L * 86_400_000L
+        val items = listOf(
+            fakeItem("12-3-4567", 1).copy(createdAt = fourDaysAgo),
+            fakeItem("12-3-4568", 2).copy(createdAt = now)
         )
+        val overdueSummary = PickupLiveUpdateManager.formatLiveUpdateSummary(
+            pendingItems = items,
+            overdueAlertEnabled = true,
+            overdueAlertDays = 3,
+            nowMillis = now
+        )
+        assertNotNull(overdueSummary)
+        assertTrue(overdueSummary!!.body.contains("滞留超 3 天"))
+
+        val normalSummary = PickupLiveUpdateManager.formatLiveUpdateSummary(
+            pendingItems = items,
+            overdueAlertEnabled = false,
+            overdueAlertDays = 3,
+            nowMillis = now
+        )
+        assertEquals("点击打开查看取件码", normalSummary!!.body)
+    }
+
+    @Test
+    fun keepAliveGateChecksBatteryAndOemAutoStart() {
+        assertTrue(PickupLiveUpdateManager.needsOemAutoStartStep("vivo", "vivo"))
+        assertTrue(PickupLiveUpdateManager.needsOemAutoStartStep("Xiaomi", "Redmi"))
+        assertFalse(PickupLiveUpdateManager.needsOemAutoStartStep("Google", "google"))
+
+        assertFalse(PickupLiveUpdateManager.isBackgroundKeepAliveReady(false, true, "Google", "google"))
+        assertTrue(PickupLiveUpdateManager.isBackgroundKeepAliveReady(true, false, "Google", "google"))
+        assertFalse(PickupLiveUpdateManager.isBackgroundKeepAliveReady(true, false, "vivo", "vivo"))
+        assertTrue(PickupLiveUpdateManager.isBackgroundKeepAliveReady(true, true, "vivo", "vivo"))
     }
 
     @Test

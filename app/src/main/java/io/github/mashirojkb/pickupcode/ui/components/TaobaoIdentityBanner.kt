@@ -1,5 +1,6 @@
 package io.github.mashirojkb.pickupcode.ui.components
 
+import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -28,11 +29,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -72,56 +71,128 @@ enum class IdentityCodeType(
     val subtitle: String,
     val badgeLabel: String,
     val primaryColor: Color,
-    val secondaryColor: Color
+    val secondaryColor: Color,
+    val isIdentityCodeEntry: Boolean = false
 ) {
     CAINIAO_APP(
         title = "菜鸟APP",
-        subtitle = "一键打开菜鸟客户端",
+        subtitle = "打开菜鸟客户端",
         badgeLabel = "快捷打开",
         primaryColor = CainiaoBlueStart,
-        secondaryColor = CainiaoBlueEnd
+        secondaryColor = CainiaoBlueEnd,
+        isIdentityCodeEntry = false
     ),
     CAINIAO(
         title = "菜鸟身份码",
-        subtitle = "一键直达菜鸟驿站身份码",
+        subtitle = "直达菜鸟驿站身份码",
         badgeLabel = "扫码出库",
         primaryColor = CainiaoBlueStart,
-        secondaryColor = CainiaoBlueEnd
+        secondaryColor = CainiaoBlueEnd,
+        isIdentityCodeEntry = true
     ),
     TAOBAO(
         title = "淘宝身份码",
-        subtitle = "一键直达淘宝驿站身份码",
+        subtitle = "直达淘宝驿站身份码",
         badgeLabel = "扫码出库",
         primaryColor = TaobaoOrangeStart,
-        secondaryColor = TaobaoOrangeEnd
+        secondaryColor = TaobaoOrangeEnd,
+        isIdentityCodeEntry = true
+    ),
+    TAOBAO_ORDER(
+        title = "淘宝待收货",
+        subtitle = "直达淘宝待收货订单",
+        badgeLabel = "查件直达",
+        primaryColor = TaobaoOrangeStart,
+        secondaryColor = TaobaoOrangeEnd,
+        isIdentityCodeEntry = false
     ),
     PINDUODUO(
         title = "拼多多取件码",
-        subtitle = "一键直达拼多多驿站取件码",
+        subtitle = "直达拼多多驿站取件码",
         badgeLabel = "扫码出库",
         primaryColor = PinduoduoRedStart,
-        secondaryColor = PinduoduoRedEnd
+        secondaryColor = PinduoduoRedEnd,
+        isIdentityCodeEntry = true
+    ),
+    PINDUODUO_ORDER(
+        title = "拼多多待收货",
+        subtitle = "直达拼多多待收货订单",
+        badgeLabel = "查件直达",
+        primaryColor = PinduoduoRedStart,
+        secondaryColor = PinduoduoRedEnd,
+        isIdentityCodeEntry = false
     ),
     JD(
         title = "京东身份码",
-        subtitle = "一键直达京东驿站身份码",
+        subtitle = "直达京东驿站身份码",
         badgeLabel = "扫码出库",
         primaryColor = JdRedStart,
-        secondaryColor = JdRedEnd
+        secondaryColor = JdRedEnd,
+        isIdentityCodeEntry = true
     ),
     JD_ORDER(
         title = "京东订单",
-        subtitle = "一键直达京东我的订单",
-        badgeLabel = "快捷直达",
+        subtitle = "直达京东我的订单",
+        badgeLabel = "查件直达",
         primaryColor = JdRedStart,
-        secondaryColor = JdRedEnd
+        secondaryColor = JdRedEnd,
+        isIdentityCodeEntry = false
     ),
     DOUYIN(
         title = "抖音订单",
-        subtitle = "一键直达抖音商城我的订单",
-        badgeLabel = "快捷直达",
+        subtitle = "直达抖音商城订单",
+        badgeLabel = "查件直达",
         primaryColor = DouyinRedStart,
-        secondaryColor = DouyinRedEnd
+        secondaryColor = DouyinRedEnd,
+        isIdentityCodeEntry = false
+    ),
+    XIAOHONGSHU(
+        title = "小红书订单",
+        subtitle = "直达小红书商城订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFFF2442),
+        secondaryColor = Color(0xFFFF5C72),
+        isIdentityCodeEntry = false
+    ),
+    DEWU(
+        title = "得物订单",
+        subtitle = "直达得物买家订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFF00C7C7),
+        secondaryColor = Color(0xFF1AE0E0),
+        isIdentityCodeEntry = false
+    ),
+    VIPSHOP(
+        title = "唯品会订单",
+        subtitle = "直达唯品会我的订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFF10180),
+        secondaryColor = Color(0xFFFF4D9E),
+        isIdentityCodeEntry = false
+    ),
+    BILIBILI(
+        title = "B站会员购",
+        subtitle = "直达哔哩哔哩会员购订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFFB7299),
+        secondaryColor = Color(0xFFFF94B2),
+        isIdentityCodeEntry = false
+    ),
+    KUAISHOU(
+        title = "快手小店",
+        subtitle = "直达快手小店我的订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFFF4906),
+        secondaryColor = Color(0xFFFF7A33),
+        isIdentityCodeEntry = false
+    ),
+    MEITUAN(
+        title = "美团订单",
+        subtitle = "直达美团订单中心",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFFFC300),
+        secondaryColor = Color(0xFFFFD84D),
+        isIdentityCodeEntry = false
     )
 }
 
@@ -131,6 +202,14 @@ object TaobaoDeepLinkLauncher {
     const val PINDUODUO_PACKAGE = "com.xunmeng.pinduoduo"
     const val JD_PACKAGE = "com.jingdong.app.mall"
     const val DOUYIN_PACKAGE = "com.ss.android.ugc.aweme"
+    const val DOUYIN_LITE_PACKAGE = "com.ss.android.ugc.aweme.lite"
+    const val XIAOHONGSHU_PACKAGE = "com.xingin.xhs"
+    const val DEWU_PACKAGE = "com.shizhuang.duapp"
+    const val VIPSHOP_PACKAGE = "com.achievo.vipshop"
+    const val BILIBILI_PACKAGE = "tv.danmaku.bili"
+    const val KUAISHOU_PACKAGE = "com.smile.gifmaker"
+    const val KUAISHOU_NEBULA_PACKAGE = "com.kuaishou.nebula"
+    const val MEITUAN_PACKAGE = "com.sankuai.meituan"
 
     // 菜鸟身份码 DeepLink
     const val CAINIAO_IDENTITY_DEEPLINK =
@@ -140,28 +219,37 @@ object TaobaoDeepLinkLauncher {
     const val TAOBAO_IDENTITY_DEEPLINK =
         "taobao://m.taobao.com/tbopen/index.html?h5Url=https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code"
 
-    // 拼多多取件码 DeepLink
+    // 淘宝待收货订单 DeepLink
+    const val TAOBAO_ORDER_DEEPLINK =
+        "taobao://m.taobao.com/awp/mtb/olist.htm?staCode=4"
+    const val TAOBAO_ORDER_LIST_FALLBACK_DEEPLINK =
+        "taobao://m.taobao.com/awp/mtb/olist.htm"
+
+    // 拼多多取件码 & 待收货订单 DeepLink
     const val PINDUODUO_IDENTITY_DEEPLINK =
         "pinduoduo://com.xunmeng.pinduoduo/mdkd/package"
+    const val PINDUODUO_ORDER_DEEPLINK =
+        "pinduoduo://com.xunmeng.pinduoduo/orders.html?type=3"
 
-    // 京东身份码 DeepLink
+    // 京东身份码 & 订单 DeepLink
     const val JD_IDENTITY_DEEPLINK =
         "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22m%22%2C%22url%22%3A%22https%3A%2F%2Fconvenient-h5.jd.com%2FidentityCode%3Fchannel%3Dxueshengjirukou%22%7D"
-
-    // 京东我的订单 DeepLink（原生订单列表页）
     const val JD_ORDER_DEEPLINK =
         "openapp.jdmobile://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22orderlist%22%7D"
 
-    // 抖音商城我的订单 DeepLink
-    const val DOUYIN_ORDER_DEEPLINK =
-        "snssdk1128://ecom_order_list"
+    // 抖音商城我的订单 DeepLink（兼容正版与极速版）
+    const val DOUYIN_ORDER_DEEPLINK = "snssdk1128://ecom_order_list"
+    const val DOUYIN_LITE_ORDER_DEEPLINK = "snssdk2329://ecom_order_list"
 
-    /**
-     * DeepLink 跨应用跳转标准 Flag：
-     * - FLAG_ACTIVITY_NEW_TASK：跨任务栈 / 桌面小组件 PendingIntent 拉起必需；
-     * - FLAG_ACTIVITY_CLEAR_TOP：当淘宝/拼多多/京东已在后台存在任务栈时，强制将 DeepLink 路由页压栈或重新派发，
-     *   避免 AOSP ActivityStarter 仅把旧任务栈切回前台（START_TASK_TO_FRONT）而丢弃目标身份码/取件码路由。
-     */
+    // 新增 6 大平台订单 DeepLink
+    const val XIAOHONGSHU_ORDER_DEEPLINK = "xhsdiscover://rn/eva-seraph/order-list"
+    const val DEWU_ORDER_DEEPLINK = "dewu://app/buyerOrderList"
+    const val VIPSHOP_ORDER_DEEPLINK = "vipshop://showOrderList"
+    const val BILIBILI_MALL_ORDER_DEEPLINK = "bilibili://mall/order/list"
+    const val BILIBILI_MALL_HOME_DEEPLINK = "bilibili://mall"
+    const val KUAISHOU_ORDER_DEEPLINK = "kwai://merchant/order/list"
+    const val MEITUAN_ORDER_DEEPLINK = "imeituan://www.meituan.com/ordercenterlist"
+
     const val DEEPLINK_INTENT_FLAGS: Int =
         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
 
@@ -175,52 +263,215 @@ object TaobaoDeepLinkLauncher {
         addFlags(DEEPLINK_INTENT_FLAGS)
     }
 
+    /**
+     * 统一三级降级路由：DeepLink 限定包名 → 拉起宿主 App → 网页兜底
+     */
+    private fun launchThreeTier(
+        context: Context,
+        deepLinks: List<Pair<String, String?>>,
+        hostPackages: List<String>,
+        webFallbackUrl: String?,
+        missingMessage: String,
+        onFeedbackMessage: (String) -> Unit
+    ) {
+        for ((uri, pkg) in deepLinks) {
+            if (tryStartAppUri(context, uri, pkg)) return
+        }
+        for (pkg in hostPackages) {
+            if (tryStartAppPackage(context, pkg)) return
+        }
+        if (!webFallbackUrl.isNullOrBlank() && tryStartAppUri(context, webFallbackUrl, null)) {
+            return
+        }
+        onFeedbackMessage(missingMessage)
+    }
+
     fun launchIdentityCode(
         context: Context,
         type: IdentityCodeType,
         onFeedbackMessage: (String) -> Unit
     ) {
         when (type) {
-            IdentityCodeType.CAINIAO_APP -> {
-                if (tryStartAppPackage(context, CAINIAO_APP_PACKAGE)) return
-                onFeedbackMessage("未检测到菜鸟客户端，请先安装后再试")
-            }
+            IdentityCodeType.CAINIAO_APP -> launchThreeTier(
+                context = context,
+                deepLinks = emptyList(),
+                hostPackages = listOf(CAINIAO_APP_PACKAGE),
+                webFallbackUrl = null,
+                missingMessage = "未检测到菜鸟客户端，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
 
-            IdentityCodeType.CAINIAO -> {
-                if (tryStartAppUri(context, CAINIAO_IDENTITY_DEEPLINK, TAOBAO_PACKAGE)) return
-                if (tryStartAppUri(context, TAOBAO_IDENTITY_DEEPLINK, TAOBAO_PACKAGE)) return
-                onFeedbackMessage("未检测到淘宝客户端，请先安装后再试")
-            }
+            IdentityCodeType.CAINIAO -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    CAINIAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE,
+                    TAOBAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE
+                ),
+                hostPackages = listOf(CAINIAO_APP_PACKAGE, TAOBAO_PACKAGE),
+                webFallbackUrl = null,
+                missingMessage = "未检测到淘宝或菜鸟客户端，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
 
-            IdentityCodeType.TAOBAO -> {
-                if (tryStartAppUri(context, TAOBAO_IDENTITY_DEEPLINK, TAOBAO_PACKAGE)) return
-                if (tryStartAppUri(context, CAINIAO_IDENTITY_DEEPLINK, TAOBAO_PACKAGE)) return
-                onFeedbackMessage("未检测到淘宝客户端，请先安装后再试")
-            }
+            IdentityCodeType.TAOBAO -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    TAOBAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE,
+                    CAINIAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE
+                ),
+                hostPackages = listOf(TAOBAO_PACKAGE),
+                webFallbackUrl = null,
+                missingMessage = "未检测到淘宝客户端，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
 
-            IdentityCodeType.PINDUODUO -> {
-                if (tryStartAppUri(context, PINDUODUO_IDENTITY_DEEPLINK, PINDUODUO_PACKAGE)) return
-                if (tryStartAppUri(context, PINDUODUO_IDENTITY_DEEPLINK, null)) return
-                onFeedbackMessage("未检测到拼多多客户端，请先安装后再试")
-            }
+            IdentityCodeType.TAOBAO_ORDER -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    TAOBAO_ORDER_DEEPLINK to TAOBAO_PACKAGE,
+                    TAOBAO_ORDER_LIST_FALLBACK_DEEPLINK to TAOBAO_PACKAGE
+                ),
+                hostPackages = listOf(TAOBAO_PACKAGE),
+                webFallbackUrl = "https://h5.m.taobao.com/mlapp/olist.html?tabCode=waitConfirm",
+                missingMessage = "未检测到淘宝客户端，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
 
-            IdentityCodeType.JD -> {
-                if (tryStartAppUri(context, JD_IDENTITY_DEEPLINK, JD_PACKAGE)) return
-                if (tryStartAppUri(context, JD_IDENTITY_DEEPLINK, null)) return
-                onFeedbackMessage("未检测到京东客户端，请先安装后再试")
-            }
+            IdentityCodeType.PINDUODUO -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    PINDUODUO_IDENTITY_DEEPLINK to PINDUODUO_PACKAGE,
+                    PINDUODUO_IDENTITY_DEEPLINK to null
+                ),
+                hostPackages = listOf(PINDUODUO_PACKAGE),
+                webFallbackUrl = null,
+                missingMessage = "未检测到拼多多客户端，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
 
-            IdentityCodeType.JD_ORDER -> {
-                if (tryStartAppUri(context, JD_ORDER_DEEPLINK, JD_PACKAGE)) return
-                if (tryStartAppUri(context, JD_ORDER_DEEPLINK, null)) return
-                onFeedbackMessage("未检测到京东客户端，请先安装后再试")
-            }
+            IdentityCodeType.PINDUODUO_ORDER -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    PINDUODUO_ORDER_DEEPLINK to PINDUODUO_PACKAGE,
+                    PINDUODUO_ORDER_DEEPLINK to null
+                ),
+                hostPackages = listOf(PINDUODUO_PACKAGE),
+                webFallbackUrl = "https://mobile.yangkeduo.com/orders.html?type=3",
+                missingMessage = "未检测到拼多多客户端，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
 
-            IdentityCodeType.DOUYIN -> {
-                if (tryStartAppUri(context, DOUYIN_ORDER_DEEPLINK, DOUYIN_PACKAGE)) return
-                if (tryStartAppUri(context, DOUYIN_ORDER_DEEPLINK, null)) return
-                onFeedbackMessage("未检测到抖音客户端，请先安装后再试")
-            }
+            IdentityCodeType.JD -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    JD_IDENTITY_DEEPLINK to JD_PACKAGE,
+                    JD_IDENTITY_DEEPLINK to null
+                ),
+                hostPackages = listOf(JD_PACKAGE),
+                webFallbackUrl = null,
+                missingMessage = "未检测到京东客户端，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.JD_ORDER -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    JD_ORDER_DEEPLINK to JD_PACKAGE,
+                    JD_ORDER_DEEPLINK to null
+                ),
+                hostPackages = listOf(JD_PACKAGE),
+                webFallbackUrl = "https://home.m.jd.com/myJd/newhome.action",
+                missingMessage = "未检测到京东客户端，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.DOUYIN -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    DOUYIN_ORDER_DEEPLINK to DOUYIN_PACKAGE,
+                    DOUYIN_LITE_ORDER_DEEPLINK to DOUYIN_LITE_PACKAGE,
+                    DOUYIN_ORDER_DEEPLINK to DOUYIN_LITE_PACKAGE,
+                    DOUYIN_ORDER_DEEPLINK to null
+                ),
+                hostPackages = listOf(DOUYIN_PACKAGE, DOUYIN_LITE_PACKAGE),
+                webFallbackUrl = "https://www.douyin.com",
+                missingMessage = "未检测到抖音或抖音极速版，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.XIAOHONGSHU -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    XIAOHONGSHU_ORDER_DEEPLINK to XIAOHONGSHU_PACKAGE,
+                    "xhsdiscover://home" to XIAOHONGSHU_PACKAGE
+                ),
+                hostPackages = listOf(XIAOHONGSHU_PACKAGE),
+                webFallbackUrl = "https://www.xiaohongshu.com",
+                missingMessage = "未检测到小红书客户端",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.DEWU -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    DEWU_ORDER_DEEPLINK to DEWU_PACKAGE,
+                    "dewu://" to DEWU_PACKAGE
+                ),
+                hostPackages = listOf(DEWU_PACKAGE),
+                webFallbackUrl = "https://m.dewu.com",
+                missingMessage = "未检测到得物客户端",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.VIPSHOP -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    VIPSHOP_ORDER_DEEPLINK to VIPSHOP_PACKAGE,
+                    "vipshop://" to VIPSHOP_PACKAGE
+                ),
+                hostPackages = listOf(VIPSHOP_PACKAGE),
+                webFallbackUrl = "https://m.vip.com",
+                missingMessage = "未检测到唯品会客户端",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.BILIBILI -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    BILIBILI_MALL_ORDER_DEEPLINK to BILIBILI_PACKAGE,
+                    BILIBILI_MALL_HOME_DEEPLINK to BILIBILI_PACKAGE
+                ),
+                hostPackages = listOf(BILIBILI_PACKAGE),
+                webFallbackUrl = "https://mall.bilibili.com/neul-next/index.html?page=order_list",
+                missingMessage = "未检测到哔哩哔哩客户端",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.KUAISHOU -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    KUAISHOU_ORDER_DEEPLINK to KUAISHOU_PACKAGE,
+                    KUAISHOU_ORDER_DEEPLINK to KUAISHOU_NEBULA_PACKAGE,
+                    "kwai://" to KUAISHOU_PACKAGE,
+                    "kwai://" to KUAISHOU_NEBULA_PACKAGE
+                ),
+                hostPackages = listOf(KUAISHOU_PACKAGE, KUAISHOU_NEBULA_PACKAGE),
+                webFallbackUrl = "https://m.kuaishou.com",
+                missingMessage = "未检测到快手或快手极速版",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.MEITUAN -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    MEITUAN_ORDER_DEEPLINK to MEITUAN_PACKAGE,
+                    MEITUAN_ORDER_DEEPLINK to null
+                ),
+                hostPackages = listOf(MEITUAN_PACKAGE),
+                webFallbackUrl = "https://i.meituan.com",
+                missingMessage = "未检测到美团客户端",
+                onFeedbackMessage = onFeedbackMessage
+            )
         }
     }
 
@@ -323,28 +574,38 @@ fun CompactIdentityCodeBar(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val latestFeedback by rememberUpdatedState(onFeedbackMessage)
+    val rows = remember(enabledTypes) {
+        when {
+            enabledTypes.size <= 6 -> listOf(enabledTypes)
+            enabledTypes.size <= 10 -> {
+                val split = (enabledTypes.size + 1) / 2
+                listOf(enabledTypes.take(split), enabledTypes.drop(split))
+            }
+            else -> enabledTypes.chunked(5)
+        }
+    }
+    val maxRowSize = remember(rows) { rows.maxOfOrNull { it.size } ?: 1 }
     val targetIconSize = when {
-        enabledTypes.size >= 7 -> 38.dp
-        enabledTypes.size == 6 -> 42.dp
-        enabledTypes.size == 5 -> 46.dp
-        enabledTypes.size == 4 -> 50.dp
+        maxRowSize >= 6 -> 42.dp
+        maxRowSize == 5 -> 46.dp
+        maxRowSize == 4 -> 50.dp
         else -> 54.dp
     }
     val targetHorizontalPad = when {
-        enabledTypes.size >= 7 -> 0.dp
-        enabledTypes.size == 6 -> 1.dp
-        enabledTypes.size == 5 -> 2.dp
-        enabledTypes.size == 4 -> 4.dp
+        maxRowSize >= 6 -> 1.dp
+        maxRowSize == 5 -> 2.dp
+        maxRowSize == 4 -> 4.dp
         else -> 8.dp
     }
+    // 严禁对 padding/size 使用欠阻尼弹簧（dampingRatio < 1f 会过冲成负数触发 IllegalArgumentException 闪退）
     val iconSize by animateDpAsState(
         targetValue = targetIconSize,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 520f),
         label = "compact_identity_icon_size"
     )
     val iconHorizontalPad by animateDpAsState(
         targetValue = targetHorizontalPad,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 520f),
         label = "compact_identity_icon_pad"
     )
 
@@ -367,53 +628,60 @@ fun CompactIdentityCodeBar(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            enabledTypes.forEach { type ->
-                key(type) {
-                    var isPressed by remember { mutableStateOf(false) }
-                    val scale by animateFloatAsState(
-                        targetValue = if (isPressed) 0.90f else 1f,
-                        animationSpec = CONTROL_SETTLE_SPRING,
-                        label = "compact_icon_scale"
-                    )
+            rows.forEach { rowItems ->
+                Row(
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                ) {
+                    rowItems.forEach { type ->
+                        key(type) {
+                            var isPressed by remember { mutableStateOf(false) }
+                            val scale by animateFloatAsState(
+                                targetValue = if (isPressed) 0.90f else 1f,
+                                animationSpec = CONTROL_SETTLE_SPRING,
+                                label = "compact_icon_scale"
+                            )
 
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .pointerInput(type) {
-                                detectTapGestures(
-                                    onPress = {
-                                        isPressed = true
-                                        tryAwaitRelease()
-                                        isPressed = false
-                                    },
-                                    onTap = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        TaobaoDeepLinkLauncher.launchIdentityCode(
-                                            context = context,
-                                            type = type,
-                                            onFeedbackMessage = latestFeedback
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    }
+                                    .pointerInput(type) {
+                                        detectTapGestures(
+                                            onPress = {
+                                                isPressed = true
+                                                tryAwaitRelease()
+                                                isPressed = false
+                                            },
+                                            onTap = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                TaobaoDeepLinkLauncher.launchIdentityCode(
+                                                    context = context,
+                                                    type = type,
+                                                    onFeedbackMessage = latestFeedback
+                                                )
+                                            }
                                         )
                                     }
+                                    .padding(horizontal = iconHorizontalPad.coerceAtLeast(0.dp), vertical = 2.dp)
+                            ) {
+                                AppBrandIcon(
+                                    type = type,
+                                    size = iconSize.coerceAtLeast(24.dp),
+                                    useOriginalBrandIcons = useOriginalBrandIcons
                                 )
                             }
-                            .padding(horizontal = iconHorizontalPad, vertical = 2.dp)
-                    ) {
-                        AppBrandIcon(
-                            type = type,
-                            size = iconSize,
-                            useOriginalBrandIcons = useOriginalBrandIcons
-                        )
+                        }
                     }
                 }
             }
@@ -557,7 +825,7 @@ fun IdentityCodeBanner(
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    imageVector = AppIcons.ArrowForwardIos,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(11.dp)

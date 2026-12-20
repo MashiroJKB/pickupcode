@@ -1,5 +1,6 @@
 package io.github.mashirojkb.pickupcode.ui.components
 
+import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -25,17 +26,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -667,7 +666,9 @@ private fun LiquidGlassNavigationDock(
         }
     }
 
-    // 仅在跨过 0.5 边界时触发一次齿轮旋转状态切换（避免每帧重组）
+    // 仅在跨过 0.5 边界时触发一次齿轮旋转状态切换（避免每帧重组）；
+    // 已处于设置页再次点击设置图标时，顺时针累加同等角度（+45°）保持与切入一致的弹簧旋转反馈
+    var gearReselectSpinDegrees by remember { mutableFloatStateOf(0f) }
     val visualSettingsActive by remember(physics) {
         derivedStateOf {
             @Suppress("UNUSED_VARIABLE")
@@ -676,7 +677,7 @@ private fun LiquidGlassNavigationDock(
         }
     }
     val gearRotationState = animateFloatAsState(
-        targetValue = if (visualSettingsActive) 45f else 0f,
+        targetValue = gearReselectSpinDegrees + if (visualSettingsActive) 45f else 0f,
         animationSpec = spring(
             dampingRatio = 0.72f,
             stiffness = 340f
@@ -972,6 +973,9 @@ private fun LiquidGlassNavigationDock(
                             latestOnSelectTab(committedTab)
                         } else if (!isDragging) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (committedTab == AppTab.SETTINGS && !reducedMotion) {
+                                gearReselectSpinDegrees += 45f
+                            }
                             latestOnReselectTab(committedTab)
                         }
                     }
@@ -1128,6 +1132,9 @@ private fun LiquidGlassNavigationDock(
                         latestOnSelectTab(targetTab)
                     } else {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (targetTab == AppTab.SETTINGS && !reducedMotion) {
+                            gearReselectSpinDegrees += 45f
+                        }
                         latestOnReselectTab(targetTab)
                     }
                 },
@@ -1651,7 +1658,7 @@ private fun LiquidGlassBatchActionDock(
                     .appleBounceClick(pressedScale = 0.92f, onClick = onDeleteSelected)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                    imageVector = AppIcons.DeleteOutline,
                     contentDescription = "删除选中取件码",
                     tint = Color.White,
                     modifier = Modifier.size(24.dp)
@@ -1677,7 +1684,7 @@ private fun LiquidGlassBatchActionDock(
                     .padding(horizontal = 22.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
+                    imageVector = AppIcons.CheckCircle,
                     contentDescription = "确认已取",
                     tint = Color.White,
                     modifier = Modifier.size(19.dp)

@@ -8,7 +8,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.mashirojkb.pickupcode.data.backup.LocalBackupPayload
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
+import io.github.mashirojkb.pickupcode.util.AppLanguage
+import io.github.mashirojkb.pickupcode.util.AppLocalizer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -148,10 +151,18 @@ data class AppSettings(
     val showCainiaoAppIdentityBanner: Boolean = true,
     val showCainiaoIdentityBanner: Boolean = false,
     val showTaobaoIdentityBanner: Boolean = true,
+    val showTaobaoOrderIdentityBanner: Boolean = false,
     val showPinduoduoIdentityBanner: Boolean = true,
+    val showPinduoduoOrderIdentityBanner: Boolean = false,
     val showJdIdentityBanner: Boolean = true,
     val showJdOrderIdentityBanner: Boolean = false,
     val showDouyinIdentityBanner: Boolean = true,
+    val showXiaohongshuIdentityBanner: Boolean = false,
+    val showDewuIdentityBanner: Boolean = false,
+    val showVipshopIdentityBanner: Boolean = false,
+    val showBilibiliIdentityBanner: Boolean = false,
+    val showKuaishouIdentityBanner: Boolean = false,
+    val showMeituanIdentityBanner: Boolean = false,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     val enableStationCollapse: Boolean = true,
@@ -169,6 +180,14 @@ data class AppSettings(
     val liveUpdateManualPinned: Boolean = false,
     val liveUpdateLockscreenPersistent: Boolean = true,
     val excludeFromRecents: Boolean = false,
+    val autoStartConfirmed: Boolean = false,
+    val overdueAlertEnabled: Boolean = true,
+    val overdueAlertDays: Int = 3,
+    val autoAddNewStation: Boolean = true,
+    val autoMarkPickedUpOnDoneNotification: Boolean = false,
+    val includeSmsAppNotifications: Boolean = false,
+    val appLanguage: AppLanguage = AppLanguage.ZH_CN,
+    val appShortcutIds: List<String> = emptyList(),
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules(),
     val excludedCodeTokens: List<String> = emptyList()
@@ -177,10 +196,18 @@ data class AppSettings(
         IdentityCodeType.CAINIAO_APP -> showCainiaoAppIdentityBanner
         IdentityCodeType.CAINIAO -> showCainiaoIdentityBanner
         IdentityCodeType.TAOBAO -> showTaobaoIdentityBanner
+        IdentityCodeType.TAOBAO_ORDER -> showTaobaoOrderIdentityBanner
         IdentityCodeType.PINDUODUO -> showPinduoduoIdentityBanner
+        IdentityCodeType.PINDUODUO_ORDER -> showPinduoduoOrderIdentityBanner
         IdentityCodeType.JD -> showJdIdentityBanner
         IdentityCodeType.JD_ORDER -> showJdOrderIdentityBanner
         IdentityCodeType.DOUYIN -> showDouyinIdentityBanner
+        IdentityCodeType.XIAOHONGSHU -> showXiaohongshuIdentityBanner
+        IdentityCodeType.DEWU -> showDewuIdentityBanner
+        IdentityCodeType.VIPSHOP -> showVipshopIdentityBanner
+        IdentityCodeType.BILIBILI -> showBilibiliIdentityBanner
+        IdentityCodeType.KUAISHOU -> showKuaishouIdentityBanner
+        IdentityCodeType.MEITUAN -> showMeituanIdentityBanner
     }
 
     fun enabledIdentityTypes(): List<IdentityCodeType> =
@@ -198,10 +225,18 @@ class SettingsDataStore(private val context: Context) {
         val showCainiaoApp = prefs[KEY_SHOW_CAINIAO_APP_IDENTITY] ?: true
         val showCainiao = prefs[KEY_SHOW_CAINIAO_IDENTITY] ?: false
         val showTaobao = prefs[KEY_SHOW_TAOBAO_IDENTITY] ?: true
+        val showTaobaoOrder = prefs[KEY_SHOW_TAOBAO_ORDER_IDENTITY] ?: false
         val showPinduoduo = prefs[KEY_SHOW_PINDUODUO_IDENTITY] ?: true
+        val showPinduoduoOrder = prefs[KEY_SHOW_PINDUODUO_ORDER_IDENTITY] ?: false
         val showJd = prefs[KEY_SHOW_JD_IDENTITY] ?: true
         val showJdOrder = prefs[KEY_SHOW_JD_ORDER_IDENTITY] ?: false
         val showDouyin = prefs[KEY_SHOW_DOUYIN_IDENTITY] ?: true
+        val showXiaohongshu = prefs[KEY_SHOW_XIAOHONGSHU_IDENTITY] ?: false
+        val showDewu = prefs[KEY_SHOW_DEWU_IDENTITY] ?: false
+        val showVipshop = prefs[KEY_SHOW_VIPSHOP_IDENTITY] ?: false
+        val showBilibili = prefs[KEY_SHOW_BILIBILI_IDENTITY] ?: false
+        val showKuaishou = prefs[KEY_SHOW_KUAISHOU_IDENTITY] ?: false
+        val showMeituan = prefs[KEY_SHOW_MEITUAN_IDENTITY] ?: false
         val identityCodeOrder = parseIdentityCodeOrder(prefs[KEY_IDENTITY_CODE_ORDER])
         val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
         val enableStationCollapse = prefs[KEY_ENABLE_STATION_COLLAPSE] ?: true
@@ -219,6 +254,14 @@ class SettingsDataStore(private val context: Context) {
         val liveUpdateManualPinned = prefs[KEY_LIVE_UPDATE_MANUAL_PINNED] ?: false
         val liveUpdateLockscreenPersistent = prefs[KEY_LIVE_UPDATE_LOCKSCREEN_PERSISTENT] ?: true
         val excludeFromRecents = prefs[KEY_EXCLUDE_FROM_RECENTS] ?: false
+        val autoStartConfirmed = prefs[KEY_AUTO_START_CONFIRMED] ?: false
+        val overdueAlertEnabled = prefs[KEY_OVERDUE_ALERT_ENABLED] ?: true
+        val overdueAlertDays = (prefs[KEY_OVERDUE_ALERT_DAYS] ?: DEFAULT_OVERDUE_ALERT_DAYS).coerceIn(1, 14)
+        val autoAddNewStation = prefs[KEY_AUTO_ADD_NEW_STATION] ?: true
+        val autoMarkPickedUpOnDoneNotification = prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] ?: false
+        val includeSmsAppNotifications = prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] ?: false
+        val appLanguage = AppLanguage.fromKey(prefs[KEY_APP_LANGUAGE])
+        val appShortcutIds = parseAppShortcutIds(prefs[KEY_APP_SHORTCUT_IDS])
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
         val stationRules = if (rulesJson.isNullOrBlank()) {
             defaultStationRules()
@@ -234,10 +277,18 @@ class SettingsDataStore(private val context: Context) {
             showCainiaoAppIdentityBanner = showCainiaoApp,
             showCainiaoIdentityBanner = showCainiao,
             showTaobaoIdentityBanner = showTaobao,
+            showTaobaoOrderIdentityBanner = showTaobaoOrder,
             showPinduoduoIdentityBanner = showPinduoduo,
+            showPinduoduoOrderIdentityBanner = showPinduoduoOrder,
             showJdIdentityBanner = showJd,
             showJdOrderIdentityBanner = showJdOrder,
             showDouyinIdentityBanner = showDouyin,
+            showXiaohongshuIdentityBanner = showXiaohongshu,
+            showDewuIdentityBanner = showDewu,
+            showVipshopIdentityBanner = showVipshop,
+            showBilibiliIdentityBanner = showBilibili,
+            showKuaishouIdentityBanner = showKuaishou,
+            showMeituanIdentityBanner = showMeituan,
             identityCodeOrder = identityCodeOrder,
             pickupSortMode = pickupSortMode,
             enableStationCollapse = enableStationCollapse,
@@ -255,6 +306,14 @@ class SettingsDataStore(private val context: Context) {
             liveUpdateManualPinned = liveUpdateManualPinned,
             liveUpdateLockscreenPersistent = liveUpdateLockscreenPersistent,
             excludeFromRecents = excludeFromRecents,
+            autoStartConfirmed = autoStartConfirmed,
+            overdueAlertEnabled = overdueAlertEnabled,
+            overdueAlertDays = overdueAlertDays,
+            autoAddNewStation = autoAddNewStation,
+            autoMarkPickedUpOnDoneNotification = autoMarkPickedUpOnDoneNotification,
+            includeSmsAppNotifications = includeSmsAppNotifications,
+            appLanguage = appLanguage,
+            appShortcutIds = appShortcutIds,
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules,
             excludedCodeTokens = excludedCodeTokens
@@ -332,12 +391,151 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setAutoStartConfirmed(confirmed: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_START_CONFIRMED] = confirmed
+        }
+    }
+
+    suspend fun setOverdueAlertEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_OVERDUE_ALERT_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setOverdueAlertDays(days: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_OVERDUE_ALERT_DAYS] = days.coerceIn(1, 14)
+        }
+    }
+
+    suspend fun setAutoAddNewStation(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_ADD_NEW_STATION] = enabled
+        }
+    }
+
+    suspend fun setAutoMarkPickedUpOnDoneNotification(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] = enabled
+        }
+    }
+
+    suspend fun setIncludeSmsAppNotifications(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] = enabled
+        }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        AppLocalizer.saveCachedLanguage(context, language)
+        context.dataStore.edit { prefs ->
+            prefs[KEY_APP_LANGUAGE] = language.key
+        }
+    }
+
+    /**
+     * 手动规则拆分：更新原快递房关键词并新增独立快递房规则（解决宽泛词导致多快递房误合并）
+     */
+    suspend fun splitStationRule(
+        sourceStationNumber: Int,
+        sourceRemainingKeywords: List<String>,
+        newStationName: String,
+        newStationKeywords: List<String>
+    ): Int {
+        val cleanNewKeywords = newStationKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanNewKeywords.isEmpty()) return 0
+        var assignedNum = 0
+        context.dataStore.edit { prefs ->
+            val currentRules = prefs[KEY_STATION_RULES_JSON]
+                ?.let { parseStationRulesJson(it) }
+                ?: defaultStationRules()
+            val usedNumbers = currentRules.map { it.stationNumber }.toSet()
+            assignedNum = (1..100).firstOrNull { it !in usedNumbers } ?: return@edit
+            val finalNewName = newStationName.trim().ifEmpty { cleanNewKeywords.first() }
+            val cleanSourceRemaining = sourceRemainingKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+            val updatedSourceList = currentRules.map { rule ->
+                if (rule.stationNumber == sourceStationNumber) {
+                    rule.copy(keywords = cleanSourceRemaining)
+                } else {
+                    rule
+                }
+            }
+            val newRule = StationRule(
+                stationNumber = assignedNum,
+                displayName = finalNewName,
+                keywords = cleanNewKeywords,
+                badgeNumber = null
+            )
+            val sourceIdx = updatedSourceList.indexOfFirst { it.stationNumber == sourceStationNumber }
+            val finalList = if (sourceIdx >= 0) {
+                updatedSourceList.toMutableList().apply { add(sourceIdx + 1, newRule) }
+            } else {
+                updatedSourceList + newRule
+            }
+            prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(finalList)
+        }
+        return assignedNum
+    }
+
+    suspend fun setAppShortcutIds(ids: List<String>) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_APP_SHORTCUT_IDS] = serializeAppShortcutIds(ids)
+        }
+    }
+
+    suspend fun restoreFromBackup(payload: LocalBackupPayload) {
+        val p = payload.preferences
+        context.dataStore.edit { prefs ->
+            prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(payload.stationRules)
+            prefs[KEY_STATION_COUNT_PROMPTED] = true
+            prefs[KEY_EXCLUDED_CODE_TOKENS_JSON] = serializeExcludedCodeTokensJson(payload.excludedTokens)
+            prefs[KEY_DAILY_RANDOM_APP_ICON] = p.dailyRandomAppIcon
+            prefs[KEY_PICKUP_SORT_MODE] = p.pickupSortMode.key
+            prefs[KEY_ENABLE_STATION_COLLAPSE] = p.enableStationCollapse
+            prefs[KEY_ENABLE_STATION_MARK_ALL] = p.enableStationMarkAll
+            prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] = p.showWidgetProductRemark
+            prefs[KEY_USE_ORIGINAL_BRAND_ICONS] = p.useOriginalBrandIcons
+            prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] = p.autoDeleteScreenshotAfterOcr
+            prefs[KEY_LIVE_UPDATE_ENABLED] = p.liveUpdateEnabled
+            prefs[KEY_LIVE_UPDATE_MODE] = p.liveUpdateMode.key
+            prefs[KEY_LIVE_UPDATE_START_MINUTE] = p.liveUpdateStartMinute.coerceIn(0, 1439)
+            prefs[KEY_LIVE_UPDATE_END_MINUTE] = p.liveUpdateEndMinute.coerceIn(0, 1439)
+            prefs[KEY_LIVE_UPDATE_LOCKSCREEN_PERSISTENT] = p.liveUpdateLockscreenPersistent
+            prefs[KEY_EXCLUDE_FROM_RECENTS] = p.excludeFromRecents
+            prefs[KEY_OVERDUE_ALERT_ENABLED] = p.overdueAlertEnabled
+            prefs[KEY_OVERDUE_ALERT_DAYS] = p.overdueAlertDays.coerceIn(1, 14)
+            prefs[KEY_AUTO_ADD_NEW_STATION] = p.autoAddNewStation
+            prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] = p.autoMarkPickedUpOnDoneNotification
+            prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] = p.includeSmsAppNotifications
+            prefs[KEY_APP_LANGUAGE] = p.appLanguage.key
+            AppLocalizer.saveCachedLanguage(context, p.appLanguage)
+            prefs[KEY_HOME_SECTION_ORDER] = HomeSectionType.serializeOrder(p.homeSectionOrder)
+            prefs[KEY_IDENTITY_CODE_ORDER] = serializeIdentityCodeOrder(p.identityCodeOrder)
+            prefs[KEY_APP_SHORTCUT_IDS] = serializeAppShortcutIds(p.appShortcutIds)
+            if (p.enabledIdentityCodes.isNotEmpty()) {
+                IdentityCodeType.entries.forEach { type ->
+                    prefs[identityBannerPrefKey(type)] = type.name in p.enabledIdentityCodes
+                }
+            }
+        }
+    }
+
     /**
      * 根据用户首次安装时输入的快递房数量生成对应识别规则
      */
     suspend fun configureStationRulesByCount(count: Int) {
         val safeCount = count.coerceIn(1, 20)
         val rules = defaultStationRules(safeCount)
+        context.dataStore.edit { prefs ->
+            prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(rules)
+            prefs[KEY_STATION_COUNT_PROMPTED] = true
+        }
+    }
+
+    suspend fun configureStationRulesPreset(rules: List<StationRule>) {
+        if (rules.isEmpty()) return
         context.dataStore.edit { prefs ->
             prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(rules)
             prefs[KEY_STATION_COUNT_PROMPTED] = true
@@ -383,6 +581,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setShowDouyinIdentityBanner(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SHOW_DOUYIN_IDENTITY] = enabled
+        }
+    }
+
+    suspend fun setIdentityCodeEnabled(type: IdentityCodeType, enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[identityBannerPrefKey(type)] = enabled
         }
     }
 
@@ -641,6 +845,7 @@ class SettingsDataStore(private val context: Context) {
         const val DEFAULT_SMS_SCAN_DAYS = 7
         const val DEFAULT_LIVE_UPDATE_START_MINUTE = 17 * 60 + 30
         const val DEFAULT_LIVE_UPDATE_END_MINUTE = 22 * 60
+        const val DEFAULT_OVERDUE_ALERT_DAYS = 3
 
         private val KEY_STATION_COUNT_PROMPTED = booleanPreferencesKey("station_count_prompted")
         private val KEY_NOTIFICATION_ACCESS_PROMPTED = booleanPreferencesKey("notification_access_prompted_v1")
@@ -648,10 +853,36 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_CAINIAO_APP_IDENTITY = booleanPreferencesKey("show_cainiao_app_identity_banner")
         private val KEY_SHOW_CAINIAO_IDENTITY = booleanPreferencesKey("show_cainiao_identity_banner")
         private val KEY_SHOW_TAOBAO_IDENTITY = booleanPreferencesKey("show_taobao_identity_banner")
+        private val KEY_SHOW_TAOBAO_ORDER_IDENTITY = booleanPreferencesKey("show_taobao_order_identity_banner")
         private val KEY_SHOW_PINDUODUO_IDENTITY = booleanPreferencesKey("show_pinduoduo_identity_banner")
+        private val KEY_SHOW_PINDUODUO_ORDER_IDENTITY = booleanPreferencesKey("show_pinduoduo_order_identity_banner")
         private val KEY_SHOW_JD_IDENTITY = booleanPreferencesKey("show_jd_identity_banner")
         private val KEY_SHOW_JD_ORDER_IDENTITY = booleanPreferencesKey("show_jd_order_identity_banner")
         private val KEY_SHOW_DOUYIN_IDENTITY = booleanPreferencesKey("show_douyin_identity_banner")
+        private val KEY_SHOW_XIAOHONGSHU_IDENTITY = booleanPreferencesKey("show_xiaohongshu_identity_banner")
+        private val KEY_SHOW_DEWU_IDENTITY = booleanPreferencesKey("show_dewu_identity_banner")
+        private val KEY_SHOW_VIPSHOP_IDENTITY = booleanPreferencesKey("show_vipshop_identity_banner")
+        private val KEY_SHOW_BILIBILI_IDENTITY = booleanPreferencesKey("show_bilibili_identity_banner")
+        private val KEY_SHOW_KUAISHOU_IDENTITY = booleanPreferencesKey("show_kuaishou_identity_banner")
+        private val KEY_SHOW_MEITUAN_IDENTITY = booleanPreferencesKey("show_meituan_identity_banner")
+
+        private fun identityBannerPrefKey(type: IdentityCodeType): Preferences.Key<Boolean> = when (type) {
+            IdentityCodeType.CAINIAO_APP -> KEY_SHOW_CAINIAO_APP_IDENTITY
+            IdentityCodeType.CAINIAO -> KEY_SHOW_CAINIAO_IDENTITY
+            IdentityCodeType.TAOBAO -> KEY_SHOW_TAOBAO_IDENTITY
+            IdentityCodeType.TAOBAO_ORDER -> KEY_SHOW_TAOBAO_ORDER_IDENTITY
+            IdentityCodeType.PINDUODUO -> KEY_SHOW_PINDUODUO_IDENTITY
+            IdentityCodeType.PINDUODUO_ORDER -> KEY_SHOW_PINDUODUO_ORDER_IDENTITY
+            IdentityCodeType.JD -> KEY_SHOW_JD_IDENTITY
+            IdentityCodeType.JD_ORDER -> KEY_SHOW_JD_ORDER_IDENTITY
+            IdentityCodeType.DOUYIN -> KEY_SHOW_DOUYIN_IDENTITY
+            IdentityCodeType.XIAOHONGSHU -> KEY_SHOW_XIAOHONGSHU_IDENTITY
+            IdentityCodeType.DEWU -> KEY_SHOW_DEWU_IDENTITY
+            IdentityCodeType.VIPSHOP -> KEY_SHOW_VIPSHOP_IDENTITY
+            IdentityCodeType.BILIBILI -> KEY_SHOW_BILIBILI_IDENTITY
+            IdentityCodeType.KUAISHOU -> KEY_SHOW_KUAISHOU_IDENTITY
+            IdentityCodeType.MEITUAN -> KEY_SHOW_MEITUAN_IDENTITY
+        }
         private val KEY_IDENTITY_CODE_ORDER = stringPreferencesKey("identity_code_order_v1")
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
         private val KEY_PICKUP_SORT_MODE = stringPreferencesKey("pickup_sort_mode_v1")
@@ -670,6 +901,14 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_LIVE_UPDATE_MANUAL_PINNED = booleanPreferencesKey("live_update_manual_pinned_v1")
         private val KEY_LIVE_UPDATE_LOCKSCREEN_PERSISTENT = booleanPreferencesKey("live_update_lockscreen_persistent_v1")
         private val KEY_EXCLUDE_FROM_RECENTS = booleanPreferencesKey("exclude_from_recents_v1")
+        private val KEY_AUTO_START_CONFIRMED = booleanPreferencesKey("auto_start_confirmed_v1")
+        private val KEY_OVERDUE_ALERT_ENABLED = booleanPreferencesKey("overdue_alert_enabled_v1")
+        private val KEY_OVERDUE_ALERT_DAYS = intPreferencesKey("overdue_alert_days_v1")
+        private val KEY_AUTO_ADD_NEW_STATION = booleanPreferencesKey("auto_add_new_station_v1")
+        private val KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION = booleanPreferencesKey("auto_mark_picked_up_on_done_notif_v1")
+        private val KEY_INCLUDE_SMS_APP_NOTIFICATIONS = booleanPreferencesKey("include_sms_app_notifications_v1")
+        private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language_v1")
+        private val KEY_APP_SHORTCUT_IDS = stringPreferencesKey("app_shortcut_ids_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
         private val KEY_EXCLUDED_CODE_TOKENS_JSON = stringPreferencesKey("excluded_code_tokens_json_v1")
 
@@ -732,10 +971,31 @@ class SettingsDataStore(private val context: Context) {
             return result
         }
 
+        private val IDENTITY_CODE_SIBLING_MAP: Map<IdentityCodeType, IdentityCodeType> = mapOf(
+            IdentityCodeType.CAINIAO to IdentityCodeType.CAINIAO_APP,
+            IdentityCodeType.CAINIAO_APP to IdentityCodeType.CAINIAO,
+            IdentityCodeType.TAOBAO_ORDER to IdentityCodeType.TAOBAO,
+            IdentityCodeType.TAOBAO to IdentityCodeType.TAOBAO_ORDER,
+            IdentityCodeType.PINDUODUO_ORDER to IdentityCodeType.PINDUODUO,
+            IdentityCodeType.PINDUODUO to IdentityCodeType.PINDUODUO_ORDER,
+            IdentityCodeType.JD_ORDER to IdentityCodeType.JD,
+            IdentityCodeType.JD to IdentityCodeType.JD_ORDER
+        )
+
         internal fun normalizeIdentityCodeOrder(order: List<IdentityCodeType>): List<IdentityCodeType> {
-            val distinct = order.distinct()
-            val missing = IdentityCodeType.entries.filterNot { it in distinct }
-            return distinct + missing
+            val result = order.distinct().toMutableList()
+            val missing = IdentityCodeType.entries.filterNot { it in result }
+            for (item in missing) {
+                val sibling = IDENTITY_CODE_SIBLING_MAP[item]
+                val siblingIdx = if (sibling != null) result.indexOf(sibling) else -1
+                if (sibling != null && siblingIdx >= 0) {
+                    val insertIdx = if (item.ordinal < sibling.ordinal) siblingIdx else siblingIdx + 1
+                    result.add(insertIdx, item)
+                } else {
+                    result.add(item)
+                }
+            }
+            return result
         }
 
         internal fun parseIdentityCodeOrder(raw: String?): List<IdentityCodeType> {
@@ -748,6 +1008,14 @@ class SettingsDataStore(private val context: Context) {
 
         internal fun serializeIdentityCodeOrder(order: List<IdentityCodeType>): String =
             normalizeIdentityCodeOrder(order).joinToString(",") { it.name }
+
+        internal fun parseAppShortcutIds(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        }
+
+        internal fun serializeAppShortcutIds(ids: List<String>): String =
+            ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")
 
         private val CHINESE_NUMERALS = mapOf(
             1 to "一",
@@ -812,6 +1080,44 @@ class SettingsDataStore(private val context: Context) {
                 )
             }
         }
+
+        fun campusPresetStationRules(): List<StationRule> = defaultStationRules(8)
+
+        fun communityPresetStationRules(): List<StationRule> = listOf(
+            StationRule(
+                stationNumber = 1,
+                displayName = "菜鸟驿站",
+                keywords = listOf("菜鸟驿站", "菜鸟", "驿站"),
+                badgeNumber = 1
+            ),
+            StationRule(
+                stationNumber = 2,
+                displayName = "丰巢快递柜",
+                keywords = listOf("丰巢", "丰巢柜", "丰巢快递柜", "快递柜"),
+                badgeNumber = 2
+            ),
+            StationRule(
+                stationNumber = 3,
+                displayName = "兔喜生活",
+                keywords = listOf("兔喜生活", "兔喜", "兔喜快递超市"),
+                badgeNumber = 3
+            ),
+            StationRule(
+                stationNumber = 4,
+                displayName = "拼多多驿站",
+                keywords = listOf("拼多多驿站", "多多买菜", "多多代收", "拼多多服务站"),
+                badgeNumber = 4
+            ),
+            StationRule(
+                stationNumber = 5,
+                displayName = "妈妈驿站 / 其他",
+                keywords = listOf(
+                    "妈妈驿站", "中邮速递易", "速递易", "近邻宝", "递易校园", "小兵驿站",
+                    "熊猫快收", "快宝驿站", "驿收发", "蓝店", "邻里驿站", "蜂箱", "小蜜蜂驿站", "云柜"
+                ),
+                badgeNumber = 5
+            )
+        )
 
         private fun serializeStationRulesJson(rules: List<StationRule>): String {
             val array = JSONArray()

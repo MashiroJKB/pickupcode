@@ -1,0 +1,131 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "80f00407b0fdf72c4d7817abe1b1354c",
+    "entities": [
+      {
+        "tableName": "pickup_items",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `code` TEXT NOT NULL, `station_number` INTEGER NOT NULL, `station_raw_name` TEXT NOT NULL, `express_company` TEXT NOT NULL, `product_name` TEXT NOT NULL, `is_custom_remark` INTEGER NOT NULL, `raw_message` TEXT NOT NULL, `source` TEXT NOT NULL, `sender_or_package` TEXT NOT NULL, `is_picked_up` INTEGER NOT NULL, `picked_up_at` INTEGER, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "code",
+            "columnName": "code",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stationNumber",
+            "columnName": "station_number",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stationRawName",
+            "columnName": "station_raw_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expressCompany",
+            "columnName": "express_company",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "productName",
+            "columnName": "product_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isCustomRemark",
+            "columnName": "is_custom_remark",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawMessage",
+            "columnName": "raw_message",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "senderOrPackage",
+            "columnName": "sender_or_package",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isPickedUp",
+            "columnName": "is_picked_up",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pickedUpAt",
+            "columnName": "picked_up_at",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "created_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updated_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_pickup_items_code_station_number_created_at",
+            "unique": false,
+            "columnNames": [
+              "code",
+              "station_number",
+              "created_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pickup_items_code_station_number_created_at` ON `${TABLE_NAME}` (`code`, `station_number`, `created_at`)"
+          },
+          {
+            "name": "index_pickup_items_is_picked_up_created_at",
+            "unique": false,
+            "columnNames": [
+              "is_picked_up",
+              "created_at"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pickup_items_is_picked_up_created_at` ON `${TABLE_NAME}` (`is_picked_up`, `created_at`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '80f00407b0fdf72c4d7817abe1b1354c')"
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 几何与错视分类：纯白单色网格立方快递盒剪影 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3.5,3.5H11V11H3.5V3.5ZM13,3.5H20.5V11H13V3.5ZM3.5,13H11V20.5H3.5V13ZM13,13H16V20.5H13V13ZM17.5,13H20.5V16.2H17.5V13ZM17.5,17.8H20.5V20.5H17.5V17.8Z" />
+</vector>

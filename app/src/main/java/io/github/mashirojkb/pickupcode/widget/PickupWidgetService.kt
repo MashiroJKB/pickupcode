@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.View
@@ -15,6 +16,9 @@ import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
+import io.github.mashirojkb.pickupcode.util.AppLanguage
+import io.github.mashirojkb.pickupcode.util.AppLocalizer
+import io.github.mashirojkb.pickupcode.util.OverdueAlertHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -43,10 +47,12 @@ internal data class WidgetDisplayRow(
     val productName: String,
     val groupCount: Int = 1,
     val position: WidgetRowPosition = WidgetRowPosition.SINGLE,
-    val colorBucket: Int = 1
+    val colorBucket: Int = 1,
+    val overdueDays: Int = 0
 ) {
     val stableCollectionId: Long
-        get() = (id shl 6) or
+        get() = (id shl 7) or
+            ((if (overdueDays > 0) 1L else 0L) shl 6) or
             ((if (productName.isNotBlank()) 1L else 0L) shl 5) or
             ((colorBucket and 0x7).toLong() shl 2) or
             position.ordinal.toLong()
@@ -62,11 +68,12 @@ internal data class WidgetSnapshot(
     val showJd: Boolean = true,
     val showJdOrder: Boolean = false,
     val showDouyin: Boolean = true,
+    val enabledIdentityTypesOverride: List<IdentityCodeType>? = null,
     val useOriginalBrandIcons: Boolean = false,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries
 ) {
     fun enabledIdentityTypes(): List<IdentityCodeType> =
-        SettingsDataStore.normalizeIdentityCodeOrder(identityCodeOrder).filter { type ->
+        enabledIdentityTypesOverride ?: SettingsDataStore.normalizeIdentityCodeOrder(identityCodeOrder).filter { type ->
             when (type) {
                 IdentityCodeType.CAINIAO_APP -> showCainiaoApp
                 IdentityCodeType.CAINIAO -> showCainiao
@@ -75,6 +82,7 @@ internal data class WidgetSnapshot(
                 IdentityCodeType.JD -> showJd
                 IdentityCodeType.JD_ORDER -> showJdOrder
                 IdentityCodeType.DOUYIN -> showDouyin
+                else -> false
             }
         }
 }
@@ -117,6 +125,9 @@ internal fun buildGroupedWidgetRows(
     groupedStations: List<Pair<String, List<PickupItemEntity>>>,
     maxRows: Int = MAX_WIDGET_ROWS,
     showProductRemark: Boolean = true,
+    overdueAlertEnabled: Boolean = false,
+    overdueAlertDays: Int = 3,
+    nowMillis: Long = System.currentTimeMillis(),
     colorKeyResolver: (PickupItemEntity) -> Int = { it.stationNumber }
 ): List<WidgetDisplayRow> {
     if (maxRows <= 0) return emptyList()
@@ -150,7 +161,13 @@ internal fun buildGroupedWidgetRows(
                     productName = if (showProductRemark) item.productName else "",
                     groupCount = totalGroupCount,
                     position = position,
-                    colorBucket = groupColorBucket
+                    colorBucket = groupColorBucket,
+                    overdueDays = OverdueAlertHelper.computeOverdueDays(
+                        item = item,
+                        enabled = overdueAlertEnabled,
+                        thresholdDays = overdueAlertDays,
+                        nowMillis = nowMillis
+                    )
                 )
             )
         }
@@ -193,6 +210,8 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 groupedStations = sortedGroups,
                 maxRows = MAX_WIDGET_ROWS,
                 showProductRemark = settings.showWidgetProductRemark,
+                overdueAlertEnabled = settings.overdueAlertEnabled,
+                overdueAlertDays = settings.overdueAlertDays,
                 colorKeyResolver = { item ->
                     if (item.stationNumber > 0) item.stationNumber else 0
                 }
@@ -207,6 +226,7 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 showJd = settings.showJdIdentityBanner,
                 showJdOrder = settings.showJdOrderIdentityBanner,
                 showDouyin = settings.showDouyinIdentityBanner,
+                enabledIdentityTypesOverride = settings.enabledIdentityTypes(),
                 useOriginalBrandIcons = settings.useOriginalBrandIcons,
                 identityCodeOrder = settings.identityCodeOrder
             )
@@ -283,6 +303,12 @@ internal fun buildTwoColumnWidgetItemRemoteViews(
         doneBtnId = R.id.widget_left_btn_done
     )
 
+    val rowOpenFillIn = Intent().apply {
+        putExtra(PickupWidgetProvider.EXTRA_ITEM_ID, pairRow.left.id)
+        putExtra(PickupWidgetProvider.EXTRA_MARK_DONE, false)
+    }
+    views.setOnClickFillInIntent(R.id.widget_two_col_row_root, rowOpenFillIn)
+
     val rightRow = pairRow.right
     if (rightRow != null) {
         views.setViewVisibility(R.id.widget_right_card, View.VISIBLE)
@@ -298,10 +324,26 @@ internal fun buildTwoColumnWidgetItemRemoteViews(
             doneBtnId = R.id.widget_right_btn_done
         )
     } else {
-        views.setViewVisibility(R.id.widget_right_card, View.INVISIBLE)
+        views.setViewVisibility(R.id.widget_right_card, View.GONE)
+        views.setOnClickFillInIntent(R.id.widget_right_slot, rowOpenFillIn)
     }
 
     return views
+}
+
+internal fun formatWidgetSubtitle(
+    productName: String,
+    overdueDays: Int,
+    language: AppLanguage = AppLanguage.ZH_CN
+): CharSequence {
+    val cleanRemark = productName.trim()
+    if (overdueDays <= 0) return cleanRemark
+    val badge = AppLocalizer.translate("滞留${overdueDays}天", language)
+    val combined = if (cleanRemark.isNotEmpty()) "$badge · $cleanRemark" else badge
+    return SpannableString(combined).apply {
+        setSpan(ForegroundColorSpan(0xFFFF3B30.toInt()), 0, badge.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(StyleSpan(Typeface.BOLD), 0, badge.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
 }
 
 private fun bindTwoColumnCardSlot(
@@ -315,11 +357,13 @@ private fun bindTwoColumnCardSlot(
     productTextId: Int,
     doneBtnId: Int
 ) {
+    val lang = AppLocalizer.getCachedLanguage(context)
     views.setImageViewResource(stationBarId, widgetStationSpineDrawable(row.colorBucket))
-    views.setTextViewText(stationTextId, boldWidgetText(row.stationHeaderText))
+    views.setTextViewText(stationTextId, boldWidgetText(AppLocalizer.translate(row.stationHeaderText, lang)))
     views.setTextViewTextSize(stationTextId, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
 
-    val hasRemark = row.productName.isNotBlank()
+    val subtitleText = formatWidgetSubtitle(row.productName, row.overdueDays, lang)
+    val hasRemark = subtitleText.isNotBlank()
     val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.code)
     views.setTextViewText(codeTextId, boldWidgetText(row.code))
     views.setTextViewTextSize(codeTextId, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
@@ -328,11 +372,11 @@ private fun bindTwoColumnCardSlot(
         resolveWidgetCodeOpticalTopPaddingDp(hasRemark = hasRemark, isTwoColumn = true)
     )
     views.setViewPadding(codeTextId, 0, opticalTopPx, 0, 0)
-    views.setTextViewText(doneBtnId, boldWidgetText("已取"))
+    views.setTextViewText(doneBtnId, boldWidgetText(AppLocalizer.translate("已取", lang)))
     views.setTextViewTextSize(doneBtnId, TypedValue.COMPLEX_UNIT_DIP, 10.5f)
 
     if (hasRemark) {
-        views.setTextViewText(productTextId, row.productName.trim())
+        views.setTextViewText(productTextId, subtitleText)
         views.setTextViewTextSize(productTextId, TypedValue.COMPLEX_UNIT_DIP, 11f)
         views.setViewVisibility(productTextId, View.VISIBLE)
     } else {
@@ -364,16 +408,24 @@ internal fun buildCompactWidgetItemRemoteViews(
     }
     val views = RemoteViews(context.packageName, layoutRes)
 
+    val lang = AppLocalizer.getCachedLanguage(context)
     // 3×2 / 3×3 单列同快递房合并卡片：仅在 SINGLE / GROUP_TOP 展示快递房抬头与件数，右侧统一圆形 ✓ 核销按钮
     if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
         views.setImageViewResource(R.id.widget_item_station_bar, widgetStationSpineDrawable(row.colorBucket))
-        views.setTextViewText(R.id.widget_item_station, boldWidgetText(row.stationHeaderText))
+        views.setTextViewText(
+            R.id.widget_item_station,
+            boldWidgetText(AppLocalizer.translate(row.stationHeaderText, lang))
+        )
         views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
-        views.setTextViewText(R.id.widget_item_group_count, boldWidgetText("${row.groupCount} 件"))
+        views.setTextViewText(
+            R.id.widget_item_group_count,
+            boldWidgetText(AppLocalizer.translate("${row.groupCount} 件", lang))
+        )
         views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 11f)
     }
 
-    val hasRemark = row.productName.isNotBlank()
+    val subtitleText = formatWidgetSubtitle(row.productName, row.overdueDays, lang)
+    val hasRemark = subtitleText.isNotBlank()
     val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.code)
     views.setTextViewText(R.id.widget_item_code, boldWidgetText(row.code))
     views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
@@ -382,11 +434,11 @@ internal fun buildCompactWidgetItemRemoteViews(
         resolveWidgetCodeOpticalTopPaddingDp(hasRemark = hasRemark, isTwoColumn = false)
     )
     views.setViewPadding(R.id.widget_item_code, 0, opticalTopPx, 0, 0)
-    views.setTextViewText(R.id.widget_item_btn_done, boldWidgetText("已取"))
+    views.setTextViewText(R.id.widget_item_btn_done, boldWidgetText(AppLocalizer.translate("已取", lang)))
     views.setTextViewTextSize(R.id.widget_item_btn_done, TypedValue.COMPLEX_UNIT_DIP, 11f)
 
     if (hasRemark) {
-        views.setTextViewText(R.id.widget_item_product, row.productName.trim())
+        views.setTextViewText(R.id.widget_item_product, subtitleText)
         views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11f)
         views.setViewVisibility(R.id.widget_item_product, View.VISIBLE)
     } else {

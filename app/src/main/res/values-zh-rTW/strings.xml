@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">取件碼</string>
+    <string name="notification_listener_label">取件碼（通知取件碼辨識）</string>
+    <string name="widget_standard_label">取件碼（4×4 全能）</string>
+    <string name="widget_description">取件碼 · 4×4 全能桌面小工具（頂欄捷徑 + 下方雙欄獨立待取卡片）</string>
+    <string name="widget_4x3_label">取件碼（4×3 雙欄）</string>
+    <string name="widget_4x3_description">取件碼 · 4×3 雙欄待取桌面小工具（純淨雙欄獨立待取卡片）</string>
+    <string name="widget_compact_label">取件碼（4×2 雙欄）</string>
+    <string name="widget_compact_description">取件碼 · 4×2 雙欄待取桌面小工具（純淨雙欄獨立待取卡片）</string>
+    <string name="widget_shortcut_label">取件碼（4×1 捷徑）</string>
+    <string name="widget_shortcut_description">取件碼 · 4×1 捷徑入口桌面小工具（固定 4 格大圖示捷徑列）</string>
+    <string name="widget_3x3_label">取件碼（3×3 單欄）</string>
+    <string name="widget_3x3_description">取件碼 · 3×3 單欄待取桌面小工具（純淨合併待取卡片）</string>
+    <string name="widget_3x2_label">取件碼（3×2 單欄）</string>
+    <string name="widget_3x2_description">取件碼 · 3×2 單欄待取桌面小工具（純淨合併待取卡片）</string>
+    <string name="widget_shortcut_3x1_label">取件碼（3×1 捷徑）</string>
+    <string name="widget_shortcut_3x1_description">取件碼 · 3×1 捷徑入口桌面小工具（固定 3 格大圖示捷徑列）</string>
+</resources>
