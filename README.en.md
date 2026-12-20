@@ -22,7 +22,6 @@
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
     <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
-    <a href="https://github.com/MashiroJKB/pickupcode/actions/workflows/ci.yml"><img src="https://github.com/MashiroJKB/pickupcode/actions/workflows/ci.yml/badge.svg" alt="Android CI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/MashiroJKB/pickupcode?style=flat-square&color=64748B" alt="MIT License" /></a>
     <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/CoolApk-Yotsubato-11AB60?style=flat-square" alt="CoolApk Profile Yotsubato" /></a>
   </p>
@@ -44,7 +43,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/cover.png" alt="PickupCode Preview" width="100%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/cover.png?v=3.8.0" alt="PickupCode Preview" width="100%" />
 </p>
 
 Parcel pickup codes are scattered across SMS messages, courier notifications, and shopping apps — and opening official courier apps at the pickup counter means sitting through splash ads. **PickupCode does one job cleanly**: it aggregates pickup codes from SMS, notifications, and offline screenshots locally on your device, groups them by customizable pickup stations (campus, residential, or office), and lets you check them off right from your home screen with zero ads or trackers.
@@ -63,7 +62,7 @@ Parcel pickup codes are scattered across SMS messages, courier notifications, an
 > **Physically Offline Privacy**: PickupCode never declares `INTERNET`, location, or photo-gallery storage permissions. [`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) only requests local SMS reading (`READ_SMS` / `RECEIVE_SMS`) plus local notifications, exact alarms, and optional battery optimization exemption. Optional whitelisted notification reading and embedded RapidOCR (PP-OCRv4) screenshot scanning run **100% on-device**.
 
 <p align="center">
-  <img src="docs/screenshots/permissions.png" alt="Minimal Permissions and Zero Network Guarantee" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/permissions.png?v=3.8.0" alt="Minimal Permissions and Zero Network Guarantee" width="92%" />
 </p>
 
 ## Key Features
@@ -78,7 +77,7 @@ Parcel pickup codes are scattered across SMS messages, courier notifications, an
 - **Overdue Alerts & Fast Completion**: Full multi-line item remarks on cards and history, local overdue highlighting (default 3 days), automatic new station creation, manual split for merged stations, one-tap station completion, and a pinned top bar during multi-selection.
 
 <p align="center">
-  <img src="docs/screenshots/home-light-dark.png" alt="Light and Dark Home Screen" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/home-light-dark.png?v=3.8.0" alt="Light and Dark Home Screen" width="92%" />
 </p>
 
 ### 2. 7 Fixed-Size Home Screen Widgets
@@ -90,7 +89,7 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 - **Shortcut Bars**: `4×1` and `3×1` quick-launch platform icon bars
 
 <p align="center">
-  <img src="docs/screenshots/widgets-4x4-4x2.png" alt="Home Screen Widgets Preview" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/widgets-4x4-4x2.png?v=3.8.0" alt="Home Screen Widgets Preview" width="92%" />
 </p>
 
 ### 3. 15 Quick-Launch Platform Shortcuts
@@ -99,7 +98,7 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 - Unified pure-vector corner barcode badges distinguish ID/pickup code entries from order links, with a toggle to display original clean icons.
 
 <p align="center">
-  <img src="docs/screenshots/shortcuts.png" alt="Platform Shortcuts and Reordering" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/shortcuts.png?v=3.8.0" alt="Platform Shortcuts and Reordering" width="92%" />
 </p>
 
 ### 4. 63 Pure-Vector Artist App Icons & Daily Rotation
@@ -131,7 +130,7 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 - **Presets & QR Rule Sharing**: Built-in Campus and Community station presets, parser simulator with stage explanations, and one-tap text token or local QR code export/import.
 
 <p align="center">
-  <img src="docs/screenshots/settings-rules.png" alt="Settings and Custom Parsing Rules" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/settings-rules.png?v=3.8.0" alt="Settings and Custom Parsing Rules" width="92%" />
 </p>
 
 ### 7. Privacy-Safe Proxy Pickup Image & Parcel History
@@ -140,7 +139,7 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 - Picked-up parcels are permanently archived locally in **History** with full search and one-tap restore.
 
 <p align="center">
-  <img src="docs/screenshots/share-poster.png" alt="Privacy-Safe Share Image" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/share-poster.png?v=3.8.0" alt="Privacy-Safe Share Image" width="92%" />
 </p>
 
 ## Installation & Updates

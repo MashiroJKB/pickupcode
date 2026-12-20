@@ -22,7 +22,6 @@
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
     <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
-    <a href="https://github.com/MashiroJKB/pickupcode/actions/workflows/ci.yml"><img src="https://github.com/MashiroJKB/pickupcode/actions/workflows/ci.yml/badge.svg" alt="Android CI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/MashiroJKB/pickupcode?style=flat-square&color=64748B" alt="MIT License" /></a>
     <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/%E9%85%B7%E5%AE%89-Yotsubato-11AB60?style=flat-square" alt="酷安主頁 Yotsubato" /></a>
   </p>
@@ -44,7 +43,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/cover.png" alt="取件碼 PickupCode 封面預覽" width="100%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/cover.png?v=3.8.0" alt="取件碼 PickupCode 封面預覽" width="100%" />
 </p>
 
 平時網購，取件碼常散落在簡訊、App 通知與各家物流頁面裡，走到貨架前打開官方用戶端還得先看開屏廣告。**「取件碼」只專心管取件碼**。支援自訂校園、社區或商辦大樓的快遞房規則，在本機彙整簡訊、通知與離線截圖裡的取件碼，透過桌面小工具一眼看碼核銷，不接入任何廣告或統計 SDK。
@@ -63,7 +62,7 @@
 > **實體斷網級離線安全**：本專案絕不申請 `INTERNET` 連網權限，也不索取定位或相簿儲存權限。[`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) 僅宣告本機簡訊讀取（`READ_SMS` / `RECEIVE_SMS`）與純本機即時通知、定時鬧鐘及忽略電池最佳化所需權限。可選的白名單通知讀取與內嵌 RapidOCR（PP-OCRv4）離線截圖辨識皆 **100% 在本機執行**，所有資料絕不上傳雲端。
 
 <p align="center">
-  <img src="docs/screenshots/permissions.png" alt="極簡權限與零連網聲明" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/permissions.png?v=3.8.0" alt="極簡權限與零連網聲明" width="92%" />
 </p>
 
 ## 核心功能
@@ -79,7 +78,7 @@
 - **智慧歸類、超期預警與核銷**：首頁卡片、編輯視窗與歷史紀錄都能完整換行顯示商品備註，支援超期滯留本機標紅預警（預設 3 天，可自訂）。支援「自動新增驛站」與「誤合併快遞房手動規則拆分」，待分類包裹提供逐筆一鍵歸類；核銷時支援整房「一鍵已取」、批次勾選（點選後頂欄固定）或長按快捷操作。
 
 <p align="center">
-  <img src="docs/screenshots/home-light-dark.png" alt="首頁主介面淺色與深色模式對比" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/home-light-dark.png?v=3.8.0" alt="首頁主介面淺色與深色模式對比" width="92%" />
 </p>
 
 ### 2. 7 款固定尺寸桌面小工具
@@ -91,7 +90,7 @@
 - **固定大圖示捷徑列**：`4×1` 捷徑列、`3×1` 捷徑列（僅保留平台直達大圖示）
 
 <p align="center">
-  <img src="docs/screenshots/widgets-4x4-4x2.png" alt="多尺寸桌面小工具預覽" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/widgets-4x4-4x2.png?v=3.8.0" alt="多尺寸桌面小工具預覽" width="92%" />
 </p>
 
 ### 3. 15 路主流平台捷徑直達
@@ -100,7 +99,7 @@
 - 身分碼與取件碼入口統一採用純向量極簡條碼角標區分，也可於設定頁開啟「**共用原圖示**」一鍵隱藏角標。
 
 <p align="center">
-  <img src="docs/screenshots/shortcuts.png" alt="平台捷徑入口與自訂排序" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/shortcuts.png?v=3.8.0" alt="平台捷徑入口與自訂排序" width="92%" />
 </p>
 
 ### 4. 63 款藝術大師純向量圖示與每日輪換
@@ -134,7 +133,7 @@
 - **開箱預設與規則分享**：內建「校園多快遞房 / 社區多驛站」開箱範本，支援自訂關鍵字與屏蔽誤辨識詞，並提供誤合併規則拆分與可解釋模擬測試。設好規則後可匯出純文字口令或本機 QR Code，發給家人、室友或同事掃碼匯入。
 
 <p align="center">
-  <img src="docs/screenshots/settings-rules.png" alt="設定頁顯示與操作及自訂辨識規則" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/settings-rules.png?v=3.8.0" alt="設定頁顯示與操作及自訂辨識規則" width="92%" />
 </p>
 
 ### 7. 隱私脫敏代取長圖與歷史包裹
@@ -143,7 +142,7 @@
 - 已取包裹永久儲存在本機「**歷史包裹**」中，完整顯示商品備註，支援依取件碼、商品備註或快遞房搜尋，隨時一鍵還原或清除。
 
 <p align="center">
-  <img src="docs/screenshots/share-poster.png" alt="隱私脫敏代取分享長圖" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/share-poster.png?v=3.8.0" alt="隱私脫敏代取分享長圖" width="92%" />
 </p>
 
 ## 安裝與更新

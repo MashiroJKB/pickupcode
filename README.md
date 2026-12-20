@@ -22,7 +22,6 @@
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
     <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
-    <a href="https://github.com/MashiroJKB/pickupcode/actions/workflows/ci.yml"><img src="https://github.com/MashiroJKB/pickupcode/actions/workflows/ci.yml/badge.svg" alt="Android CI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/MashiroJKB/pickupcode?style=flat-square&color=64748B" alt="MIT License" /></a>
     <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/%E9%85%B7%E5%AE%89-Yotsubato-11AB60?style=flat-square" alt="酷安主页 Yotsubato" /></a>
   </p>
@@ -44,7 +43,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/cover.png" alt="取件码 PickupCode 封面预览" width="100%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/cover.png?v=3.8.0" alt="取件码 PickupCode 封面预览" width="100%" />
 </p>
 
 平时买快递，取件码散落在短信、App 通知和各家物流页里，走到货架前打开官方客户端还得先看开屏广告。**「取件码」只管取件码**。支持自定义校园、小区或写字楼的快递房规则，在本地汇总短信、通知和离线截图里的取件码，用桌面小组件一眼看码核销，不接入广告或统计 SDK。
@@ -63,7 +62,7 @@
 > **物理断网级离线安全**：本项目绝不申请 `INTERNET` 联网权限，也不索取定位或相册存储权限。[`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) 仅声明本地短信读取（`READ_SMS` / `RECEIVE_SMS`）与纯本地实况通知、定时闹钟及忽略电池优化所需权限。可选的白名单通知读取与内嵌 RapidOCR（PP-OCRv4）离线截图识码均 **100% 在本机运行**，所有数据绝不上传云端。
 
 <p align="center">
-  <img src="docs/screenshots/permissions.png" alt="极简权限与零联网声明" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/permissions.png?v=3.8.0" alt="极简权限与零联网声明" width="92%" />
 </p>
 
 ## 核心功能
@@ -79,7 +78,7 @@
 - **智能归类、超期预警与核销**：首页卡片、编辑弹窗和历史记录都能完整换行显示商品备注，支持超期滞留本地标红预警（默认 3 天，可自定义）。支持「自动添加新驿站」与「误合并快递房手动规则拆分」，待分类包裹提供逐条一键归类，核销时支持整房「一键已取」、批量勾选（点选后顶栏固定）或长按快捷操作。
 
 <p align="center">
-  <img src="docs/screenshots/home-light-dark.png" alt="首页主界面浅色与深色模式对比" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/home-light-dark.png?v=3.8.0" alt="首页主界面浅色与深色模式对比" width="92%" />
 </p>
 
 ### 2. 7 款固定尺寸桌面小组件
@@ -91,7 +90,7 @@
 - **固定大图标快捷栏**：`4×1` 快捷栏、`3×1` 快捷栏（仅保留平台直达大图标）
 
 <p align="center">
-  <img src="docs/screenshots/widgets-4x4-4x2.png" alt="多尺寸桌面小组件预览" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/widgets-4x4-4x2.png?v=3.8.0" alt="多尺寸桌面小组件预览" width="92%" />
 </p>
 
 ### 3. 15 路主流平台快捷入口直达
@@ -100,7 +99,7 @@
 - 身份码与取件码入口统一采用纯矢量极简条形码角标区分，也可在设置页开启「**共用原图标**」一键隐藏角标。
 
 <p align="center">
-  <img src="docs/screenshots/shortcuts.png" alt="平台快捷入口与自定义排序" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/shortcuts.png?v=3.8.0" alt="平台快捷入口与自定义排序" width="92%" />
 </p>
 
 ### 4. 63 款艺术大师纯矢量图标与每日轮换
@@ -134,7 +133,7 @@
 - **开箱预设与规则分享**：内置「校园多快递房 / 小区多驿站」开箱预设模板，支持自定义关键词与屏蔽误识别词，并提供误合并规则拆分和可解释模拟测试。配好规则后可导出纯文本口令或本地二维码，发给家人、室友或同事扫码导入。
 
 <p align="center">
-  <img src="docs/screenshots/settings-rules.png" alt="设置页显示与操作及自定义识别规则" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/settings-rules.png?v=3.8.0" alt="设置页显示与操作及自定义识别规则" width="92%" />
 </p>
 
 示例规则口令格式：
@@ -149,7 +148,7 @@
 - 已取包裹永久保存在本地「**历史包裹**」中，完整展示商品备注，支持按取件码、商品备注或快递房搜索，随时一键恢复或清空。
 
 <p align="center">
-  <img src="docs/screenshots/share-poster.png" alt="隐私脱敏代取分享长图" width="92%" />
+  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/share-poster.png?v=3.8.0" alt="隐私脱敏代取分享长图" width="92%" />
 </p>
 
 ## 安装与更新
