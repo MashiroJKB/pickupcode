@@ -215,14 +215,12 @@
 
 ## Star History
 
-如果这个小工具帮你省去了看开屏广告的烦恼，欢迎点一个 Star 支持一下！
-
-<a href="https://www.star-history.com/#MashiroJKB/pickupcode&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=MashiroJKB/pickupcode&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=MashiroJKB/pickupcode&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=MashiroJKB/pickupcode&type=Date" />
-  </picture>
+<a href="https://www.star-history.com/?repos=MashiroJKB%2Fpickupcode&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=MashiroJKB/pickupcode&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=MashiroJKB/pickupcode&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=MashiroJKB/pickupcode&type=date&legend=top-left" />
+ </picture>
 </a>
 
 ## 开源协议与免责声明
