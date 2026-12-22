@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
@@ -256,6 +257,7 @@ fun StationGroupCard(
     badgeNumber: Int?,
     stationDisplayName: String,
     items: List<PickupItemEntity>,
+    subLocationsByItemId: Map<Long, String> = emptyMap(),
     selectedItemIds: Set<Long>,
     isShareSelectionMode: Boolean = false,
     isExpanded: Boolean = true,
@@ -578,6 +580,7 @@ fun StationGroupCard(
                             )
                             PickupItemCard(
                                 item = item,
+                                subLocationPrefix = subLocationsByItemId[item.id].orEmpty(),
                                 isSelected = item.id in selectedItemIds,
                                 isShareSelectionMode = isShareSelectionMode,
                                 accentColor = accentColor,
@@ -604,6 +607,7 @@ fun StationGroupCard(
 @Composable
 fun PickupItemCard(
     item: PickupItemEntity,
+    subLocationPrefix: String = "",
     isSelected: Boolean,
     isShareSelectionMode: Boolean = false,
     accentColor: Color,
@@ -649,9 +653,10 @@ fun PickupItemCard(
         label = "pickup_row_selection_border"
     )
 
+    val combinedLength = item.code.length + if (subLocationPrefix.isNotEmpty()) subLocationPrefix.length + 2 else 0
     val codeFontSize = when {
-        item.code.length >= 14 -> 19.sp
-        item.code.length >= 11 -> 21.sp
+        combinedLength >= 15 -> 18.sp
+        combinedLength >= 12 -> 20.sp
         else -> 23.sp
     }
 
@@ -722,6 +727,30 @@ fun PickupItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                if (subLocationPrefix.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                color = accentColor.copy(alpha = if (isDark) 0.20f else 0.12f),
+                                shape = RoundedCornerShape(7.dp)
+                            )
+                            .clip(RoundedCornerShape(7.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = subLocationPrefix,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = accentColor,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Text(
                     text = item.code,
                     style = PickupCodeMonospaceStyle.copy(fontSize = codeFontSize),

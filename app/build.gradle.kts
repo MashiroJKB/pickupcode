@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 36
-        versionCode = 110
-        versionName = "3.8.1"
+        versionCode = 111
+        versionName = "3.8.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -101,7 +101,7 @@ androidComponents {
             "禁止修改 applicationId 或为 flavor 添加 applicationIdSuffix！"
         }
         val edition = variant.flavorName.orEmpty().ifBlank { "full" }
-        val verName = android.defaultConfig.versionName ?: "3.8.1"
+        val verName = android.defaultConfig.versionName ?: "3.8.2"
         val isRelease = variant.buildType == "release"
         variant.outputs.forEach { output ->
             val impl = output as? com.android.build.api.variant.impl.VariantOutputImpl

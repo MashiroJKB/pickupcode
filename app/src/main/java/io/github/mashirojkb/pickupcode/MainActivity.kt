@@ -129,6 +129,8 @@ import io.github.mashirojkb.pickupcode.ui.home.dialogs.SharePickupMethodDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsOnboardingPermissionDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsTroubleshootDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.StationCountSetupDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.WidgetOnboardingGuideDialog
+import io.github.mashirojkb.pickupcode.ui.settings.dialogs.AddDesktopWidgetDialog
 import io.github.mashirojkb.pickupcode.ui.settings.AboutUpdateScreen
 import io.github.mashirojkb.pickupcode.ui.settings.AppIconPickerScreen
 import io.github.mashirojkb.pickupcode.ui.settings.AppearanceSettingsScreen
@@ -453,8 +455,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.8.1" }
-        }.getOrDefault("3.8.1")
+            info.versionName.orEmpty().ifBlank { "3.8.2" }
+        }.getOrDefault("3.8.2")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -704,7 +706,10 @@ fun PickupMainApp(
     var returnedFromNotifWithoutGrant by remember { mutableStateOf(false) }
     var hasRequestedSmsInSession by rememberSaveable { mutableStateOf(false) }
     var isSmsPermanentlyDenied by remember { mutableStateOf(false) }
-    var awaitingStationSetupAfterOnboarding by rememberSaveable { mutableStateOf(false) }
+    var awaitingPermissionsAfterStationSetup by rememberSaveable { mutableStateOf(false) }
+    var awaitingWidgetGuideAfterOnboarding by rememberSaveable { mutableStateOf(false) }
+    var showWidgetOnboardingGuideDialog by rememberSaveable { mutableStateOf(false) }
+    var showOnboardingAllWidgetsDialog by rememberSaveable { mutableStateOf(false) }
     var hasTriggeredInitialPermissionFlow by rememberSaveable { mutableStateOf(false) }
 
     val completeOnboardingAndContinue: () -> Unit = {
@@ -722,10 +727,10 @@ fun PickupMainApp(
         if (onboardingIncludePostNotifications && !latestSettings.postNotificationsPrompted) {
             viewModel.markPostNotificationsPrompted()
         }
-        if (awaitingStationSetupAfterOnboarding) {
-            awaitingStationSetupAfterOnboarding = false
-            if (!latestSettings.stationCountPrompted) {
-                showStationCountSetupDialog = true
+        if (awaitingWidgetGuideAfterOnboarding) {
+            awaitingWidgetGuideAfterOnboarding = false
+            if (!latestSettings.widgetOnboardingPrompted) {
+                showWidgetOnboardingGuideDialog = true
             }
         }
     }
@@ -734,11 +739,8 @@ fun PickupMainApp(
         val restrictedState = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
         val needsRestricted = restrictedState == RestrictedSettingsState.RESTRICTED &&
             !hasCompletedRestrictedStepInSession
-        val includePostNotif = fromStartup &&
-            !latestSettings.stationCountPrompted &&
-            !latestSettings.postNotificationsPrompted &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !PickupLiveUpdateManager.hasPostNotificationsPermission(context)
+        // 首次启动仅引导核心取件码来源权限（短信 + 可选白名单通知读取），进阶通知/保活权限延后至开启对应开关时就地引导
+        val includePostNotif = false
         onboardingIncludeRestricted = needsRestricted ||
             (includeSms && hasCompletedRestrictedStepInSession)
         onboardingIncludeSms = includeSms
@@ -747,8 +749,7 @@ fun PickupMainApp(
         smsOnboardingStepName = when {
             needsRestricted -> SmsOnboardingStep.RESTRICTED_SETTINGS.name
             includeSms -> SmsOnboardingStep.SMS_PERMISSION.name
-            includeNotif -> SmsOnboardingStep.NOTIFICATION_ACCESS.name
-            else -> SmsOnboardingStep.POST_NOTIFICATIONS.name
+            else -> SmsOnboardingStep.NOTIFICATION_ACCESS.name
         }
         awaitingAppInfoReturn = false
         awaitingNotifSettingsReturn = false
@@ -765,13 +766,39 @@ fun PickupMainApp(
         if (includeNotif && !latestSettings.notificationAccessPrompted) {
             viewModel.markNotificationAccessPrompted()
         }
-        if (includePostNotif && !latestSettings.postNotificationsPrompted) {
-            viewModel.markPostNotificationsPrompted()
-        }
         if (fromStartup) {
-            awaitingStationSetupAfterOnboarding = !latestSettings.stationCountPrompted
+            awaitingWidgetGuideAfterOnboarding = !latestSettings.widgetOnboardingPrompted
         }
         showSmsOnboardingDialog = true
+    }
+
+    val continueOnboardingAfterStationSetup: (Boolean) -> Unit = { showSubLocation ->
+        showStationCountSetupDialog = false
+        if (showSubLocation) {
+            viewModel.setSubLocationGlobal(true)
+        }
+        if (awaitingPermissionsAfterStationSetup) {
+            awaitingPermissionsAfterStationSetup = false
+            val smsNow = checkSmsPermission(context)
+            val notifNow = PickupNotificationListenerService.isNotificationAccessEnabled(context)
+            hasSmsPermission = smsNow
+            hasNotificationAccess = notifNow
+            when {
+                !smsNow -> openPermissionOnboardingDialog(
+                    true,
+                    true,
+                    !notifNow && !latestSettings.notificationAccessPrompted
+                )
+                !notifNow && !latestSettings.notificationAccessPrompted -> openPermissionOnboardingDialog(
+                    true,
+                    false,
+                    true
+                )
+                !latestSettings.widgetOnboardingPrompted -> {
+                    showWidgetOnboardingGuideDialog = true
+                }
+            }
+        }
     }
 
     val openNotificationSettingsPage: () -> Unit = {
@@ -924,10 +951,11 @@ fun PickupMainApp(
         openPermissionOnboardingDialog(false, false, true)
     }
 
-    // 首次打开：若未获得短信或通知读取权限，自动在同一引导弹窗内按步骤索取；已授权后绝不打扰
+    // 首次启动分层编排：1. 快递房基础配置（含二级位置可选项） → 2. 核心权限（短信/通知读取） → 3. 桌面小组件收尾推荐（仅一次）
     LaunchedEffect(isSettingsLoaded) {
         if (!isSettingsLoaded || hasTriggeredInitialPermissionFlow) return@LaunchedEffect
         hasTriggeredInitialPermissionFlow = true
+        viewModel.ensureFirstLaunchTimestampRecorded()
 
         val smsNow = checkSmsPermission(context)
         val notifNow = PickupNotificationListenerService.isNotificationAccessEnabled(context)
@@ -941,19 +969,20 @@ fun PickupMainApp(
         isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
         PickupLiveUpdateManager.applyExcludeFromRecents(context, settings.excludeFromRecents)
 
-        val needsPostNotifOnFreshInstall = !settings.stationCountPrompted &&
-            !settings.postNotificationsPrompted &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !postNow
-
-        if (!smsNow) {
-            openPermissionOnboardingDialog(true, true, !notifNow)
-        } else if (!notifNow && !settings.notificationAccessPrompted) {
-            openPermissionOnboardingDialog(true, false, true)
-        } else if (needsPostNotifOnFreshInstall) {
-            openPermissionOnboardingDialog(true, false, false)
-        } else if (!settings.stationCountPrompted) {
-            showStationCountSetupDialog = true
+        when {
+            !settings.stationCountPrompted -> {
+                awaitingPermissionsAfterStationSetup = true
+                showStationCountSetupDialog = true
+            }
+            !smsNow -> {
+                openPermissionOnboardingDialog(true, true, !notifNow && !settings.notificationAccessPrompted)
+            }
+            !notifNow && !settings.notificationAccessPrompted -> {
+                openPermissionOnboardingDialog(true, false, true)
+            }
+            !settings.widgetOnboardingPrompted -> {
+                showWidgetOnboardingGuideDialog = true
+            }
         }
     }
 
@@ -1361,6 +1390,8 @@ fun PickupMainApp(
                                                 items = items,
                                                 stationRules = settings.stationRules,
                                                 pickupSortMode = settings.pickupSortMode,
+                                                showSubLocationGlobal = settings.showSubLocationGlobal,
+                                                subLocationStationOverrides = settings.subLocationStationOverrides,
                                                 enableStationCollapse = settings.enableStationCollapse,
                                                 enableStationMarkAll = settings.enableStationMarkAll,
                                                 overdueAlertEnabled = settings.overdueAlertEnabled,
@@ -1590,6 +1621,8 @@ fun PickupMainApp(
                         onSplitStationRule = viewModel::splitStationRule,
                         onToggleAutoAddNewStation = viewModel::setAutoAddNewStation,
                         onToggleAutoMarkPickedUpOnDoneNotification = viewModel::setAutoMarkPickedUpOnDoneNotification,
+                        onSetSubLocationGlobal = viewModel::setSubLocationGlobal,
+                        onSetSubLocationForStation = viewModel::setSubLocationForStation,
                         onResetStationRules = viewModel::resetStationRules,
                         onAddExcludedCodeToken = viewModel::addExcludedCodeToken,
                         onRemoveExcludedCodeToken = viewModel::removeExcludedCodeToken,
@@ -1933,31 +1966,55 @@ fun PickupMainApp(
         )
     }
 
-    // 6. 新安装询问快递房数量引导弹窗
+    // 6. 新安装基础配置弹窗（快递房初始化 + 二级位置显示可选项）
     if (showStationCountSetupDialog) {
         StationCountSetupDialog(
-            onDismiss = {
-                showStationCountSetupDialog = false
+            initialShowSubLocation = settings.showSubLocationGlobal,
+            onDismiss = { showSubLocation ->
                 viewModel.markStationCountPrompted()
+                continueOnboardingAfterStationSetup(showSubLocation)
             },
-            onConfirmCount = { count ->
-                showStationCountSetupDialog = false
+            onConfirmCount = { count, showSubLocation ->
                 viewModel.configureInitialStationCount(count)
+                continueOnboardingAfterStationSetup(showSubLocation)
             },
-            onSelectCampusTemplate = {
-                showStationCountSetupDialog = false
+            onSelectCampusTemplate = { showSubLocation ->
                 viewModel.applyStationRulesPreset(
                     presetName = "校园多快递房模板",
                     rules = SettingsDataStore.campusPresetStationRules()
                 )
+                continueOnboardingAfterStationSetup(showSubLocation)
             },
-            onSelectCommunityTemplate = {
-                showStationCountSetupDialog = false
+            onSelectCommunityTemplate = { showSubLocation ->
                 viewModel.applyStationRulesPreset(
                     presetName = "小区多驿站通用模板",
                     rules = SettingsDataStore.communityPresetStationRules()
                 )
+                continueOnboardingAfterStationSetup(showSubLocation)
             }
+        )
+    }
+
+    // 6.5 首次启动收尾引导：推荐添加桌面小组件（仅提示一次，支持跳过）
+    if (showWidgetOnboardingGuideDialog) {
+        WidgetOnboardingGuideDialog(
+            onFeedbackMessage = viewModel::showToast,
+            onOpenAllWidgets = {
+                showWidgetOnboardingGuideDialog = false
+                viewModel.markWidgetOnboardingPrompted()
+                showOnboardingAllWidgetsDialog = true
+            },
+            onDismiss = {
+                showWidgetOnboardingGuideDialog = false
+                viewModel.markWidgetOnboardingPrompted()
+            }
+        )
+    }
+
+    if (showOnboardingAllWidgetsDialog) {
+        AddDesktopWidgetDialog(
+            onFeedbackMessage = viewModel::showToast,
+            onDismiss = { showOnboardingAllWidgetsDialog = false }
         )
     }
 
@@ -1984,7 +2041,8 @@ fun PickupMainApp(
                         stationRules = settings.stationRules,
                         includeRemarks = includeRemarks,
                         sortMode = settings.pickupSortMode,
-                        christmasThemeEnabled = settings.christmasThemeEnabled
+                        christmasThemeEnabled = settings.christmasThemeEnabled,
+                        isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation
                     )
                     isGeneratingShareImage = false
                     shareDialogShouldDismiss = true

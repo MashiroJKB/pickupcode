@@ -31,7 +31,8 @@ data class ShareStationGroup(
     val badgeNumber: Int?,
     val circleSymbol: String,
     val displayName: String,
-    val items: List<PickupItemEntity>
+    val items: List<PickupItemEntity>,
+    val subLocationsByItemId: Map<Long, String> = emptyMap()
 )
 
 /**
@@ -90,7 +91,8 @@ object PickupShareHelper {
     fun groupItemsForShare(
         items: List<PickupItemEntity>,
         stationRules: List<StationRule>,
-        sortMode: PickupSortMode = PickupSortMode.NAME_ASC
+        sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+        isSubLocationEnabledForStation: (Int) -> Boolean = { false }
     ): List<ShareStationGroup> {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
@@ -110,15 +112,33 @@ object PickupShareHelper {
                 } else {
                     "待分类快递房"
                 }
+                val keywords = rule?.keywords.orEmpty()
+                val showSubLoc = isSubLocationEnabledForStation(stationNum)
+                val sortedItems = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.sortItemsForDisplay(
+                    items = groupItems,
+                    sortMode = sortMode,
+                    showSubLocation = showSubLoc,
+                    stationDisplayName = displayName,
+                    stationKeywords = keywords
+                )
+                val subLocMap = if (showSubLoc) {
+                    sortedItems.associate { item ->
+                        item.id to io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.extract(
+                            item = item,
+                            stationDisplayName = displayName,
+                            stationKeywords = keywords
+                        )
+                    }.filterValues { it.isNotEmpty() }
+                } else {
+                    emptyMap()
+                }
                 ShareStationGroup(
                     stationNumber = stationNum,
                     badgeNumber = null,
                     circleSymbol = "",
                     displayName = displayName,
-                    items = PickupItemEntity.sortItems(
-                        items = groupItems,
-                        sortMode = sortMode
-                    )
+                    items = sortedItems,
+                    subLocationsByItemId = subLocMap
                 )
             }
     }
@@ -138,9 +158,10 @@ object PickupShareHelper {
         stationRules: List<StationRule>,
         includeRemarks: Boolean,
         sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
-        christmasThemeEnabled: Boolean = false
+        christmasThemeEnabled: Boolean = false,
+        isSubLocationEnabledForStation: (Int) -> Boolean = { false }
     ): Boolean = withContext(Dispatchers.IO) {
-        val groups = groupItemsForShare(items, stationRules, sortMode)
+        val groups = groupItemsForShare(items, stationRules, sortMode, isSubLocationEnabledForStation)
         if (groups.isEmpty()) return@withContext false
 
         val metrics = context.resources.displayMetrics
@@ -423,22 +444,47 @@ object PickupShareHelper {
             group.items.forEach { item ->
                 val rh = rowHeightFor(item)
                 val showRemark = includeRemarks && item.productName.isNotBlank()
+                val subLoc = group.subLocationsByItemId[item.id].orEmpty()
+                val fullDisplayCode = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.formatDisplayCode(
+                    subLocation = subLoc,
+                    code = item.code
+                )
 
                 codePaint.textSize = when {
-                    item.code.length >= 14 -> 19f * dp
-                    item.code.length >= 11 -> 21f * dp
+                    fullDisplayCode.length >= 15 -> 18.5f * dp
+                    fullDisplayCode.length >= 12 -> 20.5f * dp
                     else -> 23f * dp
                 }
-                val codeText = TextUtils.ellipsize(
-                    item.code,
-                    codePaint,
-                    maxCodeWidth,
-                    TextUtils.TruncateAt.END
-                ).toString()
-
                 val codeCenterY = if (showRemark) rowY + 15f * dp else rowY + rh * 0.5f
                 val codeBaseY = codeCenterY - (codePaint.descent() + codePaint.ascent()) / 2f
-                canvas.drawText(codeText, rowLeft, codeBaseY, codePaint)
+
+                if (subLoc.isNotEmpty()) {
+                    val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = accentColor
+                        textSize = (codePaint.textSize * 0.72f)
+                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                        fontFeatureSettings = "tnum"
+                    }
+                    val subDrawText = "$subLoc "
+                    val subW = subPaint.measureText(subDrawText)
+                    val remainingW = (maxCodeWidth - subW).coerceAtLeast(80f * dp)
+                    val codeText = TextUtils.ellipsize(
+                        item.code,
+                        codePaint,
+                        remainingW,
+                        TextUtils.TruncateAt.END
+                    ).toString()
+                    canvas.drawText(subDrawText, rowLeft, codeBaseY, subPaint)
+                    canvas.drawText(codeText, rowLeft + subW, codeBaseY, codePaint)
+                } else {
+                    val codeText = TextUtils.ellipsize(
+                        item.code,
+                        codePaint,
+                        maxCodeWidth,
+                        TextUtils.TruncateAt.END
+                    ).toString()
+                    canvas.drawText(codeText, rowLeft, codeBaseY, codePaint)
+                }
 
                 if (showRemark) {
                     val ellipsizedRemark = TextUtils.ellipsize(

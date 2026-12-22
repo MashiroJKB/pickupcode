@@ -122,7 +122,8 @@ data class StationGroupSection(
     val stationNumber: Int,
     val badgeNumber: Int?,
     val displayName: String,
-    val items: List<PickupItemEntity>
+    val items: List<PickupItemEntity>,
+    val subLocationsByItemId: Map<Long, String> = emptyMap()
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -131,6 +132,8 @@ fun HomeScreen(
     items: List<PickupItemEntity>,
     stationRules: List<StationRule>,
     pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+    showSubLocationGlobal: Boolean = false,
+    subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     enableStationCollapse: Boolean = true,
     enableStationMarkAll: Boolean = true,
     overdueAlertEnabled: Boolean = true,
@@ -245,7 +248,13 @@ fun HomeScreen(
         }
     }
 
-    val groupedSections = remember(displayedPendingItems, stationRules, pickupSortMode) {
+    val groupedSections = remember(
+        displayedPendingItems,
+        stationRules,
+        pickupSortMode,
+        showSubLocationGlobal,
+        subLocationStationOverrides
+    ) {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
 
@@ -258,14 +267,32 @@ fun HomeScreen(
                 } else {
                     "待分类快递房"
                 }
+                val keywords = rule?.keywords.orEmpty()
+                val showSubLoc = subLocationStationOverrides[stationNum] ?: showSubLocationGlobal
+                val sortedItems = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.sortItemsForDisplay(
+                    items = groupItems,
+                    sortMode = pickupSortMode,
+                    showSubLocation = showSubLoc,
+                    stationDisplayName = displayName,
+                    stationKeywords = keywords
+                )
+                val subLocMap = if (showSubLoc) {
+                    sortedItems.associate { item ->
+                        item.id to io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.extract(
+                            item = item,
+                            stationDisplayName = displayName,
+                            stationKeywords = keywords
+                        )
+                    }.filterValues { it.isNotEmpty() }
+                } else {
+                    emptyMap()
+                }
                 StationGroupSection(
                     stationNumber = stationNum,
                     badgeNumber = null,
                     displayName = displayName,
-                    items = PickupItemEntity.sortItems(
-                        items = groupItems,
-                        sortMode = pickupSortMode
-                    )
+                    items = sortedItems,
+                    subLocationsByItemId = subLocMap
                 )
             }
             .sortedBy { section ->
@@ -502,6 +529,7 @@ fun HomeScreen(
                                     badgeNumber = section.badgeNumber,
                                     stationDisplayName = section.displayName,
                                     items = section.items,
+                                    subLocationsByItemId = section.subLocationsByItemId,
                                     selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
                                     isShareSelectionMode = isShareSelectionMode,
                                     isExpanded = isExpanded,

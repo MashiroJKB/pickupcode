@@ -4,7 +4,6 @@ import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -42,7 +41,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -104,7 +102,6 @@ import io.github.mashirojkb.pickupcode.ui.theme.createLiquidGlassRenderEffect
 import io.github.mashirojkb.pickupcode.ui.theme.rememberLiquidGlassRuntimeShader
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -1460,8 +1457,6 @@ private fun CenterAddCircleButton(
     onClick: () -> Unit
 ) {
     val density = LocalDensity.current
-    val hatAnimScope = rememberCoroutineScope()
-    val hatTiltAnim = remember { Animatable(26f) }
     val latestOnClick by rememberUpdatedState(onClick)
     val buttonSizePx = with(density) { CENTER_ADD_SIZE.toPx() }
     val pullLimitPx = buttonSizePx * PULL_LIMIT_RATIO
@@ -1548,7 +1543,7 @@ private fun CenterAddCircleButton(
                 translationY = if (reducedMotion) 0f else pullYSpring.value
                 clip = false
             }
-            .pointerInput(buttonSizePx, reducedMotion, christmasThemeEnabled) {
+            .pointerInput(buttonSizePx, reducedMotion) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
@@ -1591,15 +1586,6 @@ private fun CenterAddCircleButton(
                     if (lastPos.x in -slop..(buttonSizePx + slop) &&
                         lastPos.y in -slop..(buttonSizePx + slop)
                     ) {
-                        if (christmasThemeEnabled && !reducedMotion) {
-                            hatAnimScope.launch {
-                                hatTiltAnim.snapTo(36f)
-                                hatTiltAnim.animateTo(
-                                    targetValue = 26f,
-                                    animationSpec = spring(dampingRatio = 0.42f, stiffness = 420f)
-                                )
-                            }
-                        }
                         latestOnClick()
                     }
                 }
@@ -1671,7 +1657,7 @@ private fun CenterAddCircleButton(
                     .offset(x = 18.dp, y = (-18.5).dp)
                     .size(34.dp)
                     .graphicsLayer {
-                        rotationZ = hatTiltAnim.value
+                        rotationZ = 26f
                         transformOrigin = TransformOrigin(0.4375f, 0.71875f)
                     }
             )

@@ -47,6 +47,8 @@ data class LocalBackupPreferences(
     val autoAddNewStation: Boolean = true,
     val autoMarkPickedUpOnDoneNotification: Boolean = false,
     val includeSmsAppNotifications: Boolean = false,
+    val showSubLocationGlobal: Boolean = false,
+    val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     val appLanguage: AppLanguage = AppLanguage.ZH_CN,
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
@@ -137,6 +139,12 @@ object LocalBackupManager {
             put("autoAddNewStation", settings.autoAddNewStation)
             put("autoMarkPickedUpOnDoneNotification", settings.autoMarkPickedUpOnDoneNotification)
             put("includeSmsAppNotifications", settings.includeSmsAppNotifications)
+            put("showSubLocationGlobal", settings.showSubLocationGlobal)
+            val subLocObj = JSONObject()
+            settings.subLocationStationOverrides.forEach { (stationNum, enabled) ->
+                if (stationNum in 0..100) subLocObj.put(stationNum.toString(), enabled)
+            }
+            put("subLocationStationOverrides", subLocObj)
             put("appLanguage", settings.appLanguage.key)
             put("homeSectionOrder", HomeSectionType.serializeOrder(settings.homeSectionOrder))
             put("identityCodeOrder", SettingsDataStore.serializeIdentityCodeOrder(settings.identityCodeOrder))
@@ -245,6 +253,19 @@ object LocalBackupManager {
                 io.github.mashirojkb.pickupcode.util.AppShortcutsManager.defaultShortcutIds()
             }
 
+            val subLocOverrides = LinkedHashMap<Int, Boolean>()
+            val subLocObj = prefsObj.optJSONObject("subLocationStationOverrides")
+            if (subLocObj != null) {
+                val keys = subLocObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val num = key.toIntOrNull()
+                    if (num != null && num in 0..100) {
+                        subLocOverrides[num] = subLocObj.optBoolean(key, false)
+                    }
+                }
+            }
+
             val prefs = LocalBackupPreferences(
                 activeIconKey = prefsObj.optString("activeIconKey", AppIconStyle.HARA.name),
                 dailyRandomAppIcon = prefsObj.optBoolean("dailyRandomAppIcon", false),
@@ -266,6 +287,8 @@ object LocalBackupManager {
                 autoAddNewStation = prefsObj.optBoolean("autoAddNewStation", true),
                 autoMarkPickedUpOnDoneNotification = prefsObj.optBoolean("autoMarkPickedUpOnDoneNotification", false),
                 includeSmsAppNotifications = prefsObj.optBoolean("includeSmsAppNotifications", false),
+                showSubLocationGlobal = prefsObj.optBoolean("showSubLocationGlobal", false),
+                subLocationStationOverrides = subLocOverrides,
                 appLanguage = AppLanguage.fromKey(prefsObj.optString("appLanguage", "")),
                 homeSectionOrder = HomeSectionType.parseOrder(prefsObj.optString("homeSectionOrder", "")),
                 identityCodeOrder = SettingsDataStore.parseIdentityCodeOrder(prefsObj.optString("identityCodeOrder", "")),

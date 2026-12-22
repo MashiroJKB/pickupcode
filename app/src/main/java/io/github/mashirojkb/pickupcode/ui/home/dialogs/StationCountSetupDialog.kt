@@ -118,6 +118,7 @@ import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
+import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
 import io.github.mashirojkb.pickupcode.ui.components.AppleAnimatedCheckCircle
 import io.github.mashirojkb.pickupcode.ui.components.RollingCounterText
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
@@ -153,16 +154,18 @@ import java.util.Locale
  */
 @Composable
 fun StationCountSetupDialog(
-    onDismiss: () -> Unit,
-    onConfirmCount: (Int) -> Unit,
-    onSelectCampusTemplate: () -> Unit = { onConfirmCount(8) },
-    onSelectCommunityTemplate: () -> Unit = {}
+    initialShowSubLocation: Boolean = false,
+    onDismiss: (showSubLocation: Boolean) -> Unit,
+    onConfirmCount: (count: Int, showSubLocation: Boolean) -> Unit,
+    onSelectCampusTemplate: (showSubLocation: Boolean) -> Unit = { onConfirmCount(8, it) },
+    onSelectCommunityTemplate: (showSubLocation: Boolean) -> Unit = {}
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     var countText by remember { mutableStateOf("8") }
+    var showSubLocation by remember(initialShowSubLocation) { mutableStateOf(initialShowSubLocation) }
     val parsedCount = countText.trim().toIntOrNull()
     val isValidCount = parsedCount != null && parsedCount in 1..20
     val confirmBtnBg by animateColorAsState(
@@ -176,7 +179,7 @@ fun StationCountSetupDialog(
         label = "station_count_confirm_fg"
     )
 
-    SpringGlassDialog(onDismissRequest = onDismiss) {
+    SpringGlassDialog(onDismissRequest = { onDismiss(showSubLocation) }) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 DialogSquircleIconBadge(
@@ -217,7 +220,7 @@ fun StationCountSetupDialog(
                         .background(groupedSurface)
                         .appleBounceClick(pressedScale = 0.96f) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            dismiss { onSelectCampusTemplate() }
+                            dismiss { onSelectCampusTemplate(showSubLocation) }
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
@@ -244,7 +247,7 @@ fun StationCountSetupDialog(
                         .background(groupedSurface)
                         .appleBounceClick(pressedScale = 0.96f) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            dismiss { onSelectCommunityTemplate() }
+                            dismiss { onSelectCommunityTemplate(showSubLocation) }
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
@@ -325,14 +328,56 @@ fun StationCountSetupDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(AppleCorners.InnerCardShape)
+                    .background(groupedSurface)
+                    .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showSubLocation = !showSubLocation
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "显示柜号 / 货架分区",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = "在取件码前显示二级位置（如 2号柜 579633）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                LiquidSwitch(
+                    checked = showSubLocation,
+                    onCheckedChange = { enabled ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showSubLocation = enabled
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 LiquidGlassCapsuleButton(
-                    onClick = { dismiss() },
+                    onClick = { dismiss { onDismiss(showSubLocation) } },
                     containerColor = groupedSurface,
                     borderColor = Color.Transparent,
                     height = 42.dp,
@@ -348,7 +393,7 @@ fun StationCountSetupDialog(
                 }
                 LiquidGlassCapsuleButton(
                     onClick = {
-                        parsedCount?.let { count -> dismiss { onConfirmCount(count) } }
+                        parsedCount?.let { count -> dismiss { onConfirmCount(count, showSubLocation) } }
                     },
                     enabled = isValidCount,
                     containerColor = confirmBtnBg,

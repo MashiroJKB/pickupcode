@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mashirojkb.pickupcode.data.backup.LocalBackupPayload
@@ -148,6 +149,8 @@ data class AppSettings(
     val stationCountPrompted: Boolean = false,
     val notificationAccessPrompted: Boolean = false,
     val postNotificationsPrompted: Boolean = false,
+    val widgetOnboardingPrompted: Boolean = false,
+    val firstLaunchTimestamp: Long = 0L,
     val showCainiaoAppIdentityBanner: Boolean = true,
     val showCainiaoIdentityBanner: Boolean = false,
     val showTaobaoIdentityBanner: Boolean = true,
@@ -187,6 +190,8 @@ data class AppSettings(
     val autoAddNewStation: Boolean = true,
     val autoMarkPickedUpOnDoneNotification: Boolean = false,
     val includeSmsAppNotifications: Boolean = false,
+    val showSubLocationGlobal: Boolean = false,
+    val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     val appLanguage: AppLanguage = AppLanguage.ZH_CN,
     val appShortcutIds: List<String> = io.github.mashirojkb.pickupcode.util.AppShortcutsManager.defaultShortcutIds(),
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
@@ -214,6 +219,9 @@ data class AppSettings(
     fun enabledIdentityTypes(): List<IdentityCodeType> =
         SettingsDataStore.normalizeIdentityCodeOrder(identityCodeOrder)
             .filter(::isIdentityCodeEnabled)
+
+    fun isSubLocationEnabledForStation(stationNumber: Int): Boolean =
+        subLocationStationOverrides[stationNumber] ?: showSubLocationGlobal
 }
 
 class SettingsDataStore(private val context: Context) {
@@ -223,6 +231,9 @@ class SettingsDataStore(private val context: Context) {
         val stationCountPrompted = prefs[KEY_STATION_COUNT_PROMPTED] ?: (rulesJson != null)
         val notificationAccessPrompted = prefs[KEY_NOTIFICATION_ACCESS_PROMPTED] ?: false
         val postNotificationsPrompted = prefs[KEY_POST_NOTIFICATIONS_PROMPTED] ?: false
+        // 老用户覆盖升级（stationCountPrompted 已为 true）默认不再弹出首次小组件引导
+        val widgetOnboardingPrompted = prefs[KEY_WIDGET_ONBOARDING_PROMPTED] ?: stationCountPrompted
+        val firstLaunchTimestamp = prefs[KEY_FIRST_LAUNCH_TIMESTAMP] ?: 0L
         val showCainiaoApp = prefs[KEY_SHOW_CAINIAO_APP_IDENTITY] ?: true
         val showCainiao = prefs[KEY_SHOW_CAINIAO_IDENTITY] ?: false
         val showTaobao = prefs[KEY_SHOW_TAOBAO_IDENTITY] ?: true
@@ -262,6 +273,8 @@ class SettingsDataStore(private val context: Context) {
         val autoAddNewStation = prefs[KEY_AUTO_ADD_NEW_STATION] ?: true
         val autoMarkPickedUpOnDoneNotification = prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] ?: false
         val includeSmsAppNotifications = prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] ?: false
+        val showSubLocationGlobal = prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] ?: false
+        val subLocationStationOverrides = parseSubLocationOverrides(prefs[KEY_SUB_LOCATION_OVERRIDES])
         val appLanguage = AppLanguage.fromKey(prefs[KEY_APP_LANGUAGE])
         val appShortcutIds = parseAppShortcutIds(prefs[KEY_APP_SHORTCUT_IDS])
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
@@ -276,6 +289,8 @@ class SettingsDataStore(private val context: Context) {
             stationCountPrompted = stationCountPrompted,
             notificationAccessPrompted = notificationAccessPrompted,
             postNotificationsPrompted = postNotificationsPrompted,
+            widgetOnboardingPrompted = widgetOnboardingPrompted,
+            firstLaunchTimestamp = firstLaunchTimestamp,
             showCainiaoAppIdentityBanner = showCainiaoApp,
             showCainiaoIdentityBanner = showCainiao,
             showTaobaoIdentityBanner = showTaobao,
@@ -315,6 +330,8 @@ class SettingsDataStore(private val context: Context) {
             autoAddNewStation = autoAddNewStation,
             autoMarkPickedUpOnDoneNotification = autoMarkPickedUpOnDoneNotification,
             includeSmsAppNotifications = includeSmsAppNotifications,
+            showSubLocationGlobal = showSubLocationGlobal,
+            subLocationStationOverrides = subLocationStationOverrides,
             appLanguage = appLanguage,
             appShortcutIds = appShortcutIds,
             homeSectionOrder = homeSectionOrder,
@@ -326,6 +343,9 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setStationCountPrompted(prompted: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_STATION_COUNT_PROMPTED] = prompted
+            if (prompted && prefs[KEY_WIDGET_ONBOARDING_PROMPTED] == null) {
+                prefs[KEY_WIDGET_ONBOARDING_PROMPTED] = false
+            }
         }
     }
 
@@ -338,6 +358,35 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setPostNotificationsPrompted(prompted: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_POST_NOTIFICATIONS_PROMPTED] = prompted
+        }
+    }
+
+    suspend fun setWidgetOnboardingPrompted(prompted: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WIDGET_ONBOARDING_PROMPTED] = prompted
+        }
+    }
+
+    suspend fun ensureFirstLaunchTimestampRecorded(nowMillis: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { prefs ->
+            if ((prefs[KEY_FIRST_LAUNCH_TIMESTAMP] ?: 0L) <= 0L) {
+                prefs[KEY_FIRST_LAUNCH_TIMESTAMP] = nowMillis
+            }
+        }
+    }
+
+    suspend fun setSubLocationGlobal(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] = enabled
+            prefs[KEY_SUB_LOCATION_OVERRIDES] = "{}"
+        }
+    }
+
+    suspend fun setSubLocationForStation(stationNumber: Int, enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            val current = parseSubLocationOverrides(prefs[KEY_SUB_LOCATION_OVERRIDES]).toMutableMap()
+            current[stationNumber] = enabled
+            prefs[KEY_SUB_LOCATION_OVERRIDES] = serializeSubLocationOverrides(current)
         }
     }
 
@@ -493,6 +542,7 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(payload.stationRules)
             prefs[KEY_STATION_COUNT_PROMPTED] = true
+            prefs[KEY_WIDGET_ONBOARDING_PROMPTED] = true
             prefs[KEY_EXCLUDED_CODE_TOKENS_JSON] = serializeExcludedCodeTokensJson(payload.excludedTokens)
             prefs[KEY_DAILY_RANDOM_APP_ICON] = p.dailyRandomAppIcon
             prefs[KEY_PICKUP_SORT_MODE] = p.pickupSortMode.key
@@ -513,6 +563,8 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_AUTO_ADD_NEW_STATION] = p.autoAddNewStation
             prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] = p.autoMarkPickedUpOnDoneNotification
             prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] = p.includeSmsAppNotifications
+            prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] = p.showSubLocationGlobal
+            prefs[KEY_SUB_LOCATION_OVERRIDES] = serializeSubLocationOverrides(p.subLocationStationOverrides)
             prefs[KEY_APP_LANGUAGE] = p.appLanguage.key
             AppLocalizer.saveCachedLanguage(context, p.appLanguage)
             prefs[KEY_HOME_SECTION_ORDER] = HomeSectionType.serializeOrder(p.homeSectionOrder)
@@ -535,6 +587,9 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(rules)
             prefs[KEY_STATION_COUNT_PROMPTED] = true
+            if (prefs[KEY_WIDGET_ONBOARDING_PROMPTED] == null) {
+                prefs[KEY_WIDGET_ONBOARDING_PROMPTED] = false
+            }
         }
     }
 
@@ -543,6 +598,9 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(rules)
             prefs[KEY_STATION_COUNT_PROMPTED] = true
+            if (prefs[KEY_WIDGET_ONBOARDING_PROMPTED] == null) {
+                prefs[KEY_WIDGET_ONBOARDING_PROMPTED] = false
+            }
         }
     }
 
@@ -860,6 +918,8 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_STATION_COUNT_PROMPTED = booleanPreferencesKey("station_count_prompted")
         private val KEY_NOTIFICATION_ACCESS_PROMPTED = booleanPreferencesKey("notification_access_prompted_v1")
         private val KEY_POST_NOTIFICATIONS_PROMPTED = booleanPreferencesKey("post_notifications_prompted_v1")
+        private val KEY_WIDGET_ONBOARDING_PROMPTED = booleanPreferencesKey("widget_onboarding_prompted_v1")
+        private val KEY_FIRST_LAUNCH_TIMESTAMP = longPreferencesKey("first_launch_timestamp_v1")
         private val KEY_SHOW_CAINIAO_APP_IDENTITY = booleanPreferencesKey("show_cainiao_app_identity_banner")
         private val KEY_SHOW_CAINIAO_IDENTITY = booleanPreferencesKey("show_cainiao_identity_banner")
         private val KEY_SHOW_TAOBAO_IDENTITY = booleanPreferencesKey("show_taobao_identity_banner")
@@ -918,6 +978,8 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_AUTO_ADD_NEW_STATION = booleanPreferencesKey("auto_add_new_station_v1")
         private val KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION = booleanPreferencesKey("auto_mark_picked_up_on_done_notif_v1")
         private val KEY_INCLUDE_SMS_APP_NOTIFICATIONS = booleanPreferencesKey("include_sms_app_notifications_v1")
+        private val KEY_SHOW_SUB_LOCATION_GLOBAL = booleanPreferencesKey("show_sub_location_global_v1")
+        private val KEY_SUB_LOCATION_OVERRIDES = stringPreferencesKey("sub_location_overrides_v1")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language_v1")
         private val KEY_APP_SHORTCUT_IDS = stringPreferencesKey("app_shortcut_ids_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
@@ -1038,6 +1100,37 @@ class SettingsDataStore(private val context: Context) {
             } else {
                 cleaned.joinToString(",")
             }
+        }
+
+        internal fun parseSubLocationOverrides(raw: String?): Map<Int, Boolean> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            return try {
+                val obj = JSONObject(raw)
+                val result = LinkedHashMap<Int, Boolean>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val num = key.toIntOrNull()
+                    if (num != null && num in 0..100) {
+                        result[num] = obj.optBoolean(key, false)
+                    }
+                }
+                result
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+
+        internal fun serializeSubLocationOverrides(overrides: Map<Int, Boolean>): String {
+            if (overrides.isEmpty()) return "{}"
+            val obj = JSONObject()
+            overrides.entries
+                .filter { it.key in 0..100 }
+                .sortedBy { it.key }
+                .forEach { (stationNum, enabled) ->
+                    obj.put(stationNum.toString(), enabled)
+                }
+            return obj.toString()
         }
 
         private val CHINESE_NUMERALS = mapOf(

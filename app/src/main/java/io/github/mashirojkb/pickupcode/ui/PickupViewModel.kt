@@ -589,6 +589,31 @@ class PickupViewModel(
         }
     }
 
+    fun markWidgetOnboardingPrompted() {
+        viewModelScope.launch {
+            settingsDataStore.setWidgetOnboardingPrompted(true)
+        }
+    }
+
+    fun ensureFirstLaunchTimestampRecorded() {
+        viewModelScope.launch {
+            settingsDataStore.ensureFirstLaunchTimestampRecorded()
+        }
+    }
+
+    fun setSubLocationGlobal(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setSubLocationGlobal(enabled)
+            showToast(if (enabled) "已全部开启二级位置显示" else "已全部关闭二级位置显示")
+        }
+    }
+
+    fun setSubLocationForStation(stationNumber: Int, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setSubLocationForStation(stationNumber, enabled)
+        }
+    }
+
     private fun isIslandTerminology(context: Context): Boolean {
         val canPromote = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
             .canPostPromotedNotifications(context)

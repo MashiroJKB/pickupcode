@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.View
@@ -44,18 +45,26 @@ internal data class WidgetDisplayRow(
     val id: Long,
     val stationHeaderText: String,
     val code: String,
+    val subLocation: String = "",
     val productName: String,
     val groupCount: Int = 1,
     val position: WidgetRowPosition = WidgetRowPosition.SINGLE,
     val colorBucket: Int = 1,
     val overdueDays: Int = 0
 ) {
+    val displayCodeText: String
+        get() = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.formatDisplayCode(
+            subLocation = subLocation,
+            code = code
+        )
+
     val stableCollectionId: Long
-        get() = (id shl 7) or
+        get() = ((id shl 7) or
             ((if (overdueDays > 0) 1L else 0L) shl 6) or
             ((if (productName.isNotBlank()) 1L else 0L) shl 5) or
             ((colorBucket and 0x7).toLong() shl 2) or
-            position.ordinal.toLong()
+            position.ordinal.toLong()) xor
+            (subLocation.hashCode().toLong() * 31L)
 }
 
 internal data class WidgetSnapshot(
@@ -70,7 +79,8 @@ internal data class WidgetSnapshot(
     val showDouyin: Boolean = true,
     val enabledIdentityTypesOverride: List<IdentityCodeType>? = null,
     val useOriginalBrandIcons: Boolean = false,
-    val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries
+    val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
+    val showOnboardingHint: Boolean = false
 ) {
     fun enabledIdentityTypes(): List<IdentityCodeType> =
         enabledIdentityTypesOverride ?: SettingsDataStore.normalizeIdentityCodeOrder(identityCodeOrder).filter { type ->
@@ -128,7 +138,8 @@ internal fun buildGroupedWidgetRows(
     overdueAlertEnabled: Boolean = false,
     overdueAlertDays: Int = 3,
     nowMillis: Long = System.currentTimeMillis(),
-    colorKeyResolver: (PickupItemEntity) -> Int = { it.stationNumber }
+    colorKeyResolver: (PickupItemEntity) -> Int = { it.stationNumber },
+    subLocationResolver: (PickupItemEntity) -> String = { "" }
 ): List<WidgetDisplayRow> {
     if (maxRows <= 0) return emptyList()
     val result = mutableListOf<WidgetDisplayRow>()
@@ -158,6 +169,7 @@ internal fun buildGroupedWidgetRows(
                     id = item.id,
                     stationHeaderText = stationLabel,
                     code = item.code,
+                    subLocation = subLocationResolver(item),
                     productName = if (showProductRemark) item.productName else "",
                     groupCount = totalGroupCount,
                     position = position,
@@ -186,6 +198,7 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
             val rulesByNum = settings.stationRules.associateBy { it.stationNumber }
             val orderMap = settings.stationRules.mapIndexed { idx, r -> r.stationNumber to idx }.toMap()
 
+            val subLocationByItemId = HashMap<Long, String>()
             val sortedGroups = allItems
                 .groupBy { it.stationNumber }
                 .entries
@@ -200,10 +213,28 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                     } else {
                         "待分类快递房"
                     }
-                    stationLabel to PickupItemEntity.sortItems(
+                    val keywords = rule?.keywords.orEmpty()
+                    val showSubLoc = settings.isSubLocationEnabledForStation(stationNum)
+                    val sortedItems = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.sortItemsForDisplay(
                         items = groupItems,
-                        sortMode = settings.pickupSortMode
+                        sortMode = settings.pickupSortMode,
+                        showSubLocation = showSubLoc,
+                        stationDisplayName = stationLabel,
+                        stationKeywords = keywords
                     )
+                    if (showSubLoc) {
+                        for (item in sortedItems) {
+                            val sub = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.extract(
+                                item = item,
+                                stationDisplayName = stationLabel,
+                                stationKeywords = keywords
+                            )
+                            if (sub.isNotEmpty()) {
+                                subLocationByItemId[item.id] = sub
+                            }
+                        }
+                    }
+                    stationLabel to sortedItems
                 }
 
             val rows = buildGroupedWidgetRows(
@@ -214,7 +245,17 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 overdueAlertDays = settings.overdueAlertDays,
                 colorKeyResolver = { item ->
                     if (item.stationNumber > 0) item.stationNumber else 0
+                },
+                subLocationResolver = { item ->
+                    subLocationByItemId[item.id].orEmpty()
                 }
+            )
+            val firstInstallTime = PickupWidgetProvider.resolveAppFirstInstallTimeMillis(
+                context = context,
+                fallbackLaunchMillis = settings.firstLaunchTimestamp
+            )
+            val showOnboardingHint = PickupWidgetProvider.shouldShowWidgetOnboardingHint(
+                firstInstallTimeMillis = firstInstallTime
             )
             WidgetSnapshot(
                 totalPendingCount = totalCount,
@@ -228,7 +269,8 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 showDouyin = settings.showDouyinIdentityBanner,
                 enabledIdentityTypesOverride = settings.enabledIdentityTypes(),
                 useOriginalBrandIcons = settings.useOriginalBrandIcons,
-                identityCodeOrder = settings.identityCodeOrder
+                identityCodeOrder = settings.identityCodeOrder,
+                showOnboardingHint = showOnboardingHint
             )
         } catch (_: Exception) {
             WidgetSnapshot(0, emptyList())
@@ -243,6 +285,22 @@ internal fun boldWidgetText(text: String): CharSequence {
     if (text.isEmpty()) return text
     return SpannableString(text).apply {
         setSpan(StyleSpan(Typeface.BOLD), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+}
+
+internal fun formatWidgetDisplayCode(
+    context: Context,
+    subLocation: String,
+    code: String
+): CharSequence {
+    val cleanSub = subLocation.trim()
+    if (cleanSub.isEmpty()) return boldWidgetText(code)
+    val combined = "$cleanSub $code"
+    val secondaryColor = context.getColor(R.color.widget_text_secondary)
+    return SpannableString(combined).apply {
+        setSpan(StyleSpan(Typeface.BOLD), 0, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(ForegroundColorSpan(secondaryColor), 0, cleanSub.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(RelativeSizeSpan(0.78f), 0, cleanSub.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }
 
@@ -364,8 +422,8 @@ private fun bindTwoColumnCardSlot(
 
     val subtitleText = formatWidgetSubtitle(row.productName, row.overdueDays, lang)
     val hasRemark = subtitleText.isNotBlank()
-    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.code)
-    views.setTextViewText(codeTextId, boldWidgetText(row.code))
+    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.displayCodeText)
+    views.setTextViewText(codeTextId, formatWidgetDisplayCode(context, row.subLocation, row.code))
     views.setTextViewTextSize(codeTextId, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
     val opticalTopPx = dpToPx(
         context,
@@ -426,8 +484,8 @@ internal fun buildCompactWidgetItemRemoteViews(
 
     val subtitleText = formatWidgetSubtitle(row.productName, row.overdueDays, lang)
     val hasRemark = subtitleText.isNotBlank()
-    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.code)
-    views.setTextViewText(R.id.widget_item_code, boldWidgetText(row.code))
+    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.displayCodeText)
+    views.setTextViewText(R.id.widget_item_code, formatWidgetDisplayCode(context, row.subLocation, row.code))
     views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
     val opticalTopPx = dpToPx(
         context,

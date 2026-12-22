@@ -134,6 +134,8 @@ fun RulesSettingsScreen(
     onSplitStationRule: (sourceStationNumber: Int, sourceRemainingKeywords: List<String>, newStationName: String, newStationKeywords: List<String>) -> Unit = { _, _, _, _ -> },
     onToggleAutoAddNewStation: (Boolean) -> Unit = {},
     onToggleAutoMarkPickedUpOnDoneNotification: (Boolean) -> Unit = {},
+    onSetSubLocationGlobal: (Boolean) -> Unit = {},
+    onSetSubLocationForStation: (stationNumber: Int, enabled: Boolean) -> Unit = { _, _ -> },
     onResetStationRules: () -> Unit,
     onAddExcludedCodeToken: (String) -> Unit,
     onRemoveExcludedCodeToken: (String) -> Unit,
@@ -161,6 +163,7 @@ fun RulesSettingsScreen(
     var showExcludedTokensDialog by remember { mutableStateOf(false) }
     var showResetRulesConfirmDialog by remember { mutableStateOf(false) }
     var showRuleQrExportDialog by remember { mutableStateOf(false) }
+    var expandSubLocationStations by remember { mutableStateOf(false) }
 
     val itemSpacingPx = 0f
     val overdragLimitPx = remember(density) { with(density) { 6.dp.toPx() } }
@@ -963,6 +966,225 @@ fun RulesSettingsScreen(
                 }
 
                 SettingsSectionFooter(text = "长按并拖动条目可调整快递房显示顺序")
+            }
+        }
+
+        // 二级位置显示（柜号 / 货架分区前缀：支持一键全开/全关与按快递房独立开关）
+        item(key = "sub_location_display_card") {
+            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+            val greenAccent = if (isDark) AppleGreenDark else AppleGreenLight
+            val pillSurface = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF1C1C1E).copy(alpha = 0.055f)
+            val allStationEntries = remember(settings.stationRules) {
+                buildList {
+                    settings.stationRules.forEach { rule ->
+                        add(rule.stationNumber to rule.displayName)
+                    }
+                    add(0 to "待分类快递房")
+                }
+            }
+            val enabledCount = allStationEntries.count { (num, _) ->
+                settings.isSubLocationEnabledForStation(num)
+            }
+            val totalStations = allStationEntries.size
+            val allEnabled = totalStations > 0 && enabledCount == totalStations
+            val allDisabled = enabledCount == 0
+
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+            ) {
+                SettingsSectionHeader(title = "二级位置显示")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AppleSettingsIconBadge(
+                                icon = AppIcons.Widgets,
+                                containerColor = blueAccent
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "在取件码前显示柜号 / 分区",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(1.dp))
+                                Text(
+                                    text = "如「2号柜 579633」，自动与快递房名去重并两级排序",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(AppleCorners.PillShape)
+                                    .background(
+                                        if (allEnabled) greenAccent.copy(alpha = if (isDark) 0.24f else 0.14f)
+                                        else pillSurface
+                                    )
+                                    .appleBounceClick(pressedScale = 0.96f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetSubLocationGlobal(true)
+                                    }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "全部开启",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (allEnabled) greenAccent else MaterialTheme.colorScheme.onSurface,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(AppleCorners.PillShape)
+                                    .background(
+                                        if (allDisabled) blueAccent.copy(alpha = if (isDark) 0.22f else 0.12f)
+                                        else pillSurface
+                                    )
+                                    .appleBounceClick(pressedScale = 0.96f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetSubLocationGlobal(false)
+                                    }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "全部关闭",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (allDisabled) blueAccent else MaterialTheme.colorScheme.onSurface,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                expandSubLocationStations = !expandSubLocationStations
+                            }
+                            .padding(horizontal = 16.dp, vertical = 11.dp)
+                    ) {
+                        Text(
+                            text = "按快递房单独设置",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "已开 $enabledCount / $totalStations",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = AppIcons.ArrowForwardIos,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .graphicsLayer {
+                                        rotationZ = if (expandSubLocationStations) 90f else 0f
+                                    }
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = expandSubLocationStations,
+                        enter = expandVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                        exit = shrinkVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(120))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            allStationEntries.forEachIndexed { idx, (stationNum, displayName) ->
+                                AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                                val checked = settings.isSubLocationEnabledForStation(stationNum)
+                                val accent = stationAccentColor(stationNum, isDark)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetSubLocationForStation(stationNum, !checked)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(4.dp)
+                                                .height(16.dp)
+                                                .background(accent, AppleCorners.PillShape)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = displayName,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    LiquidSwitch(
+                                        checked = checked,
+                                        onCheckedChange = { enabled ->
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetSubLocationForStation(stationNum, enabled)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SettingsSectionFooter(text = "首页卡片、桌面小组件与代取分享长图将同步遵循上述开关")
             }
         }
 

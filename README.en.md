@@ -148,8 +148,8 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 
 | Edition | APK Filename | Size | Highlights |
 | :--- | :--- | :--- | :--- |
-| **Full (Recommended)** | `pickupcode-v3.8.1-full.apk` | ~34.2 MB | Embedded offline RapidOCR (16 KB page-aligned), 63 vector icons, 15 shortcuts, full trilingual UI, Winter Christmas Theme, local JSON backup & Android 16 Live Updates |
-| **Lite** | `pickupcode-v3.8.1-lite.apk` | ~3.9 MB | Excludes offline OCR engine for minimal footprint; feature-identical on SMS/notification parsing, full trilingual UI, Winter Christmas Theme, JSON backup & Live Updates |
+| **Full (Recommended)** | `pickupcode-v3.8.2-full.apk` | ~34.3 MB | Embedded offline RapidOCR (16 KB page-aligned), 63 vector icons, 15 shortcuts, locker/shelf sub-location prefix, full trilingual UI, Winter Christmas Theme, local JSON backup & Android 16 Live Updates |
+| **Lite** | `pickupcode-v3.8.2-lite.apk` | ~3.95 MB | Excludes offline OCR engine for minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, full trilingual UI, Winter Christmas Theme, JSON backup & Live Updates |
 
 ### Download Channels
 

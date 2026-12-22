@@ -202,6 +202,36 @@ class PickupWidgetProvider : AppWidgetProvider() {
         const val ACTION_ITEM_CLICK = "io.github.mashirojkb.pickupcode.widget.ACTION_ITEM_CLICK"
         const val EXTRA_ITEM_ID = "extra_item_id"
         const val EXTRA_MARK_DONE = "extra_mark_done"
+        internal const val WIDGET_ONBOARDING_HINT_DURATION_MS = 72L * 60L * 60L * 1000L
+
+        internal fun shouldShowWidgetOnboardingHint(
+            firstInstallTimeMillis: Long,
+            nowMillis: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (firstInstallTimeMillis <= 0L) return false
+            val elapsed = nowMillis - firstInstallTimeMillis
+            return elapsed in 0L until WIDGET_ONBOARDING_HINT_DURATION_MS
+        }
+
+        internal fun resolveAppFirstInstallTimeMillis(
+            context: Context,
+            fallbackLaunchMillis: Long = 0L
+        ): Long {
+            val pkgTime = runCatching {
+                val pm = context.packageManager
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        context.packageName,
+                        android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(context.packageName, 0)
+                }
+                info.firstInstallTime
+            }.getOrDefault(0L)
+            return if (pkgTime > 0L) pkgTime else fallbackLaunchMillis
+        }
 
         internal val widgetRefreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         internal val widgetUpdateMutex = Mutex()
@@ -514,6 +544,15 @@ class PickupWidgetProvider : AppWidgetProvider() {
             val lang = AppLocalizer.getCachedLanguage(context)
             views.setTextViewText(R.id.widget_title, boldWidgetText(AppLocalizer.translate("取件码", lang)))
             views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_DIP, 17f)
+            views.setTextViewText(
+                R.id.widget_onboarding_hint,
+                AppLocalizer.translate("点击“已取”进行核销", lang)
+            )
+            views.setTextViewTextSize(R.id.widget_onboarding_hint, TypedValue.COMPLEX_UNIT_DIP, 9.5f)
+            views.setViewVisibility(
+                R.id.widget_onboarding_hint,
+                if (snapshot.showOnboardingHint) View.VISIBLE else View.GONE
+            )
             val pendingLabel = AppLocalizer.translate(
                 if (enabledShortcutCount >= 4) "$pendingCount 件" else "待取 $pendingCount 件",
                 lang
@@ -536,6 +575,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_header_bar, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_header_title_area, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_title, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_onboarding_hint, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_pending_count, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_list_container, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_list_content_column, openAppPendingIntent)
@@ -607,6 +647,15 @@ class PickupWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_title, boldWidgetText(AppLocalizer.translate("取件码", lang)))
             views.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_DIP, 15f)
             views.setTextViewText(
+                R.id.widget_onboarding_hint,
+                AppLocalizer.translate("点击“已取”进行核销", lang)
+            )
+            views.setTextViewTextSize(R.id.widget_onboarding_hint, TypedValue.COMPLEX_UNIT_DIP, 9.5f)
+            views.setViewVisibility(
+                R.id.widget_onboarding_hint,
+                if (snapshot.showOnboardingHint) View.VISIBLE else View.GONE
+            )
+            views.setTextViewText(
                 R.id.widget_pending_count,
                 boldWidgetText(AppLocalizer.translate("$pendingCount 件待取", lang))
             )
@@ -618,6 +667,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(android.R.id.background, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_header_bar, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_title, openAppPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_onboarding_hint, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_pending_count, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_list_container, openAppPendingIntent)
             views.setOnClickPendingIntent(R.id.widget_list_content_column, openAppPendingIntent)
