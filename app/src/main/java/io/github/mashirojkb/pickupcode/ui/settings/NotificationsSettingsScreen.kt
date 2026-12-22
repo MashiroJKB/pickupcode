@@ -145,23 +145,14 @@ fun NotificationsSettingsScreen(
                                     containerColor = redAccent
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "超期未取高亮提醒",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(1.dp))
-                                    Text(
-                                        text = "卡片、小组件与通知标红提示",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = "超期未取高亮提醒",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             LiquidSwitch(
@@ -244,23 +235,14 @@ fun NotificationsSettingsScreen(
                                     containerColor = statusGreen
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (isIsland) "灵动岛提醒" else "实况通知",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(1.dp))
-                                    Text(
-                                        text = "有新件自动更新，取完消失",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = if (isIsland) "灵动岛提醒" else "实况通知",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             LiquidSwitch(
@@ -441,23 +423,14 @@ fun NotificationsSettingsScreen(
                                             containerColor = purpleAccent
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "锁屏常驻显示",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Spacer(modifier = Modifier.height(1.dp))
-                                            Text(
-                                                text = "在锁屏界面持续显示提醒",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                        Text(
+                                            text = "锁屏常驻显示",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
                                     LiquidSwitch(
@@ -486,31 +459,18 @@ fun NotificationsSettingsScreen(
                                             containerColor = statusAmber
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = when {
-                                                    isLiveUpdateActive && isIsland -> "灵动岛显示中"
-                                                    isLiveUpdateActive -> "实况通知显示中"
-                                                    else -> "手动预览"
-                                                },
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Spacer(modifier = Modifier.height(1.dp))
-                                            Text(
-                                                text = if (isLiveUpdateActive) {
-                                                    "取完消失，可随时收起"
-                                                } else {
-                                                    "随时测试显示效果"
-                                                },
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                        Text(
+                                            text = when {
+                                                isLiveUpdateActive && isIsland -> "灵动岛显示中"
+                                                isLiveUpdateActive -> "实况通知显示中"
+                                                else -> "手动预览"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
                                     LiquidGlassCapsuleButton(

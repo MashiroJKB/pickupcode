@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 36
-        versionCode = 112
-        versionName = "3.8.3"
+        versionCode = 113
+        versionName = "3.8.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -102,7 +102,7 @@ androidComponents {
         }
         val edition = variant.flavorName.orEmpty().ifBlank { "full" }
         val suffix = if (edition == "lite") "-lite" else ""
-        val verName = android.defaultConfig.versionName ?: "3.8.3"
+        val verName = android.defaultConfig.versionName ?: "3.8.4"
         val isRelease = variant.buildType == "release"
         variant.outputs.forEach { output ->
             val impl = output as? com.android.build.api.variant.impl.VariantOutputImpl

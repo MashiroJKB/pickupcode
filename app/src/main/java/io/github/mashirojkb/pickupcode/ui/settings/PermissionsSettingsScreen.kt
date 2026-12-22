@@ -108,7 +108,7 @@ fun PermissionsSettingsScreen(
                                 icon = AppIcons.Security,
                                 badgeColor = indigoAccent,
                                 title = "解除受限设置",
-                                subtitle = "侧载无法授权时前往应用信息放行",
+                                subtitle = null,
                                 trailingText = "应用信息",
                                 trailingColor = blueAccent,
                                 onClick = {
@@ -123,7 +123,7 @@ fun PermissionsSettingsScreen(
                             icon = AppIcons.Sms,
                             badgeColor = if (hasSmsPermission) statusGreen else statusAmber,
                             title = "短信读取权限",
-                            subtitle = "自动扫描并解析取件码短信",
+                            subtitle = null,
                             trailingText = if (hasSmsPermission) "已开启" else "去开启",
                             trailingColor = if (hasSmsPermission) statusGreen else blueAccent,
                             onClick = onRequestSmsPermission
@@ -133,7 +133,7 @@ fun PermissionsSettingsScreen(
                             icon = AppIcons.MarkEmailRead,
                             badgeColor = if (hasNotificationAccess) statusGreen else statusAmber,
                             title = "通知读取权限",
-                            subtitle = "本地读取主流快递与电商通知",
+                            subtitle = null,
                             trailingText = if (hasNotificationAccess) "已开启" else "去开启",
                             trailingColor = if (hasNotificationAccess) statusGreen else blueAccent,
                             onClick = onRequestNotificationAccess
@@ -159,23 +159,14 @@ fun PermissionsSettingsScreen(
                                     containerColor = blueAccent
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "监听系统短信通知",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(1.dp))
-                                    Text(
-                                        text = "补盲 5G 消息与服务信息",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = "监听系统短信通知",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             LiquidSwitch(
@@ -203,7 +194,7 @@ fun PermissionsSettingsScreen(
                             icon = AppIcons.NotificationsActive,
                             badgeColor = if (hasPostNotificationsPermission) statusGreen else statusAmber,
                             title = "通知权限",
-                            subtitle = "用于发送滞留提醒与实况通知",
+                            subtitle = null,
                             trailingText = if (hasPostNotificationsPermission) "已开启" else "去开启",
                             trailingColor = if (hasPostNotificationsPermission) statusGreen else blueAccent,
                             onClick = onRequestPostNotificationsPermission
@@ -214,7 +205,7 @@ fun PermissionsSettingsScreen(
                                 icon = AppIcons.AccessTime,
                                 badgeColor = if (canScheduleExactAlarms) statusGreen else statusAmber,
                                 title = "闹钟与提醒权限",
-                                subtitle = "确保每日定时提醒按时弹出",
+                                subtitle = null,
                                 trailingText = if (canScheduleExactAlarms) "已开启" else "去开启",
                                 trailingColor = if (canScheduleExactAlarms) statusGreen else blueAccent,
                                 onClick = onOpenExactAlarmSettings
@@ -237,7 +228,7 @@ fun PermissionsSettingsScreen(
                             icon = AppIcons.BatteryChargingFull,
                             badgeColor = if (isIgnoringBatteryOptimizations) tealAccent else statusAmber,
                             title = "允许后台高耗电",
-                            subtitle = "防止锁屏后停止后台刷新",
+                            subtitle = null,
                             trailingText = if (isIgnoringBatteryOptimizations) "已开启" else "去开启",
                             trailingColor = if (isIgnoringBatteryOptimizations) tealAccent else blueAccent,
                             onClick = onRequestIgnoreBatteryOptimizations
@@ -247,7 +238,7 @@ fun PermissionsSettingsScreen(
                             icon = AppIcons.PlayArrow,
                             badgeColor = if (settings.autoStartConfirmed || !needsOemAutoStart) tealAccent else blueAccent,
                             title = "允许自启动",
-                            subtitle = "防止重启或清理后失效",
+                            subtitle = null,
                             trailingText = if (settings.autoStartConfirmed || !needsOemAutoStart) "已设置" else "去开启",
                             trailingColor = if (settings.autoStartConfirmed || !needsOemAutoStart) tealAccent else blueAccent,
                             onClick = {
@@ -280,23 +271,14 @@ fun PermissionsSettingsScreen(
                                     containerColor = indigoAccent
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "在最近任务中隐藏",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(1.dp))
-                                    Text(
-                                        text = "建议先在多任务加锁后台",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Text(
+                                    text = "在最近任务中隐藏",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             LiquidSwitch(

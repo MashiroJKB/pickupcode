@@ -470,8 +470,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.8.3" }
-        }.getOrDefault("3.8.3")
+            info.versionName.orEmpty().ifBlank { "3.8.4" }
+        }.getOrDefault("3.8.4")
     }
 
     LaunchedEffect(openHomeSignal) {

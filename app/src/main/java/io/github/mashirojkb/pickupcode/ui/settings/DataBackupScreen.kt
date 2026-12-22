@@ -86,7 +86,7 @@ fun DataBackupScreen(
                             icon = AppIcons.CloudUpload,
                             badgeColor = blueAccent,
                             title = "导出备份文件",
-                            subtitle = "规则、设置与全部包裹记录",
+                            subtitle = null,
                             trailingText = "JSON",
                             trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             onClick = onExportBackup
@@ -96,7 +96,7 @@ fun DataBackupScreen(
                             icon = AppIcons.CloudDownload,
                             badgeColor = greenAccent,
                             title = "从备份文件恢复",
-                            subtitle = "选择本地 JSON 备份覆盖恢复",
+                            subtitle = null,
                             trailingText = null,
                             trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             onClick = onImportBackup
@@ -117,7 +117,7 @@ fun DataBackupScreen(
                             icon = AppIcons.DeleteSweep,
                             badgeColor = redAccent,
                             title = "清空历史包裹",
-                            subtitle = if (pickedUpCount > 0) "当前共 $pickedUpCount 条已取记录" else "暂无历史包裹记录",
+                            subtitle = null,
                             trailingText = if (pickedUpCount > 0) "清空" else null,
                             trailingColor = redAccent,
                             onClick = {

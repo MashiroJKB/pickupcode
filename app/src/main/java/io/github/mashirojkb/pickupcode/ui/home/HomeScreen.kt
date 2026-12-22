@@ -1206,76 +1206,76 @@ private fun HomeTopHeader(
         val subtitleStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
         val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-        AnimatedContent(
-            targetState = subtitleMode,
-            transitionSpec = { materialFadeThrough(durationMillis = 200) },
-            label = "home_header_subtitle_transition",
-            modifier = Modifier.padding(top = 4.dp)
-        ) { mode ->
-            when (mode) {
-                HomeSubtitleMode.SHARE_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    RollingCounterText(
-                        count = shareSelectedCount,
-                        prefix = "已选 ",
-                        suffix = " / $totalPending 件 · 点击卡片或「全选」",
-                        style = subtitleStyle,
-                        color = subtitleColor
-                    )
-                }
+        AnimatedVisibility(
+            visible = subtitleMode != HomeSubtitleMode.EMPTY,
+            enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+        ) {
+            AnimatedContent(
+                targetState = subtitleMode,
+                transitionSpec = { materialFadeThrough(durationMillis = 200) },
+                label = "home_header_subtitle_transition",
+                modifier = Modifier.padding(top = 4.dp)
+            ) { mode ->
+                when (mode) {
+                    HomeSubtitleMode.SHARE_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        RollingCounterText(
+                            count = shareSelectedCount,
+                            prefix = "已选 ",
+                            suffix = " / $totalPending 件",
+                            style = subtitleStyle,
+                            color = subtitleColor
+                        )
+                    }
 
-                HomeSubtitleMode.PICKUP_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    RollingCounterText(
-                        count = pickupSelectedCount,
-                        prefix = "已选 ",
-                        suffix = " / $totalPending 件 · 可底部操作或直接分享",
-                        style = subtitleStyle,
-                        color = subtitleColor
-                    )
-                }
+                    HomeSubtitleMode.PICKUP_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        RollingCounterText(
+                            count = pickupSelectedCount,
+                            prefix = "已选 ",
+                            suffix = " / $totalPending 件",
+                            style = subtitleStyle,
+                            color = subtitleColor
+                        )
+                    }
 
-                HomeSubtitleMode.SEARCH_FILTER -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    RollingCounterText(
-                        count = matchedPendingCount,
-                        prefix = "匹配 ",
-                        suffix = " / 共 $totalPending 件待取快递",
-                        style = subtitleStyle,
-                        color = subtitleColor
-                    )
-                }
+                    HomeSubtitleMode.SEARCH_FILTER -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        RollingCounterText(
+                            count = matchedPendingCount,
+                            prefix = "匹配 ",
+                            suffix = " / 共 $totalPending 件待取快递",
+                            style = subtitleStyle,
+                            color = subtitleColor
+                        )
+                    }
 
-                HomeSubtitleMode.PENDING_STATIONS -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    RollingCounterText(
-                        count = totalPending,
-                        prefix = "当前 ",
-                        suffix = " 件待取 · 分布在 ",
-                        style = subtitleStyle,
-                        color = subtitleColor
-                    )
-                    RollingCounterText(
-                        count = activeStationCount,
-                        suffix = " 个快递房",
-                        style = subtitleStyle,
-                        color = subtitleColor
-                    )
-                }
+                    HomeSubtitleMode.PENDING_STATIONS -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        RollingCounterText(
+                            count = totalPending,
+                            prefix = "当前 ",
+                            suffix = " 件待取 · 分布在 ",
+                            style = subtitleStyle,
+                            color = subtitleColor
+                        )
+                        RollingCounterText(
+                            count = activeStationCount,
+                            suffix = " 个快递房",
+                            style = subtitleStyle,
+                            color = subtitleColor
+                        )
+                    }
 
-                HomeSubtitleMode.PENDING_UNCLASSIFIED -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    RollingCounterText(
-                        count = totalPending,
-                        prefix = "当前 ",
-                        suffix = " 件待取 · 待分类快递房",
-                        style = subtitleStyle,
-                        color = subtitleColor
-                    )
-                }
+                    HomeSubtitleMode.PENDING_UNCLASSIFIED -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        RollingCounterText(
+                            count = totalPending,
+                            prefix = "当前 ",
+                            suffix = " 件待取 · 待分类快递房",
+                            style = subtitleStyle,
+                            color = subtitleColor
+                        )
+                    }
 
-                HomeSubtitleMode.EMPTY -> Text(
-                    text = "每次打开自动扫描最近 7 天取件短信",
-                    style = subtitleStyle,
-                    color = subtitleColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    HomeSubtitleMode.EMPTY -> Unit
+                }
             }
         }
 
@@ -1652,23 +1652,14 @@ private fun HistoryPackagesBannerCard(
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "历史包裹",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    softWrap = false,
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "取件记录永久保存 · 点击查看",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = "历史包裹",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                softWrap = false,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
         }
 
         Spacer(modifier = Modifier.width(10.dp))

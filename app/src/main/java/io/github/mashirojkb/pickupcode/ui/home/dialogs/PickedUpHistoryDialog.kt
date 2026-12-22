@@ -221,7 +221,7 @@ fun PickedUpHistoryDialog(
                             RollingCounterText(
                                 count = pickedUpItems.size,
                                 prefix = "共 ",
-                                suffix = " 件 · 永久保存",
+                                suffix = " 件",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
