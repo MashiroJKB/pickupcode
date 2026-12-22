@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">取件碼</string>
+    <string name="qs_tile_screenshot_ocr">截圖辨識取件碼</string>
+    <string name="qs_tile_album_ocr">相簿匯入取件碼</string>
     <string name="notification_listener_label">取件碼（通知取件碼辨識）</string>
     <string name="widget_standard_label">取件碼（4×4 全能）</string>
     <string name="widget_description">取件碼 · 4×4 全能桌面小工具（頂欄捷徑 + 下方雙欄獨立待取卡片）</string>

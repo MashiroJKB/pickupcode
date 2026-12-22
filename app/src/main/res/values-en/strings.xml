@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PickupCode</string>
+    <string name="qs_tile_screenshot_ocr">Screenshot OCR</string>
+    <string name="qs_tile_album_ocr">Import from Photos</string>
     <string name="notification_listener_label">PickupCode (Notification Parser)</string>
     <string name="widget_standard_label">PickupCode (4×4 All-in-One)</string>
     <string name="widget_description">PickupCode · 4×4 all-in-one widget (shortcut bar + two-column pending cards)</string>

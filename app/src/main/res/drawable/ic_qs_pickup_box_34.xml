@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 控制中心快捷磁贴专用纯白单色等距快递盒：顶面纯净实心，左立面右下角镂空标准 ITF-25「34」条形码彩蛋 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2.2L3.5,6.92L12,11.64L20.5,6.92L12,2.2Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M3,8.18V17.42L11.25,22V12.76L3,8.18ZM3.99,12.795L4.283,12.958L4.283,16.654L3.99,16.491ZM4.575,13.12L4.868,13.282L4.868,16.978L4.575,16.816ZM5.16,13.445L5.745,13.77L5.745,17.466L5.16,17.141ZM6.038,13.932L6.623,14.257L6.623,17.953L6.038,17.628ZM6.915,14.419L7.208,14.581L7.208,18.277L6.915,18.115ZM7.793,14.906L8.085,15.069L8.085,18.765L7.793,18.602ZM8.378,15.231L8.67,15.393L8.67,19.089L8.378,18.927ZM9.255,15.718L9.84,16.043L9.84,19.739L9.255,19.414ZM10.133,16.205L10.425,16.368L10.425,20.064L10.133,19.901Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M21,8.18L12.75,12.76V22L21,17.42V8.18Z" />
+</vector>

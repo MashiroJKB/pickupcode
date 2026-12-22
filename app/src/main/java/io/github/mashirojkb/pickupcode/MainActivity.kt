@@ -131,11 +131,13 @@ import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsTroubleshootDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.StationCountSetupDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.WidgetOnboardingGuideDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.AddDesktopWidgetDialog
+import io.github.mashirojkb.pickupcode.service.ScreenCaptureProjectionService
 import io.github.mashirojkb.pickupcode.ui.settings.AboutUpdateScreen
 import io.github.mashirojkb.pickupcode.ui.settings.AppIconPickerScreen
 import io.github.mashirojkb.pickupcode.ui.settings.AppearanceSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.DataBackupScreen
-import io.github.mashirojkb.pickupcode.ui.settings.NotificationBackgroundScreen
+import io.github.mashirojkb.pickupcode.ui.settings.NotificationsSettingsScreen
+import io.github.mashirojkb.pickupcode.ui.settings.PermissionsSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.RulesSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsSubPage
@@ -173,6 +175,7 @@ class MainActivity : ComponentActivity() {
 
     private var openHomeSignal by mutableIntStateOf(0)
     private var sharedImageUri by mutableStateOf<Uri?>(null)
+    private var sharedImageTempFilePath by mutableStateOf<String?>(null)
     private var sharedImageSignal by mutableIntStateOf(0)
     private var shortcutActionPending by mutableStateOf<String?>(null)
     private var shortcutPlatformPending by mutableStateOf<String?>(null)
@@ -210,8 +213,12 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     openHomeSignal = openHomeSignal,
                     sharedImageUri = sharedImageUri,
+                    sharedImageTempFilePath = sharedImageTempFilePath,
                     sharedImageSignal = sharedImageSignal,
-                    onConsumeSharedImage = { sharedImageUri = null },
+                    onConsumeSharedImage = {
+                        sharedImageUri = null
+                        sharedImageTempFilePath = null
+                    },
                     shortcutAction = shortcutActionPending,
                     shortcutPlatformType = shortcutPlatformPending,
                     shortcutSignal = shortcutSignal,
@@ -256,15 +263,22 @@ class MainActivity : ComponentActivity() {
     private fun dispatchIncomingSharedImage(incomingIntent: Intent?) {
         val uri = extractSharedImageUri(incomingIntent) ?: return
         sharedImageUri = uri
+        sharedImageTempFilePath = incomingIntent?.getStringExtra(
+            ScreenCaptureProjectionService.EXTRA_TEMP_CAPTURE_FILE
+        )
         sharedImageSignal++
         incomingIntent?.removeExtra(Intent.EXTRA_STREAM)
+        incomingIntent?.removeExtra(ScreenCaptureProjectionService.EXTRA_TEMP_CAPTURE_FILE)
     }
 
     private fun extractSharedImageUri(incomingIntent: Intent?): Uri? {
         if (incomingIntent == null) return null
-        if (incomingIntent.action != Intent.ACTION_SEND) return null
-        val mime = incomingIntent.type.orEmpty()
-        if (!mime.startsWith("image/")) return null
+        val isCaptured = incomingIntent.action == ScreenCaptureProjectionService.ACTION_PROCESS_CAPTURED_SCREENSHOT
+        if (!isCaptured) {
+            if (incomingIntent.action != Intent.ACTION_SEND) return null
+            val mime = incomingIntent.type.orEmpty()
+            if (!mime.startsWith("image/")) return null
+        }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             incomingIntent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         } else {
@@ -331,6 +345,7 @@ fun PickupMainApp(
     viewModel: PickupViewModel,
     openHomeSignal: Int = 0,
     sharedImageUri: Uri? = null,
+    sharedImageTempFilePath: String? = null,
     sharedImageSignal: Int = 0,
     onConsumeSharedImage: () -> Unit = {},
     shortcutAction: String? = null,
@@ -455,8 +470,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.8.2" }
-        }.getOrDefault("3.8.2")
+            info.versionName.orEmpty().ifBlank { "3.8.3" }
+        }.getOrDefault("3.8.3")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -654,8 +669,10 @@ fun PickupMainApp(
 
     LaunchedEffect(sharedImageSignal, sharedImageUri) {
         val uri = sharedImageUri ?: return@LaunchedEffect
+        val tempFilePath = sharedImageTempFilePath
         onConsumeSharedImage()
         if (!ScreenshotOcrHelper.isSupported) {
+            tempFilePath?.let { path -> runCatching { java.io.File(path).delete() } }
             viewModel.showToast("轻量版不含离线截图识别，请安装完整版")
             return@LaunchedEffect
         }
@@ -664,7 +681,9 @@ fun PickupMainApp(
             context = context,
             imageUri = uri
         ) { addedCount, _ ->
-            if (addedCount > 0) {
+            if (tempFilePath != null) {
+                runCatching { java.io.File(tempFilePath).delete() }
+            } else if (addedCount > 0) {
                 maybeDeleteScreenshotAfterOcr(uri)
             }
         }
@@ -772,32 +791,15 @@ fun PickupMainApp(
         showSmsOnboardingDialog = true
     }
 
-    val continueOnboardingAfterStationSetup: (Boolean) -> Unit = { showSubLocation ->
+    val continueOnboardingAfterStationSetup: (openCustomRules: Boolean) -> Unit = { openCustomRules ->
         showStationCountSetupDialog = false
-        if (showSubLocation) {
-            viewModel.setSubLocationGlobal(true)
-        }
-        if (awaitingPermissionsAfterStationSetup) {
-            awaitingPermissionsAfterStationSetup = false
-            val smsNow = checkSmsPermission(context)
-            val notifNow = PickupNotificationListenerService.isNotificationAccessEnabled(context)
-            hasSmsPermission = smsNow
-            hasNotificationAccess = notifNow
-            when {
-                !smsNow -> openPermissionOnboardingDialog(
-                    true,
-                    true,
-                    !notifNow && !latestSettings.notificationAccessPrompted
-                )
-                !notifNow && !latestSettings.notificationAccessPrompted -> openPermissionOnboardingDialog(
-                    true,
-                    false,
-                    true
-                )
-                !latestSettings.widgetOnboardingPrompted -> {
-                    showWidgetOnboardingGuideDialog = true
-                }
-            }
+        awaitingPermissionsAfterStationSetup = false
+        if (openCustomRules) {
+            viewModel.markWidgetOnboardingPrompted()
+            navigateToTab(AppTab.SETTINGS)
+            activeSettingsSubPageName = SettingsSubPage.RULES.name
+        } else if (!latestSettings.widgetOnboardingPrompted) {
+            showWidgetOnboardingGuideDialog = true
         }
     }
 
@@ -969,16 +971,10 @@ fun PickupMainApp(
         isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
         PickupLiveUpdateManager.applyExcludeFromRecents(context, settings.excludeFromRecents)
 
+        // 首次安装不再强制弹窗要求授权：仅引导设置快递房数量，权限改由首页「去授权」跳转「权限」页由用户自主开启
         when {
             !settings.stationCountPrompted -> {
-                awaitingPermissionsAfterStationSetup = true
                 showStationCountSetupDialog = true
-            }
-            !smsNow -> {
-                openPermissionOnboardingDialog(true, true, !notifNow && !settings.notificationAccessPrompted)
-            }
-            !notifNow && !settings.notificationAccessPrompted -> {
-                openPermissionOnboardingDialog(true, false, true)
             }
             !settings.widgetOnboardingPrompted -> {
                 showWidgetOnboardingGuideDialog = true
@@ -1452,7 +1448,11 @@ fun PickupMainApp(
                                                         shareSelectedIds + item.id
                                                     }
                                                 },
-                                                onRequestSmsPermission = requestSmsPermissions,
+                                                hasAnyRecognitionPermission = hasSmsPermission || hasNotificationAccess,
+                                                onOpenPermissionsSettings = {
+                                                    navigateToTab(AppTab.SETTINGS)
+                                                    activeSettingsSubPageName = SettingsSubPage.PERMISSIONS.name
+                                                },
                                                 onQuickAddClick = {
                                                     quickAddTargetStation = null
                                                     showAddOrPasteDialog = true
@@ -1476,14 +1476,7 @@ fun PickupMainApp(
 
                                         AppTab.SETTINGS -> {
                                             SettingsScreen(
-                                                settings = settings,
-                                                hasSmsPermission = hasSmsPermission,
-                                                hasNotificationAccess = hasNotificationAccess,
-                                                canPostPromotedNotifications = canPostPromotedNotifications,
-                                                activeAppIconStyle = activeAppIconStyle,
                                                 appVersionName = appVersionName,
-                                                onRequestSmsPermission = requestSmsPermissions,
-                                                onRequestNotificationAccess = requestNotificationAccess,
                                                 onOpenSubPage = { subPage ->
                                                     activeSettingsSubPageName = subPage.name
                                                 },
@@ -1638,16 +1631,17 @@ fun PickupMainApp(
                         onBack = { activeSettingsSubPageName = null }
                     )
                 }
-                SettingsSubPage.NOTIFICATION_BACKGROUND -> {
-                    NotificationBackgroundScreen(
+                SettingsSubPage.NOTIFICATIONS -> {
+                    NotificationsSettingsScreen(
                         settings = settings,
-                        hasNotificationAccess = hasNotificationAccess,
-                        hasPostNotificationsPermission = hasPostNotificationsPermission,
                         canPostPromotedNotifications = canPostPromotedNotifications,
-                        canScheduleExactAlarms = canScheduleExactAlarms,
-                        isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
                         isLiveUpdateActive = isLiveUpdateActive,
-                        onRequestNotificationAccess = requestNotificationAccess,
+                        onToggleOverdueAlertEnabled = { enabled ->
+                            viewModel.setOverdueAlertEnabled(context, enabled)
+                        },
+                        onSelectOverdueAlertDays = { days ->
+                            viewModel.setOverdueAlertDays(context, days)
+                        },
                         onToggleLiveUpdateEnabled = { enabled ->
                             viewModel.setLiveUpdateEnabled(context, enabled)
                             if (enabled && !hasPostNotificationsPermission) {
@@ -1663,9 +1657,6 @@ fun PickupMainApp(
                         onToggleLiveUpdateLockscreenPersistent = { enabled ->
                             viewModel.setLiveUpdateLockscreenPersistent(context, enabled)
                         },
-                        onToggleExcludeFromRecents = { exclude ->
-                            viewModel.setExcludeFromRecents(context, exclude)
-                        },
                         onToggleLiveUpdateManualPreview = {
                             if (!isLiveUpdateActive && !hasPostNotificationsPermission) {
                                 requestPostNotificationsPermission()
@@ -1679,10 +1670,24 @@ fun PickupMainApp(
                                 )
                             }
                         },
-                        onRequestPostNotificationsPermission = requestPostNotificationsPermission,
                         onOpenPromotedNotificationSettings = {
                             PickupLiveUpdateManager.openPromotedNotificationSettings(context)
                         },
+                        onBack = { activeSettingsSubPageName = null }
+                    )
+                }
+                SettingsSubPage.PERMISSIONS -> {
+                    PermissionsSettingsScreen(
+                        settings = settings,
+                        hasSmsPermission = hasSmsPermission,
+                        hasNotificationAccess = hasNotificationAccess,
+                        hasPostNotificationsPermission = hasPostNotificationsPermission,
+                        canScheduleExactAlarms = canScheduleExactAlarms,
+                        isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+                        onRequestSmsPermission = requestSmsPermissions,
+                        onRequestNotificationAccess = requestNotificationAccess,
+                        onToggleIncludeSmsAppNotifications = viewModel::setIncludeSmsAppNotifications,
+                        onRequestPostNotificationsPermission = requestPostNotificationsPermission,
                         onOpenExactAlarmSettings = {
                             PickupLiveUpdateManager.openExactAlarmSettings(context)
                         },
@@ -1695,13 +1700,10 @@ fun PickupMainApp(
                         onConfirmAutoStartDone = {
                             viewModel.setAutoStartConfirmed(true)
                         },
-                        onToggleOverdueAlertEnabled = { enabled ->
-                            viewModel.setOverdueAlertEnabled(context, enabled)
+                        onToggleExcludeFromRecents = { exclude ->
+                            viewModel.setExcludeFromRecents(context, exclude)
                         },
-                        onSelectOverdueAlertDays = { days ->
-                            viewModel.setOverdueAlertDays(context, days)
-                        },
-                        onToggleIncludeSmsAppNotifications = viewModel::setIncludeSmsAppNotifications,
+                        onFeedbackMessage = viewModel::showToast,
                         onBack = { activeSettingsSubPageName = null }
                     )
                 }
@@ -1966,31 +1968,20 @@ fun PickupMainApp(
         )
     }
 
-    // 6. 新安装基础配置弹窗（快递房初始化 + 二级位置显示可选项）
+    // 6. 新安装基础配置弹窗（只保留输入快递房数量，填入后可选默认规则或自定义规则）
     if (showStationCountSetupDialog) {
         StationCountSetupDialog(
-            initialShowSubLocation = settings.showSubLocationGlobal,
-            onDismiss = { showSubLocation ->
+            onDismiss = {
                 viewModel.markStationCountPrompted()
-                continueOnboardingAfterStationSetup(showSubLocation)
+                continueOnboardingAfterStationSetup(false)
             },
-            onConfirmCount = { count, showSubLocation ->
+            onSelectDefaultRules = { count ->
                 viewModel.configureInitialStationCount(count)
-                continueOnboardingAfterStationSetup(showSubLocation)
+                continueOnboardingAfterStationSetup(false)
             },
-            onSelectCampusTemplate = { showSubLocation ->
-                viewModel.applyStationRulesPreset(
-                    presetName = "校园多快递房模板",
-                    rules = SettingsDataStore.campusPresetStationRules()
-                )
-                continueOnboardingAfterStationSetup(showSubLocation)
-            },
-            onSelectCommunityTemplate = { showSubLocation ->
-                viewModel.applyStationRulesPreset(
-                    presetName = "小区多驿站通用模板",
-                    rules = SettingsDataStore.communityPresetStationRules()
-                )
-                continueOnboardingAfterStationSetup(showSubLocation)
+            onSelectCustomRules = { count ->
+                viewModel.configureInitialStationCount(count)
+                continueOnboardingAfterStationSetup(true)
             }
         )
     }

@@ -135,6 +135,7 @@ private fun PreviewHomeContent(
                 identityCodeOrder = settings.identityCodeOrder,
                 isTabActive = true,
                 hasSmsPermission = hasSmsPermission,
+                hasAnyRecognitionPermission = hasSmsPermission,
                 onEnterShareMode = {},
                 onConfirmShare = {},
                 onExitShareMode = {},
@@ -142,7 +143,7 @@ private fun PreviewHomeContent(
                 onToggleSelectAllForPickup = {},
                 onClearPickupSelection = {},
                 onToggleShareItem = {},
-                onRequestSmsPermission = {},
+                onOpenPermissionsSettings = {},
                 onQuickAddClick = {},
                 onQuickAddToStation = {},
                 onToggleSelectItem = {},
@@ -165,11 +166,7 @@ private fun PreviewSettingsContent(
     PickupCodeTheme {
         LiquidGlassBackdrop {
             SettingsScreen(
-                settings = PreviewFixtures.settings,
-                hasSmsPermission = hasSmsPermission,
-                hasNotificationAccess = hasNotificationAccess,
-                onRequestSmsPermission = {},
-                onRequestNotificationAccess = {},
+                appVersionName = "3.8.3",
                 onOpenSubPage = {}
             )
         }

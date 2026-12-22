@@ -30,7 +30,7 @@
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg?v=2" /><img src="docs/btn-github-light.svg?v=2" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg?v=2" /><img src="docs/btn-lanzou-light.svg?v=2" alt="蓝奏云下载（提取码 43tf）" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg?v=2" /><img src="docs/btn-obtainium-light.svg?v=2" alt="Obtainium 追更" height="40" /></picture></a>
   </p>
 
-  <p><b>蓝奏云提取码：</b><code>43tf</code>&nbsp;&nbsp;·&nbsp;&nbsp;完整版（含离线 OCR）与轻量版双包可选</p>
+  <p><b>蓝奏云提取码：</b><code>43tf</code>&nbsp;&nbsp;·&nbsp;&nbsp;提供标准版（含离线 OCR）与 <code>lite</code> 轻量版</p>
 
   <p>
     <a href="#为什么选择取件码">方案对比</a> ·
@@ -43,7 +43,7 @@
 </div>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/cover.png?v=3.8.1" alt="取件码 PickupCode 封面预览" width="100%" />
+  <img src="docs/screenshots/cover.png?v=3.8.3" alt="取件码 PickupCode 封面预览" width="100%" />
 </p>
 
 平时买快递，取件码散落在短信、App 通知和各家物流页里，走到货架前打开官方客户端还得先看开屏广告。**「取件码」只管取件码**。支持自定义校园、小区或写字楼的快递房规则，在本地汇总短信、通知和离线截图里的取件码，用桌面小组件一眼看码核销，不接入广告或统计 SDK。
@@ -56,13 +56,13 @@
 | **开屏广告与推送** | **无广告、无开屏，也不发营销推送** | 带开屏广告、营销弹窗和种草信息流 |
 | **多源取件码聚合** | **短信 + 白名单通知 + 离线 RapidOCR 截图**三路合一 | 仅限自家平台包裹，跨平台割裂 |
 | **桌面小组件体验** | **7 款固定尺寸**（双列 / 单列 / 快捷栏），免疫国产 ROM 变形 | 样式固定，多以推广入口为主 |
-| **体积与版本自由** | **完整版 + 轻量版**双包可选，MIT + NO CLAUDE（MITNC-1.0） | 动辄 150~300 MB+ |
+| **体积与版本自由** | **标准版 + `lite` 轻量版**双包可选，MIT + NO CLAUDE（MITNC-1.0） | 动辄 150~300 MB+ |
 
 > [!IMPORTANT]
-> **物理断网级离线安全**：本项目绝不申请 `INTERNET` 联网权限，也不索取定位或相册存储权限。[`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) 仅声明本地短信读取（`READ_SMS` / `RECEIVE_SMS`）与纯本地实况通知、定时闹钟及忽略电池优化所需权限。可选的白名单通知读取与内嵌 RapidOCR（PP-OCRv4）离线截图识码均 **100% 在本机运行**，所有数据绝不上传云端。
+> **物理断网级离线安全**：本项目绝不申请 `INTERNET` 联网权限，也不索取定位或相册存储权限。首次安装无强制授权弹窗，所有权限收归「设置 → 权限」页由用户按需自主开关。[`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) 仅声明本地短信读取（`READ_SMS` / `RECEIVE_SMS`）与纯本地实况通知、单帧截屏、定时闹钟及忽略电池优化所需权限。可选的白名单通知读取与内嵌 RapidOCR（PP-OCRv4）离线截图识码均 **100% 在本机运行**，所有数据绝不上传云端。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/permissions.png?v=3.8.1" alt="极简权限与零联网声明" width="92%" />
+  <img src="docs/screenshots/permissions.png?v=3.8.3" alt="极简权限与零联网声明" width="92%" />
 </p>
 
 ## 核心功能
@@ -70,15 +70,15 @@
 ### 1. 三路自动解析与快递房分组
 
 - **短信自动扫描与三级解析**：扫描最近 7 天快递短信，经过负向拦截、显式标签与弱语境识别三级流水线，过滤普通验证码和营销推广，也能排除在途通知与带 `-` 的驿站门牌号。支持拆分一信多码与复合区域码，兼容拼多多亮灯取货服务站短信，并按规则自动归入对应快递房。
-- **白名单通知合并（可选）**：仅按内置白名单本地读取快递与电商 App 通知（覆盖拼多多与菜鸟、淘宝与京东，并支持顺丰、小红书和得物等 11 家平台及受控微信服务通知），并与短信取件码自动合并去重。还可在设置中按需开启「监听系统短信通知」补盲 5G 消息/服务信息，或开启「收到已取通知自动核销」。
-- **离线截图识码（RapidOCR PP-OCRv4）**：支持「+ 添加取件码 → 截图识别」（零相册权限）或截完图直接「分享 → 取件码」：
+- **白名单通知合并（可选）**：仅按内置白名单本地读取快递与电商 App 通知（覆盖拼多多与菜鸟、淘宝与京东，并支持顺丰、小红书和得物等 11 家平台及受控微信服务通知），并与短信取件码自动合并去重。还可在「设置 → 权限」按需开启「监听系统短信通知」补盲 5G 消息/服务信息，或在识别规则中开启「收到已取通知自动核销」。
+- **离线截图识码（RapidOCR PP-OCRv4）**：支持下拉控制中心「**截屏识别取件码**」单帧截屏直识、「**相册导入取件码**」、「+ 添加取件码 → 截图识别」（零相册权限）或截完图直接「分享 → 取件码」：
   - 版面强锚点引擎自动定位菜鸟详情页顶部商品栏，屏蔽隐私小号分机与带区号打码手机号，并按卡片边界分桶拆分多包裹截图。
   - 内置商品标题清洗器自动剥离促销与平台前缀并拼接多行标题。再次识码会自动更新自动生成的备注，手动改过的备注则保留不覆盖。
   - 可在设置页开启「**识别后自动删除原图**」。
-- **智能归类、超期预警与核销**：首页卡片、编辑弹窗和历史记录都能完整换行显示商品备注，支持超期滞留本地标红预警（默认 3 天，可自定义）。支持「自动添加新驿站」与「误合并快递房手动规则拆分」，待分类包裹提供逐条一键归类，核销时支持整房「一键已取」、批量勾选（点选后顶栏固定）或长按快捷操作。
+- **柜号/货架二级位置、超期预警与核销**：支持在取件码前展示柜号或货架分区前缀，并按二级位置（`1–9` → `A–Z` → 其他）自然排序，可全局或按快递房单独开关（首页、小组件、分享长图同步生效）。首页卡片、编辑弹窗和历史记录完整换行显示商品备注，支持超期滞留本地标红预警（置顶于「设置 → 通知」，默认 3 天可调）。支持「自动添加新驿站」与「误合并快递房手动规则拆分」，待分类包裹提供逐条一键归类，核销时支持整房「一键已取」、批量勾选（点选后顶栏固定）或长按快捷操作。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/home-light-dark.png?v=3.8.1" alt="首页主界面浅色与深色模式对比" width="92%" />
+  <img src="docs/screenshots/home-light-dark.png?v=3.8.3" alt="首页主界面浅色与深色模式对比" width="92%" />
 </p>
 
 ### 2. 7 款固定尺寸桌面小组件
@@ -90,16 +90,17 @@
 - **固定大图标快捷栏**：`4×1` 快捷栏、`3×1` 快捷栏（仅保留平台直达大图标）
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/widgets-4x4-4x2.png?v=3.8.1" alt="多尺寸桌面小组件预览" width="92%" />
+  <img src="docs/screenshots/widgets-4x4-4x2.png?v=3.8.3" alt="多尺寸桌面小组件预览" width="92%" />
 </p>
 
 ### 3. 15 路主流平台快捷入口直达
 
 - 首页与桌面小组件内置 **15 路**直达入口：身份码与取件码支持菜鸟（APP 及身份码）和淘宝（身份码及待收货），也覆盖拼多多（取件码及待收货）与京东（身份码及订单）。订单直达另接入抖音（含极速版）和小红书，并包含得物与唯品会，以及 B 站会员购、快手（含极速版）和美团。全部入口均支持在设置页自由开关与长按拖动排序，全端实时同步。
 - 身份码与取件码入口统一采用纯矢量极简条形码角标区分，也可在设置页开启「**共用原图标**」一键隐藏角标。
+- **下拉控制中心双快捷磁贴（Quick Settings Tiles）**：提供「**截屏识别取件码**」与「**相册导入取件码**」两枚控制中心快捷方式，采用专属无顶缺口 + 左立面「34」条形码单色快递盒图标。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/shortcuts.png?v=3.8.1" alt="平台快捷入口与自定义排序" width="92%" />
+  <img src="docs/screenshots/shortcuts.png?v=3.8.3" alt="平台快捷入口、控制中心双磁贴与极简设置目录" width="92%" />
 </p>
 
 ### 4. 63 款艺术大师纯矢量图标与每日轮换
@@ -114,7 +115,7 @@
 ### 5. Android 16 灵动岛 / 实况通知与后台防杀
 
 - **定时提醒与锁屏常驻**：支持上岛的系统自动呈现「**灵动岛**」，未开放上岛的系统自动降级为「**实况通知**」。默认开启每日定时（`17:30 ～ 22:00`，支持自定义与跨午夜时段）与锁屏常驻，也可切换「有件常驻」。状态栏胶囊显示 `N件待取`，通知栏小图标同步当前自定义应用图标风格，展开极简汇总 `X个快递房 · Y个待取`，点击直达 App（不放核销按钮防误触），全部取完自动消失。
-- **轻量后台防杀与前置引导**：平时不占用后台内存，仅在收到新短信/通知或到点时触发刷新。开启实况通知或通知读取前内置两步后台保活引导，设置页同时提供「在最近任务中隐藏」「允许后台高耗电」「允许自启动」快捷跳转。
+- **轻量后台防杀与独立权限页**：平时不占用后台内存，仅在收到新短信/通知或到点时触发刷新。「设置 → 权限」集中收拢取件码识别（未授短信时置顶「解除受限设置」、短信读取、通知读取与监听系统短信通知）、通知权限、精准定时、允许后台高耗电、允许自启动与在最近任务中隐藏，按需开启互不干扰。
 
 **各系统 / ROM 实况上岛兼容性**
 
@@ -128,12 +129,12 @@
 
 ### 6. 二级分类设置与本地全量备份（支持三语）
 
-- **清晰二级设置与三语切换**：收拢为「外观与布局」「识别与规则」「通知与后台保活」「数据与备份」「关于与更新」5 大入口，内置 **简体中文 / 繁體中文 / English** 应用内即时切换（含全量 63 款大师图标画廊、桌面小组件与实况通知），支持一键开关**冬日圣诞主题**（轻量飘雪、底栏圣诞帽与空状态圣诞树），并提供一键添加桌面组件引导、桌面长按快捷方式（App Shortcuts）配置与下拉控制中心快捷磁贴（Quick Settings Tile）。
-- **零权限本地全量 JSON 备份**：基于系统 SAF 文件选择器导出或恢复 `pickupcode-backup-YYYYMMDD.json`（不额外申请存储权限），包含快递房规则与屏蔽词，连同全部偏好及待取和历史包裹一并保留，换机或后续跨版本升级前可一键留底。
-- **开箱预设与规则分享**：内置「校园多快递房 / 小区多驿站」开箱预设模板，支持自定义关键词与屏蔽误识别词，并提供误合并规则拆分和可解释模拟测试。配好规则后可导出纯文本口令或本地二维码，发给家人、室友或同事扫码导入。
+- **极简一级设置与三语切换**：收拢为「外观与布局」「识别与规则」「通知」「权限」「数据与备份」「关于与更新」6 大入口（一级目录移除多余注释文本，仅保留版本号），内置 **简体中文 / 繁體中文 / English** 应用内即时切换（含全量 63 款大师图标画廊、桌面小组件、二级位置胶囊与控制中心磁贴），支持一键开关**冬日圣诞主题**、桌面组件添加引导与桌面长按快捷方式（App Shortcuts）配置。
+- **零权限本地全量 JSON 备份**：基于系统 SAF 文件选择器导出或恢复 `pickupcode-backup-YYYYMMDD.json`（不额外申请存储权限），包含快递房规则、二级位置开关与屏蔽词，连同全部偏好及待取和历史包裹一并保留，换机或后续跨版本升级前可一键留底。
+- **极简首装与规则分享**：首次安装仅需输入快递房数量即可选择「默认规则」或直达「自定义规则」，无强制权限弹窗打扰；支持自定义关键词与屏蔽误识别词、误合并规则拆分和可解释模拟测试，配好规则后可导出纯文本口令或本地二维码扫码导入。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/settings-rules.png?v=3.8.1" alt="设置页显示与操作及自定义识别规则" width="92%" />
+  <img src="docs/screenshots/settings-rules.png?v=3.8.3" alt="自定义识别规则与离线截图识码" width="92%" />
 </p>
 
 示例规则口令格式：
@@ -148,22 +149,24 @@
 - 已取包裹永久保存在本地「**历史包裹**」中，完整展示商品备注，支持按取件码、商品备注或快递房搜索，随时一键恢复或清空。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/share-poster.png?v=3.8.1" alt="隐私脱敏代取分享长图" width="92%" />
+  <img src="docs/screenshots/share-poster.png?v=3.8.3" alt="隐私脱敏代取分享长图" width="92%" />
 </p>
 
 ## 安装与更新
 
-### 版本选择
+### 版本选择与安装包命名区别
 
-| 版本 | 当前安装包 | 体积 | 特性说明 |
+安装包仅通过 `-lite` 后缀区分精简版本，标准版不带额外后缀：
+
+| 版本 | 当前安装包 | 体积 | 区别与特性说明 |
 | :--- | :--- | :--- | :--- |
-| **完整版（推荐）** | `pickupcode-v3.8.2-full.apk` | 约 34.3 MB | 内含离线 RapidOCR 截图识码、63 款大师图标与 15 路快捷入口，支持柜号/货架二级位置显示、全端三语、冬日圣诞主题、本地 JSON 备份及 Android 16 灵动岛/实况通知（适配 16 KB 内存页） |
-| **轻量版** | `pickupcode-v3.8.2-lite.apk` | 约 3.95 MB | 移除离线 OCR 引擎，体积小巧，其余功能与完整版保持完全同步（支持短信与通知识码、二级位置显示、全端三语、冬日圣诞主题、本地 JSON 备份及灵动岛/实况通知） |
+| **标准版（推荐）** | `pickupcode-v3.8.3.apk` | 约 34.3 MB | **内含离线 RapidOCR 截图识码**、控制中心截屏/相册双磁贴、63 款大师图标与 15 路快捷入口，支持柜号/货架二级位置显示、全端三语、冬日圣诞主题、本地 JSON 备份及 Android 16 灵动岛/实况通知（适配 16 KB 内存页） |
+| **轻量版（`lite`）** | `pickupcode-v3.8.3-lite.apk` | 约 3.95 MB | **不含离线 OCR 截图识码引擎**，安装包更小巧；其余功能与标准版完全一致（短信与通知识码、二级位置显示、全端三语、冬日圣诞主题、本地 JSON 备份及灵动岛/实况通知） |
 
 ### 下载与追更渠道
 
 - **手动下载**：前往 [GitHub Releases](https://github.com/MashiroJKB/pickupcode/releases) 或 [蓝奏云网盘](https://mashirojk.lanzoub.com/b00ctlhpta)（提取码 `43tf`）。应用内设置页也提供双渠道直达入口。
-- **Obtainium 自动追更**：已安装 [Obtainium](https://github.com/ImranR98/Obtainium) 的用户可点此 [**一键导入本仓库**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D)（默认匹配完整版主包，如需仅追踪轻量版，在导入后的「APK 过滤正则」中填入 `lite` 即可）。
+- **Obtainium 自动追更**：已安装 [Obtainium](https://github.com/ImranR98/Obtainium) 的用户可点此 [**一键导入本仓库**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D)（默认匹配标准版 `pickupcode-v*.apk`，如需仅追踪轻量版，在导入后的「APK 过滤正则」中填入 `lite` 即可）。
 - **系统要求**：Android 10（API 29）及以上。
 
 > [!TIP]
@@ -171,15 +174,15 @@
 
 ## 常见问题
 
-### 完整版和轻量版怎么选？可以互相覆盖安装吗？
+### 标准版和 `lite` 轻量版怎么选？可以互相覆盖安装吗？
 
-- 日常只靠短信/App 通知收码、在意安装包体积，选 **3.9 MB 轻量版**即可。经常在拼多多/淘宝/微信里看到取件码截图需要本地识码，选 **完整版**。
+- 日常只靠短信/App 通知收码、在意安装包体积，选 **3.95 MB `lite` 轻量版**即可。经常在拼多多/淘宝/微信里看到取件码截图需要本地识码，选 **标准版**。
 - 同大版本（3.x 系列）下两个版本签名与包名一致，**支持直接互相覆盖安装**，本地已保存的取件码、历史记录与快递房规则数据不会丢失。后续 **v4.0.0** 计划切换正式签名，升级前请先在「设置 → 数据与备份」导出 JSON 备份，安装新版后一键导入即可完整还原。
 
 ### 给了短信权限还是读不到短信怎么办？
 
 - **小米 / 澎湃 OS**：需额外前往系统「应用信息 → 权限管理 → 其他权限 → 通知类短信」设为「始终允许」。
-- **5G 消息 / 服务信息（网络短信）**：部分无发件人号码的网络短信不走系统传统短信库，可在系统短信设置中关闭「5G 消息 / 服务信息」，或在 App「设置 → 通知与后台保活」开启通知读取及「监听系统短信通知」作为补盲。
+- **5G 消息 / 服务信息（网络短信）**：部分无发件人号码的网络短信不走系统传统短信库，可在系统短信设置中关闭「5G 消息 / 服务信息」，或在 App「设置 → 权限」开启「通知读取权限」与「监听系统短信通知」作为补盲。
 
 ### 有快递短信没识别出来，或者误识别了验证码怎么办？
 
@@ -188,7 +191,7 @@
 
 ### 锁屏或后台收到新短信时，小组件/实况通知没有自动刷新？
 
-- 国产 ROM 默认会限制后台自启与后台耗电。请在 App 设置页依次开启「**允许后台高耗电**」与「**允许自启动**」，并在多任务界面给应用加锁。
+- 国产 ROM 默认会限制后台自启与后台耗电。请在 App「设置 → 权限」中依次开启「**允许后台高耗电**」与「**允许自启动**」，并在多任务界面给应用加锁。
 
 ## 开发与贡献
 

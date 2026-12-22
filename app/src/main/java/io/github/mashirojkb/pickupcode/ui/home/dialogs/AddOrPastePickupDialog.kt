@@ -107,6 +107,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -508,6 +509,7 @@ fun AddOrPastePickupDialog(
                                     text = "正在本地离线识别截图…",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -515,6 +517,7 @@ fun AddOrPastePickupDialog(
                                     text = "纯本地识别，图片不会上传",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
                                     maxLines = 2
                                 )
                             } else {
@@ -531,15 +534,17 @@ fun AddOrPastePickupDialog(
                                     },
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(modifier = Modifier.height(5.dp))
                                 Text(
-                                    text = "本地识别快递截图，也可从相册直接分享导入",
+                                    text = "支持离线识图与相册直接分享导入",
                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2
                                 )
                             }
                         }

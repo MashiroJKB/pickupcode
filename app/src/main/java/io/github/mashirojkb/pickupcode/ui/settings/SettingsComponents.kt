@@ -162,7 +162,8 @@ enum class SettingsSubPage(
 ) {
     APPEARANCE("外观与布局"),
     RULES("识别与规则"),
-    NOTIFICATION_BACKGROUND("通知与后台保活"),
+    NOTIFICATIONS("通知"),
+    PERMISSIONS("权限"),
     DATA_BACKUP("数据与备份"),
     ABOUT_UPDATE("关于与更新")
 }

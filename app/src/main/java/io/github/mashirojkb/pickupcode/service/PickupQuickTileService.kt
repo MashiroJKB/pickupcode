@@ -2,27 +2,32 @@ package io.github.mashirojkb.pickupcode.service
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import io.github.mashirojkb.pickupcode.MainActivity
+import io.github.mashirojkb.pickupcode.R
+import io.github.mashirojkb.pickupcode.util.AppLocalizer
 import io.github.mashirojkb.pickupcode.util.AppShortcutsManager
 import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
 
 /**
- * 下拉控制中心快捷磁贴（Quick Settings Tile）：
- * - full 版点击一键呼出本地离线截图识码；
- * - lite 版点击一键打开快速添加取件码。
+ * 控制中心快捷磁贴：相册导入取件码
+ * - 保留原类名以兼容已固定磁贴的用户，图标统一采用无顶面缺口 + 左立面「34」条形码单色图标。
+ * - 完整版直接拉起系统相册选图器进行离线 OCR 识别；轻量版优雅降级至快速添加取件码。
  */
 class PickupQuickTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        val lang = AppLocalizer.getCachedLanguage(this)
         qsTile?.apply {
             state = Tile.STATE_INACTIVE
-            label = if (ScreenshotOcrHelper.isSupported) "截图识码" else "添加取件码"
+            icon = Icon.createWithResource(this@PickupQuickTileService, R.drawable.ic_qs_pickup_box_34)
+            label = AppLocalizer.translate("相册导入取件码", lang)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                subtitle = "取件码"
+                subtitle = AppLocalizer.translate("取件码", lang)
             }
             updateTile()
         }

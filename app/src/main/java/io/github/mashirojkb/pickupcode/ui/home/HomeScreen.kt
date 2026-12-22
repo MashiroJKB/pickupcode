@@ -115,6 +115,8 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import io.github.mashirojkb.pickupcode.util.AppLanguage
+import io.github.mashirojkb.pickupcode.util.LocalAppLanguage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -156,6 +158,7 @@ fun HomeScreen(
     isTabActive: Boolean = true,
     christmasThemeEnabled: Boolean = false,
     hasSmsPermission: Boolean,
+    hasAnyRecognitionPermission: Boolean = hasSmsPermission,
     supportsScreenshotOcr: Boolean = true,
     onEnterShareMode: () -> Unit,
     onConfirmShare: () -> Unit,
@@ -164,7 +167,7 @@ fun HomeScreen(
     onToggleSelectAllForPickup: () -> Unit,
     onClearPickupSelection: () -> Unit,
     onToggleShareItem: (PickupItemEntity) -> Unit,
-    onRequestSmsPermission: () -> Unit,
+    onOpenPermissionsSettings: () -> Unit,
     onQuickAddClick: () -> Unit,
     onQuickAddToStation: (Int) -> Unit,
     onToggleSelectItem: (PickupItemEntity) -> Unit,
@@ -425,7 +428,7 @@ fun HomeScreen(
                 HomeTopHeader(
                     totalPending = pendingCount,
                     activeStationCount = activeStationCount,
-                    hasSmsPermission = hasSmsPermission,
+                    hasAnyRecognitionPermission = hasAnyRecognitionPermission,
                     hasStationGroups = isDataReady && pendingCount > 0,
                     enableStationCollapse = effectiveCollapseEnabled,
                     areAllStationsCollapsed = areAllStationsCollapsed,
@@ -452,7 +455,7 @@ fun HomeScreen(
                     isShareSelectionMode = isShareSelectionMode,
                     shareSelectedCount = activeShareSelectedCount,
                     onEnterShareMode = onEnterShareMode,
-                    onRequestSmsPermission = onRequestSmsPermission,
+                    onOpenPermissionsSettings = onOpenPermissionsSettings,
                     isDark = isDark
                 )
             }
@@ -501,10 +504,10 @@ fun HomeScreen(
                                         )
                                     } else {
                                         EmptyPickupStateCard(
-                                            hasSmsPermission = hasSmsPermission,
+                                            hasAnyRecognitionPermission = hasAnyRecognitionPermission,
                                             supportsScreenshotOcr = supportsScreenshotOcr,
                                             christmasThemeEnabled = christmasThemeEnabled,
-                                            onRequestSmsPermission = onRequestSmsPermission,
+                                            onOpenPermissionsSettings = onOpenPermissionsSettings,
                                             onQuickAddClick = onQuickAddClick,
                                             onOpenSmsTroubleshoot = onOpenSmsTroubleshoot
                                         )
@@ -859,7 +862,7 @@ private fun PinnedHomeSelectionBar(
 private fun HomeTopHeader(
     totalPending: Int,
     activeStationCount: Int,
-    hasSmsPermission: Boolean,
+    hasAnyRecognitionPermission: Boolean,
     hasStationGroups: Boolean,
     enableStationCollapse: Boolean,
     areAllStationsCollapsed: Boolean,
@@ -873,7 +876,7 @@ private fun HomeTopHeader(
     isShareSelectionMode: Boolean,
     shareSelectedCount: Int,
     onEnterShareMode: () -> Unit,
-    onRequestSmsPermission: () -> Unit,
+    onOpenPermissionsSettings: () -> Unit,
     isDark: Boolean
 ) {
     val haptic = LocalHapticFeedback.current
@@ -907,10 +910,14 @@ private fun HomeTopHeader(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val fontScale = LocalDensity.current.fontScale
+            val appLanguage = LocalAppLanguage.current
             val showCollapseToggle = hasStationGroups && enableStationCollapse
-            // 按实际可用宽度与系统字体缩放自适应分享按钮文案，彻底杜绝窄屏或大字号下「分享取件码」末字裁切
+            val useIconOnlyCollapse = !hasAnyRecognitionPermission ||
+                (appLanguage == AppLanguage.EN && maxWidth < 430.dp)
+            // 按实际可用宽度、语言与系统字体缩放自适应分享按钮文案，彻底杜绝窄屏或英文下右侧按钮裁切
             val useCompactShareLabel = (showCollapseToggle && (maxWidth < 344.dp || fontScale > 1.06f)) ||
-                (!hasSmsPermission && maxWidth < 380.dp)
+                (!hasAnyRecognitionPermission && maxWidth < 380.dp) ||
+                appLanguage == AppLanguage.EN
             val headerPillBg = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
             val headerPillBorder = if (isDark) {
                 Color.White.copy(alpha = 0.10f)
@@ -949,7 +956,7 @@ private fun HomeTopHeader(
                                 modifier = Modifier.semantics { heading() }
                             )
                             AnimatedVisibility(
-                                visible = !hasSmsPermission,
+                                visible = !hasAnyRecognitionPermission,
                                 enter = expandHorizontally(
                                     expandFrom = Alignment.Start,
                                     clip = true,
@@ -969,7 +976,7 @@ private fun HomeTopHeader(
                                         modifier = Modifier
                                             .background(statusAmber.copy(alpha = if (isDark) 0.18f else 0.14f), AppleCorners.PillShape)
                                             .clip(AppleCorners.PillShape)
-                                            .appleBounceClick(pressedScale = 0.95f, onClick = onRequestSmsPermission)
+                                            .appleBounceClick(pressedScale = 0.95f, onClick = onOpenPermissionsSettings)
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     ) {
                                         Box(
@@ -980,7 +987,7 @@ private fun HomeTopHeader(
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "授权短信",
+                                            text = "去授权",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = statusAmber,
                                             softWrap = false,
@@ -1073,7 +1080,7 @@ private fun HomeTopHeader(
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            if (hasSmsPermission) {
+                                            if (!useIconOnlyCollapse) {
                                                 LiquidGlassCapsuleButton(
                                                     onClick = {
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1471,10 +1478,10 @@ private fun ForwardArrowIcon(
 
 @Composable
 private fun EmptyPickupStateCard(
-    hasSmsPermission: Boolean,
+    hasAnyRecognitionPermission: Boolean,
     supportsScreenshotOcr: Boolean = true,
     christmasThemeEnabled: Boolean = false,
-    onRequestSmsPermission: () -> Unit,
+    onOpenPermissionsSettings: () -> Unit,
     onQuickAddClick: () -> Unit,
     onOpenSmsTroubleshoot: () -> Unit
 ) {
@@ -1538,10 +1545,10 @@ private fun EmptyPickupStateCard(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = if (hasSmsPermission) {
+            text = if (hasAnyRecognitionPermission) {
                 "打开应用自动扫描最近 7 天取件短信"
             } else {
-                "授予短信权限后自动识别最近 7 天取件码"
+                "按需开启短信或通知权限后可自动识别取件码"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1551,14 +1558,14 @@ private fun EmptyPickupStateCard(
         Spacer(modifier = Modifier.height(18.dp))
 
         LiquidGlassCapsuleButton(
-            onClick = if (hasSmsPermission) onQuickAddClick else onRequestSmsPermission,
+            onClick = if (hasAnyRecognitionPermission) onQuickAddClick else onOpenPermissionsSettings,
             containerColor = MaterialTheme.colorScheme.primary,
             borderColor = Color.Transparent,
             height = 42.dp,
             horizontalPadding = 20.dp
         ) {
             Icon(
-                imageVector = if (hasSmsPermission) AppIcons.Add else AppIcons.Security,
+                imageVector = if (hasAnyRecognitionPermission) AppIcons.Add else AppIcons.Security,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier.size(18.dp)
@@ -1566,7 +1573,7 @@ private fun EmptyPickupStateCard(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = when {
-                    !hasSmsPermission -> "授权短信读取"
+                    !hasAnyRecognitionPermission -> "去授权"
                     supportsScreenshotOcr -> "截图 / 手动添加"
                     else -> "手动添加取件码"
                 },

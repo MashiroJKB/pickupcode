@@ -30,7 +30,7 @@
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg?v=2" /><img src="docs/btn-github-light.svg?v=2" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg?v=2" /><img src="docs/btn-lanzou-light.svg?v=2" alt="Lanzou Cloud (Code: 43tf)" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg?v=2" /><img src="docs/btn-obtainium-light.svg?v=2" alt="Track with Obtainium" height="40" /></picture></a>
   </p>
 
-  <p><b>Lanzou Passcode:</b> <code>43tf</code>&nbsp;&nbsp;·&nbsp;&nbsp;Available in Full (with offline OCR) &amp; Lite editions</p>
+  <p><b>Lanzou Passcode:</b> <code>43tf</code>&nbsp;&nbsp;·&nbsp;&nbsp;Standard (with offline OCR) &amp; <code>lite</code> editions available</p>
 
   <p>
     <a href="#why-pickupcode">Comparison</a> ·
@@ -43,7 +43,7 @@
 </div>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/cover.png?v=3.8.1" alt="PickupCode Preview" width="100%" />
+  <img src="docs/screenshots/en/cover.png?v=3.8.3" alt="PickupCode Preview" width="100%" />
 </p>
 
 Parcel pickup codes are scattered across SMS messages, courier notifications, and shopping apps — and opening official courier apps at the pickup counter means sitting through splash ads. **PickupCode does one job cleanly**: it aggregates pickup codes from SMS, notifications, and offline screenshots locally on your device, groups them by customizable pickup stations (campus, residential, or office), and lets you check them off right from your home screen with zero ads or trackers.
@@ -56,13 +56,13 @@ Parcel pickup codes are scattered across SMS messages, courier notifications, an
 | **Ads & Push Noise** | **Zero ads, zero splash screens, zero marketing push** | Splash ads, pop-ups & feed recommendations |
 | **Multi-Source Parsing** | **SMS + Whitelisted Notifications + Offline RapidOCR** | Locked to a single carrier/platform |
 | **Home Screen Widgets** | **7 fixed-size layouts** (dual / single / shortcut bar), immune to OEM distortion | Fixed promo-heavy widgets |
-| **Size & Editions** | **Full + Lite** editions, MIT + NO CLAUDE (MITNC-1.0) | 150–300 MB+ bloat |
+| **Size & Editions** | **Standard + `lite`** editions, MIT + NO CLAUDE (MITNC-1.0) | 150–300 MB+ bloat |
 
 > [!IMPORTANT]
-> **Physically Offline Privacy**: PickupCode never declares `INTERNET`, location, or photo-gallery storage permissions. [`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) only requests local SMS reading (`READ_SMS` / `RECEIVE_SMS`) plus local notifications, exact alarms, and optional battery optimization exemption. Optional whitelisted notification reading and embedded RapidOCR (PP-OCRv4) screenshot scanning run **100% on-device**.
+> **Physically Offline Privacy**: PickupCode never declares `INTERNET`, location, or photo-gallery storage permissions. First-run setup has zero forced permission popups—every optional permission lives in **Settings → Permissions** under your full control. [`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) only requests local SMS reading (`READ_SMS` / `RECEIVE_SMS`) plus local notifications, one-shot screen capture, exact alarms, and optional battery optimization exemption. Optional whitelisted notification reading and embedded RapidOCR (PP-OCRv4) scanning run **100% on-device**.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/permissions.png?v=3.8.1" alt="Minimal Permissions and Zero Network Guarantee" width="92%" />
+  <img src="docs/screenshots/en/permissions.png?v=3.8.3" alt="Minimal Permissions and Zero Network Guarantee" width="92%" />
 </p>
 
 ## Key Features
@@ -70,14 +70,14 @@ Parcel pickup codes are scattered across SMS messages, courier notifications, an
 ### 1. Three-Source Parsing & Smart Station Grouping
 
 - **3-Stage SMS Pipeline**: Automatically scans pickup SMS from the past 7 days through negative filtering, explicit tag matching, and weak-context heuristics. Filters out OTPs, promos, in-transit updates, and hyphenated street numbers while splitting multi-code messages and supporting composite shelf codes and Pinduoduo light-up pickup stations.
-- **Whitelisted Notification Merge (Optional)**: Locally parses notifications from major Chinese courier & shopping apps (Pinduoduo, Cainiao, Taobao, JD, SF Express, REDnote, Poizon, Vipshop, Bilibili, Kuaishou, Meituan, and controlled WeChat service notices) and deduplicates them against SMS. Optionally enable **SMS App Notification Fallback** for 5G RCS messages or **Auto-Complete on Pickup Confirmation**.
-- **Offline Screenshot OCR (RapidOCR PP-OCRv4)**: Pick a screenshot via Android's zero-permission Photo Picker or share directly from your gallery:
+- **Whitelisted Notification Merge (Optional)**: Locally parses notifications from major Chinese courier & shopping apps (Pinduoduo, Cainiao, Taobao, JD, SF Express, REDnote, Poizon, Vipshop, Bilibili, Kuaishou, Meituan, and controlled WeChat service notices) and deduplicates them against SMS. Optionally enable **Listen to SMS App Notifications** under *Settings → Permissions* for 5G RCS messages or **Auto-Complete on Pickup Confirmation** under *Parsing & Rules*.
+- **Offline Screenshot OCR (RapidOCR PP-OCRv4)**: Trigger one-shot capture via the **Screenshot OCR** Quick Settings tile, import directly via **Import from Photos** tile or Android's zero-permission Photo Picker, or share straight from your gallery:
   - Layout-aware anchor parser extracts item titles from Cainiao detail screens, strips promo prefixes and masked phone numbers, and splits multi-parcel screenshots by card boundaries.
   - Re-scanning updates auto-extracted remarks while preserving manually edited remarks, with an optional **Auto-Delete Screenshot After OCR** prompt.
-- **Overdue Alerts & Fast Completion**: Full multi-line item remarks on cards and history, local overdue highlighting (default 3 days), automatic new station creation, manual split for merged stations, one-tap station completion, and a pinned top bar during multi-selection.
+- **Locker/Shelf Sub-Location, Overdue Alerts & Fast Completion**: Optional sub-location prefixes (`Locker #2`, `Zone A`, `Shelf #3`) with two-level natural sorting (`1–9` → `A–Z`), toggleable globally or per station across home cards, widgets, and share cards. Full multi-line item remarks on cards and history, local overdue highlighting (placed at the top of *Settings → Notifications*), automatic new station creation, manual split for merged stations, one-tap station completion, and a pinned top bar during multi-selection.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/home-light-dark.png?v=3.8.1" alt="Light and Dark Home Screen" width="92%" />
+  <img src="docs/screenshots/en/home-light-dark.png?v=3.8.3" alt="Light and Dark Home Screen" width="92%" />
 </p>
 
 ### 2. 7 Fixed-Size Home Screen Widgets
@@ -89,16 +89,17 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 - **Shortcut Bars**: `4×1` and `3×1` quick-launch platform icon bars
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/widgets-4x4-4x2.png?v=3.8.1" alt="Home Screen Widgets Preview" width="92%" />
+  <img src="docs/screenshots/en/widgets-4x4-4x2.png?v=3.8.3" alt="Home Screen Widgets Preview" width="92%" />
 </p>
 
 ### 3. 15 Quick-Launch Platform Shortcuts
 
 - Built-in **15 deep-link shortcuts** synced across the home screen and widgets: ID/pickup codes & orders for Cainiao, Taobao, Pinduoduo, and JD, plus order pages for Douyin (incl. Lite), REDnote, Poizon, Vipshop, Bilibili Mall, Kuaishou (incl. Lite), and Meituan. Toggle or long-press drag to reorder freely.
 - Unified pure-vector corner barcode badges distinguish ID/pickup code entries from order links, with a toggle to display original clean icons.
+- **Dual Quick Settings Tiles**: Pull down your notification shade for **Screenshot OCR** (one-shot capture & scan) and **Import from Photos**, styled with a custom monochrome parcel-box icon featuring the hidden `"34"` ITF-25 barcode easter egg.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/shortcuts.png?v=3.8.1" alt="Platform Shortcuts and Reordering" width="92%" />
+  <img src="docs/screenshots/en/shortcuts.png?v=3.8.3" alt="Quick Settings Tiles, Settings Menu, and Platform Shortcuts" width="92%" />
 </p>
 
 ### 4. 63 Pure-Vector Artist App Icons & Daily Rotation
@@ -107,13 +108,13 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 - Optional **Daily Random Rotation** switches to a fresh icon on your first launch each day with zero background service overhead.
 
 <p align="center">
-  <img src="docs/screenshots/app-icons.png" alt="63 Pure-Vector Artist App Icons" width="100%" />
+  <img src="docs/screenshots/en/app-icons.png?v=3.8.3" alt="63 Pure-Vector Artist App Icons" width="100%" />
 </p>
 
 ### 5. Android 16 Live Updates & Lightweight Keep-Alive
 
 - **Scheduled Reminders & Lockscreen Persistence**: Displays as a status-bar Live Island pill on supported Android 16+ ROMs and gracefully falls back to a silent persistent notification elsewhere. Syncs notification icon style with your active app icon, defaults to daily `17:30–22:00` (customizable) or Always-While-Pending, and clears automatically once all parcels are picked up.
-- **Event-Driven Background Control**: Zero idle background polling. Built-in two-step keep-alive guide (Ignore Battery Optimizations + Auto-Start) and Hide-from-Recents toggle.
+- **Event-Driven Background Control & Dedicated Permissions Hub**: Zero idle background polling. *Settings → Permissions* lists Pickup Code Parsing (Restricted Settings unlock shown at the top until SMS permission is granted, SMS Read, Notification Access, and SMS App Notification Fallback), Notifications, Exact Alarms, Ignore Battery Optimizations, Auto-Start, and Hide from Recents in one transparent page.
 
 | OS / ROM | Live Update Support | Notes |
 | :--- | :--- | :--- |
@@ -125,12 +126,12 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 
 ### 6. Structured Settings, Trilingual UI, Local JSON Backup & QR Rules
 
-- **Clean Sub-Page Settings, Trilingual UI & Winter Theme**: Organized into 5 sub-pages (*Appearance & Layout*, *Parsing & Rules*, *Notifications & Keep-Alive*, *Data & Backup*, *About & Updates*), with instant in-app switching across **简体中文 / 繁體中文 / English** (including all 63 artist icon names/styles, widgets, and notifications), a toggleable **Winter Christmas Theme** (lightweight snowfall, Santa-hat action button, and vector empty-state tree), plus App Shortcuts and Quick Settings Tile support.
-- **Zero-Permission Local JSON Backup**: Export and restore `pickupcode-backup-YYYYMMDD.json` via Android's Storage Access Framework (SAF) with no storage permissions — backing up station rules, ignored tokens, preferences, and all pending/archived parcels.
-- **Presets & QR Rule Sharing**: Built-in Campus and Community station presets, parser simulator with stage explanations, and one-tap text token or local QR code export/import.
+- **Clean Sub-Page Settings, Trilingual UI & Winter Theme**: Organized into 6 clean sub-pages (*Appearance & Layout*, *Parsing & Rules*, *Notifications*, *Permissions*, *Data & Backup*, *About & Updates* — with zero clutter text on the top-level menu beyond the version number), instant in-app switching across **简体中文 / 繁體中文 / English** (covering all 63 artist icons, widgets, sub-location tags, and QS tiles), a toggleable **Winter Christmas Theme**, and App Shortcuts configuration.
+- **Zero-Permission Local JSON Backup**: Export and restore `pickupcode-backup-YYYYMMDD.json` via Android's Storage Access Framework (SAF) with no storage permissions — backing up station rules, sub-location toggles, ignored tokens, preferences, and all pending/archived parcels.
+- **Streamlined First Run & QR Rule Sharing**: Fresh installs simply ask for your station count and let you choose **Default Rules** or jump straight into **Custom Rules** without forced permission dialogs. Includes a parser simulator and one-tap text token or local QR code rule sharing.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/settings-rules.png?v=3.8.1" alt="Settings and Custom Parsing Rules" width="92%" />
+  <img src="docs/screenshots/en/settings-rules.png?v=3.8.3" alt="Settings and Custom Parsing Rules" width="92%" />
 </p>
 
 ### 7. Privacy-Safe Proxy Pickup Image & Parcel History
@@ -139,22 +140,24 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 - Picked-up parcels are permanently archived locally in **History** with full search and one-tap restore.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MashiroJKB/pickupcode/main/docs/screenshots/share-poster.png?v=3.8.1" alt="Privacy-Safe Share Image" width="92%" />
+  <img src="docs/screenshots/en/share-poster.png?v=3.8.3" alt="Privacy-Safe Share Image" width="92%" />
 </p>
 
 ## Installation & Updates
 
-### Editions
+### Editions & APK Naming
 
-| Edition | APK Filename | Size | Highlights |
+Only the lightweight build carries the `-lite` suffix; the standard APK has no edition suffix:
+
+| Edition | APK Filename | Size | Differences & Highlights |
 | :--- | :--- | :--- | :--- |
-| **Full (Recommended)** | `pickupcode-v3.8.2-full.apk` | ~34.3 MB | Embedded offline RapidOCR (16 KB page-aligned), 63 vector icons, 15 shortcuts, locker/shelf sub-location prefix, full trilingual UI, Winter Christmas Theme, local JSON backup & Android 16 Live Updates |
-| **Lite** | `pickupcode-v3.8.2-lite.apk` | ~3.95 MB | Excludes offline OCR engine for minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, full trilingual UI, Winter Christmas Theme, JSON backup & Live Updates |
+| **Standard (Recommended)** | `pickupcode-v3.8.3.apk` | ~34.3 MB | **Includes embedded offline RapidOCR** (16 KB page-aligned), dual QS OCR tiles, 63 vector icons, 15 shortcuts, locker/shelf sub-location prefix, full trilingual UI, Winter Christmas Theme, local JSON backup & Android 16 Live Updates |
+| **Lite (`lite`)** | `pickupcode-v3.8.3-lite.apk` | ~3.95 MB | **Excludes offline OCR engine** for a minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, full trilingual UI, Winter Christmas Theme, JSON backup & Live Updates |
 
 ### Download Channels
 
 - **Direct Download**: [GitHub Releases](https://github.com/MashiroJKB/pickupcode/releases) or [Lanzou Cloud](https://mashirojk.lanzoub.com/b00ctlhpta) (passcode `43tf`).
-- **Obtainium**: [**Add to Obtainium**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D) (tracks Full by default; set APK filter regex to `lite` to track Lite).
+- **Obtainium**: [**Add to Obtainium**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D) (tracks Standard `pickupcode-v*.apk` by default; set APK filter regex to `lite` to track Lite).
 - **Requirement**: Android 10 (API 29) or higher.
 
 > [!TIP]
@@ -162,19 +165,19 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 
 ## FAQ
 
-### Full vs. Lite — can I upgrade between them?
+### Standard vs. `lite` — can I upgrade between them?
 
-- Choose **Lite (~3.9 MB)** if you only rely on SMS/notifications, or **Full (~34.2 MB)** if you also scan parcel screenshots offline.
+- Choose **`lite` (~3.95 MB)** if you only rely on SMS/notifications, or **Standard (~34.3 MB)** if you also scan parcel screenshots offline.
 - Within the 3.x series, both editions share the same package ID and signing key and can be installed directly over each other without losing data. Upcoming **v4.0.0** will migrate to a formal release keystore — export a JSON backup under *Settings → Data & Backup* before upgrading to v4.0.0.
 
 ### Granted SMS permission but messages are still missed?
 
 - **Xiaomi / HyperOS**: Also enable *App Info → Permissions → Other permissions → Service SMS → Always allow*.
-- **5G RCS / Carrier Service Messages**: Disable 5G/Service messages in your Messages app, or enable *Notification Access* and *SMS App Notification Fallback* in *Settings → Notifications & Keep-Alive*.
+- **5G RCS / Carrier Service Messages**: Disable 5G/Service messages in your Messages app, or enable both *Notification Access* and *Listen to SMS App Notifications* under *Settings → Permissions*.
 
 ### Background refresh pauses when the screen is locked?
 
-- Follow *Settings → Notifications & Keep-Alive* to enable **Ignore Battery Optimizations** and **Allow Auto-Start**, and lock PickupCode in your Recents screen.
+- Open *Settings → Permissions* to enable **Ignore Battery Optimizations** and **Allow Auto-Start**, and lock PickupCode in your Recents screen.
 
 ## Development
 

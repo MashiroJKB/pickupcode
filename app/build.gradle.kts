@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 36
-        versionCode = 111
-        versionName = "3.8.2"
+        versionCode = 112
+        versionName = "3.8.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -101,14 +101,15 @@ androidComponents {
             "禁止修改 applicationId 或为 flavor 添加 applicationIdSuffix！"
         }
         val edition = variant.flavorName.orEmpty().ifBlank { "full" }
-        val verName = android.defaultConfig.versionName ?: "3.8.2"
+        val suffix = if (edition == "lite") "-lite" else ""
+        val verName = android.defaultConfig.versionName ?: "3.8.3"
         val isRelease = variant.buildType == "release"
         variant.outputs.forEach { output ->
             val impl = output as? com.android.build.api.variant.impl.VariantOutputImpl
             if (impl != null) {
                 impl.outputFileName.set(
-                    if (isRelease) "pickupcode-v$verName-$edition.apk"
-                    else "pickupcode-v$verName-$edition-debug.apk"
+                    if (isRelease) "pickupcode-v$verName$suffix.apk"
+                    else "pickupcode-v$verName$suffix-debug.apk"
                 )
             }
         }
