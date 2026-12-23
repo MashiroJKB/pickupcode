@@ -11,6 +11,7 @@ import io.github.mashirojkb.pickupcode.data.local.PickupDao
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.data.parser.ParsedPickupResult
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.util.OcrRecognizedLine
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,116 @@ class PickupRepository(
 
     val allItemsFlow: Flow<List<PickupItemEntity>> = pickupDao.observeAllItems()
     val settingsFlow: Flow<AppSettings> = settingsDataStore.settingsFlow
+
+    /**
+     * 截图 OCR 预解析（不立即写库）：
+     * - 完成规则匹配与可选自动建站；
+     * - 当局部截图无驿站名且用户仅配置了 1 个快递房时，直接自动归入该唯一快递房；
+     * - 当用户配置了多个快递房且仍存在无驿站名条目时，交由上层展示目标快递房确认弹窗或兜底归类。
+     */
+    suspend fun prepareScreenshotParsedItems(
+        rawText: String,
+        preferredStationNumber: Int? = null,
+        ocrLines: List<OcrRecognizedLine> = emptyList()
+    ): Pair<List<ParsedPickupResult>, List<StationRule>> = withContext(Dispatchers.IO) {
+        val settingsSnapshot = settingsDataStore.settingsFlow.first()
+        var stationRules = settingsSnapshot.stationRules
+        val excludedCodeTokens = settingsSnapshot.excludedCodeTokens
+
+        val parsedList = PickupMessageParser.parseScreenshot(
+            rawText = rawText,
+            stationRules = stationRules,
+            excludedCodeTokens = excludedCodeTokens,
+            ocrLines = ocrLines
+        )
+        if (parsedList.isEmpty()) return@withContext emptyList<ParsedPickupResult>() to stationRules
+
+        val stationResolvedList = if (preferredStationNumber == null && settingsSnapshot.autoAddNewStation) {
+            parsedList.map { parsed ->
+                if (parsed.stationNumber > 0) {
+                    parsed
+                } else {
+                    val candidate = PickupMessageParser.extractNewStationCandidate(parsed.rawMessage, stationRules)
+                    if (candidate != null) {
+                        val existingMatch = PickupMessageParser.matchStation(candidate.displayName, stationRules)
+                        if (existingMatch.first > 0) {
+                            parsed.copy(
+                                stationNumber = existingMatch.first,
+                                stationRawName = existingMatch.second
+                            )
+                        } else {
+                            val newStationNum = settingsDataStore.addStationRule(
+                                customName = candidate.displayName,
+                                badgeNumber = null,
+                                initialKeywords = candidate.keywords
+                            )
+                            stationRules = settingsDataStore.settingsFlow.first().stationRules
+                            parsed.copy(
+                                stationNumber = newStationNum,
+                                stationRawName = candidate.displayName
+                            )
+                        }
+                    } else {
+                        parsed
+                    }
+                }
+            }
+        } else {
+            parsedList
+        }
+
+        val finalList = when {
+            preferredStationNumber != null -> stationResolvedList.map { parsed ->
+                parsed.copy(
+                    stationNumber = preferredStationNumber.coerceIn(0, 100),
+                    stationRawName = PickupItemEntity.STATION_MANUAL_LOCK_TAG
+                )
+            }
+            stationRules.size == 1 -> {
+                val onlyStation = stationRules.first()
+                stationResolvedList.map { parsed ->
+                    if (parsed.stationNumber > 0) parsed
+                    else parsed.copy(
+                        stationNumber = onlyStation.stationNumber,
+                        stationRawName = onlyStation.displayName
+                    )
+                }
+            }
+            else -> stationResolvedList
+        }
+
+        finalList to stationRules
+    }
+
+    /**
+     * 将已完成目标快递房确认（或预解析）的截图取件码批量写入本地数据库
+     */
+    suspend fun ingestPreparedScreenshotItems(
+        items: List<ParsedPickupResult>,
+        messageTimestamp: Long = System.currentTimeMillis(),
+        forcePreferredStation: Boolean = false
+    ): Int = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext 0
+        val effectiveItems = if (forcePreferredStation) {
+            items.map { parsed ->
+                if (parsed.stationNumber > 0) {
+                    parsed.copy(stationRawName = PickupItemEntity.STATION_MANUAL_LOCK_TAG)
+                } else {
+                    parsed
+                }
+            }
+        } else {
+            items
+        }
+        persistParsedPickupResults(
+            effectiveParsedList = effectiveItems,
+            source = PickupItemEntity.SOURCE_MANUAL,
+            effectiveSender = "screenshot_ocr",
+            messageTimestamp = messageTimestamp,
+            forcePreferredStation = forcePreferredStation,
+            allowOverwriteAutoRemark = true
+        )
+    }
 
     /**
      * 解析并入库一条原始短信，自动排除已取快递，返回新增或合并更新的记录数
@@ -148,79 +259,101 @@ class PickupRepository(
             senderOrPackage
         }
 
-        ingestMutex.withLock {
-            var affectedCount = 0
-            val windowStart = minOf(messageTimestamp, System.currentTimeMillis()) - RETENTION_SEVEN_DAYS_MILLIS
-            val normalizedRawMessage = effectiveParsedList.firstOrNull()?.rawMessage.orEmpty()
-            val sameSmsRows = if (normalizedRawMessage.isNotEmpty()) {
-                pickupDao.findByRawMessageAndCreatedAt(
-                    rawMessage = normalizedRawMessage,
-                    createdAt = messageTimestamp
-                )
-            } else {
-                emptyList()
-            }
+        return@withContext persistParsedPickupResults(
+            effectiveParsedList = effectiveParsedList,
+            source = source,
+            effectiveSender = effectiveSender,
+            messageTimestamp = messageTimestamp,
+            forcePreferredStation = preferredStationNumber != null,
+            allowOverwriteAutoRemark = senderOrPackage == "screenshot_ocr"
+        )
+    }
 
-            for (parsed in effectiveParsedList) {
-                val recentCandidates = pickupDao.findRecentByCode(
-                    code = parsed.code,
-                    sinceTimestamp = windowStart
-                )
+    private suspend fun persistParsedPickupResults(
+        effectiveParsedList: List<ParsedPickupResult>,
+        source: String,
+        effectiveSender: String,
+        messageTimestamp: Long,
+        forcePreferredStation: Boolean,
+        allowOverwriteAutoRemark: Boolean
+    ): Int = ingestMutex.withLock {
+        var affectedCount = 0
+        val windowStart = minOf(messageTimestamp, System.currentTimeMillis()) - RETENTION_SEVEN_DAYS_MILLIS
+        val normalizedRawMessage = effectiveParsedList.firstOrNull()?.rawMessage.orEmpty()
+        val sameSmsRows = if (normalizedRawMessage.isNotEmpty()) {
+            pickupDao.findByRawMessageAndCreatedAt(
+                rawMessage = normalizedRawMessage,
+                createdAt = messageTimestamp
+            )
+        } else {
+            emptyList()
+        }
 
-                val matchedExisting = resolveDuplicateMatch(
-                    recentCandidates = recentCandidates,
+        for (parsed in effectiveParsedList) {
+            val recentCandidates = pickupDao.findRecentByCode(
+                code = parsed.code,
+                sinceTimestamp = windowStart
+            )
+
+            val matchedExisting = resolveDuplicateMatch(
+                recentCandidates = recentCandidates,
+                parsedStationNumber = parsed.stationNumber,
+                messageTimestamp = messageTimestamp
+            )
+
+            if (matchedExisting != null) {
+                // 核心规则：若该取件码已被标记为「已取件」且本次短信并非取件后的新包裹，自动跳过排除，绝不重新恢复为待取
+                if (matchedExisting.isPickedUp) {
+                    continue
+                }
+
+                val merged = mergeExistingWithParsed(
+                    existing = matchedExisting,
                     parsedStationNumber = parsed.stationNumber,
-                    messageTimestamp = messageTimestamp
-                )
-
-                if (matchedExisting != null) {
-                    // 核心规则：若该取件码已被标记为「已取件」且本次短信并非取件后的新包裹，自动跳过排除，绝不重新恢复为待取
-                    if (matchedExisting.isPickedUp) {
-                        continue
+                    parsedStationRawName = parsed.stationRawName,
+                    parsedProductName = parsed.productName,
+                    parsedRawMessage = parsed.rawMessage,
+                    parsedSource = source,
+                    forcePreferredStation = forcePreferredStation,
+                    allowOverwriteAutoRemark = allowOverwriteAutoRemark
+                ).let { updated ->
+                    if (updated.expressCompany.isBlank() && parsed.courierName.isNotBlank()) {
+                        updated.copy(expressCompany = parsed.courierName)
+                    } else {
+                        updated
                     }
-
-                    val merged = mergeExistingWithParsed(
-                        existing = matchedExisting,
-                        parsedStationNumber = parsed.stationNumber,
-                        parsedStationRawName = parsed.stationRawName,
-                        parsedProductName = parsed.productName,
-                        parsedRawMessage = parsed.rawMessage,
-                        parsedSource = source,
-                        forcePreferredStation = preferredStationNumber != null,
-                        allowOverwriteAutoRemark = senderOrPackage == "screenshot_ocr"
-                    )
-                    if (merged != matchedExisting) {
-                        pickupDao.update(merged)
-                        affectedCount++
-                    }
-                } else {
-                    // 若同一条原始短信（同正文且同时间戳）的所有取件码记录均已入库（例如用户手动修改了其中某条取件码），
-                    // 不再将修改前的旧码重复复活入库
-                    if (sameSmsRows.size >= effectiveParsedList.size) {
-                        continue
-                    }
-                    pickupDao.insert(
-                        PickupItemEntity(
-                            code = parsed.code,
-                            stationNumber = parsed.stationNumber,
-                            stationRawName = parsed.stationRawName,
-                            expressCompany = "",
-                            productName = parsed.productName,
-                            isCustomRemark = false,
-                            rawMessage = parsed.rawMessage,
-                            source = source,
-                            senderOrPackage = effectiveSender,
-                            isPickedUp = false,
-                            pickedUpAt = null,
-                            createdAt = messageTimestamp,
-                            updatedAt = System.currentTimeMillis()
-                        )
-                    )
+                }
+                if (merged != matchedExisting) {
+                    pickupDao.update(merged)
                     affectedCount++
                 }
+            } else {
+                // 若同一条原始短信（同正文且同时间戳）的所有取件码记录均已入库（例如用户手动修改了其中某条取件码），
+                // 不再将修改前的旧码重复复活入库
+                if (sameSmsRows.size >= effectiveParsedList.size) {
+                    continue
+                }
+                pickupDao.insert(
+                    PickupItemEntity(
+                        code = parsed.code,
+                        stationNumber = parsed.stationNumber,
+                        stationRawName = parsed.stationRawName,
+                        expressCompany = parsed.courierName,
+                        productName = parsed.productName,
+                        isCustomRemark = false,
+                        rawMessage = parsed.rawMessage,
+                        source = source,
+                        senderOrPackage = effectiveSender,
+                        isPickedUp = false,
+                        pickedUpAt = null,
+                        createdAt = messageTimestamp,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                affectedCount++
             }
-            affectedCount
         }
+        affectedCount
     }
 
     /**

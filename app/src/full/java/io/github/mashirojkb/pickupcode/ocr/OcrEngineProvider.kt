@@ -2,7 +2,11 @@ package io.github.mashirojkb.pickupcode.ocr
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.Rect
 import android.net.Uri
 import io.github.hzkitty.RapidOCR
 import io.github.hzkitty.entity.OcrConfig
@@ -18,17 +22,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlin.math.max
-import kotlin.math.roundToInt
+import kotlin.math.min
 
 /**
  * full 完整版离线截图 OCR 实现（RapidOCR PP-OCRv4 + ONNX Runtime，关闭方向分类 Cls 模型以提速并减包）
  */
 private object RapidOcrEngine : OcrEngine {
 
-    private const val MAX_IMAGE_EDGE_PX = 1080
-    private const val DET_MAX_SIDE_LEN = 960
+    private const val MAX_IMAGE_EDGE_PX = 1920
+    private const val DET_MAX_SIDE_LEN = 1440
     private const val REC_BATCH_SIZE = 6
+    private const val CROP_EDGE_PADDING_PX = 24
+
+    private data class PreparedOcrBitmap(
+        val bitmap: Bitmap,
+        val contentWidth: Int,
+        val contentHeight: Int,
+        val padPx: Int
+    )
 
     override val isSupported: Boolean = true
     override val editionLabel: String = "完整版"
@@ -96,7 +107,8 @@ private object RapidOcrEngine : OcrEngine {
     ): ScreenshotOcrResult = withContext(Dispatchers.Default) {
         val appContext = context.applicationContext
         val startNs = System.nanoTime()
-        val bitmap = decodeScaledSoftwareBitmap(appContext, imageUri)
+        val prepared = decodeScaledSoftwareBitmap(appContext, imageUri)
+        val bitmap = prepared.bitmap
         try {
             val ocrResult = engineMutex.withLock {
                 val engine = engineInstance ?: RapidOCR.create(appContext, buildFastOcrConfig()).also {
@@ -105,8 +117,12 @@ private object RapidOcrEngine : OcrEngine {
                 engine.run(bitmap, fastRunParam)
             }
             val recList = ocrResult?.recRes.orEmpty()
-            val blocks = recList.mapNotNull(::toTextBlock)
-            val recognizedLines = ScreenshotOcrHelper.assembleBlocksToLines(blocks, imageHeight = bitmap.height)
+            val blocks = recList.mapNotNull { rec -> toTextBlock(rec, prepared.padPx) }
+            val recognizedLines = ScreenshotOcrHelper.assembleBlocksToLines(
+                blocks = blocks,
+                imageHeight = prepared.contentHeight,
+                imageWidth = prepared.contentWidth
+            )
             val assembled = recognizedLines.joinToString("\n") { it.text }.trim().ifBlank {
                 ocrResult?.strRes.orEmpty().trim()
             }
@@ -124,24 +140,51 @@ private object RapidOcrEngine : OcrEngine {
         }
     }
 
-    private fun decodeScaledSoftwareBitmap(context: Context, imageUri: Uri): Bitmap {
+    private fun decodeScaledSoftwareBitmap(context: Context, imageUri: Uri): PreparedOcrBitmap {
         val source = ImageDecoder.createSource(context.contentResolver, imageUri)
-        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        var isSmallOrCropped = false
+        val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = true
             val width = info.size.width
             val height = info.size.height
-            val longestEdge = max(width, height)
-            if (longestEdge > MAX_IMAGE_EDGE_PX && width > 0 && height > 0) {
-                val scale = MAX_IMAGE_EDGE_PX.toDouble() / longestEdge.toDouble()
-                val targetW = (width * scale).roundToInt().coerceAtLeast(1)
-                val targetH = (height * scale).roundToInt().coerceAtLeast(1)
-                decoder.setTargetSize(targetW, targetH)
+            if (width > 0 && height > 0) {
+                isSmallOrCropped = min(width, height) < ScreenshotOcrHelper.MIN_OCR_SHORT_EDGE_PX
+                val (targetW, targetH) = ScreenshotOcrHelper.computeOcrTargetSize(width, height)
+                if (targetW != width || targetH != height) {
+                    decoder.setTargetSize(targetW, targetH)
+                }
             }
         }
+        val contentW = decoded.width.coerceAtLeast(1)
+        val contentH = decoded.height.coerceAtLeast(1)
+        if (!isSmallOrCropped) {
+            return PreparedOcrBitmap(
+                bitmap = decoded,
+                contentWidth = contentW,
+                contentHeight = contentH,
+                padPx = 0
+            )
+        }
+        // 局部裁切小图/扁图四周补充纯白安全边，防止紧贴边缘的大字号取件码被检测框漏切
+        val pad = CROP_EDGE_PADDING_PX
+        val padded = Bitmap.createBitmap(contentW + pad * 2, contentH + pad * 2, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(padded)
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(decoded, null, Rect(pad, pad, pad + contentW, pad + contentH), paint)
+        if (!decoded.isRecycled) {
+            decoded.recycle()
+        }
+        return PreparedOcrBitmap(
+            bitmap = padded,
+            contentWidth = contentW,
+            contentHeight = contentH,
+            padPx = pad
+        )
     }
 
-    private fun toTextBlock(rec: RecResult): OcrTextBlock? {
+    private fun toTextBlock(rec: RecResult, padPx: Int = 0): OcrTextBlock? {
         val cleaned = rec.text?.trim().orEmpty()
         if (cleaned.isEmpty()) return null
         val points = rec.dtBoxes
@@ -151,34 +194,42 @@ private object RapidOcrEngine : OcrEngine {
                 left = 0.0,
                 centerY = 0.0,
                 height = 24.0,
-                confidence = rec.confidence
+                confidence = rec.confidence,
+                right = 0.0
             )
         }
         var minX = Double.POSITIVE_INFINITY
+        var maxX = Double.NEGATIVE_INFINITY
         var minY = Double.POSITIVE_INFINITY
         var maxY = Double.NEGATIVE_INFINITY
         for (pt in points) {
             if (pt == null) continue
             if (pt.x < minX) minX = pt.x
+            if (pt.x > maxX) maxX = pt.x
             if (pt.y < minY) minY = pt.y
             if (pt.y > maxY) maxY = pt.y
         }
-        if (!minX.isFinite() || !minY.isFinite() || !maxY.isFinite()) {
+        if (!minX.isFinite() || !maxX.isFinite() || !minY.isFinite() || !maxY.isFinite()) {
             return OcrTextBlock(
                 text = cleaned,
                 left = 0.0,
                 centerY = 0.0,
                 height = 24.0,
-                confidence = rec.confidence
+                confidence = rec.confidence,
+                right = 0.0
             )
         }
         val boxHeight = (maxY - minY).coerceAtLeast(12.0)
+        val adjLeft = (minX - padPx).coerceAtLeast(0.0)
+        val adjRight = (maxX - padPx).coerceAtLeast(adjLeft)
+        val adjCenterY = ((minY + maxY) * 0.5 - padPx).coerceAtLeast(0.0)
         return OcrTextBlock(
             text = cleaned,
-            left = minX,
-            centerY = (minY + maxY) * 0.5,
+            left = adjLeft,
+            centerY = adjCenterY,
             height = boxHeight,
-            confidence = rec.confidence
+            confidence = rec.confidence,
+            right = adjRight
         )
     }
 }

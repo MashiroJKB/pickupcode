@@ -11,6 +11,8 @@ import android.provider.MediaStore
 import io.github.mashirojkb.pickupcode.ocr.OcrEngineProvider
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * 单个 OCR 识别文本框（用于纯 Kotlin 视觉行序重组与 JVM 单元测试）
@@ -20,7 +22,8 @@ internal data class OcrTextBlock(
     val left: Double,
     val centerY: Double,
     val height: Double,
-    val confidence: Float
+    val confidence: Float,
+    val right: Double = left
 )
 
 /**
@@ -52,6 +55,43 @@ object ScreenshotOcrHelper {
 
     private const val MIN_BLOCK_CONFIDENCE = 0.45f
     private const val SAME_LINE_Y_TOLERANCE_RATIO = 0.55
+    internal const val MIN_OCR_SHORT_EDGE_PX = 720
+    internal const val MAX_OCR_UPSCALE_LONG_EDGE_PX = 1920
+    internal const val MAX_OCR_NORMAL_LONG_EDGE_PX = 1440
+
+    // 菜鸟/快递列表左侧品牌 Logo 图标区域常见噪声水印（不含分段取件码时予以过滤）
+    private val LEFT_ICON_LOGO_NOISE_REGEX = Regex(
+        """^(?:韵达|圆通|中通|申通|极兔|顺丰|菜鸟|京东|邮政|德邦|百世|丰巢|速递|快递|EXPRESS|YUNDA|YTO|ZTO|STO|SF|J&T|JT|JD|EMS|CN|EX|EXP|[A-Za-z]{1,4})$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val BLOCK_CONTAINS_HYPHEN_CODE_REGEX = Regex("""[A-Za-z0-9]{1,5}-\d{1,4}(?:-\d{1,6})?""")
+
+    /**
+     * 计算局部裁切小图/扁图与常规全屏截图的 OCR 目标解码尺寸：
+     * - 短边 < 720px 时等比放大以提升数字与短横线识别率（同时限制长边不超过 1920px 防内存峰值）；
+     * - 常规大图按长边 <= 1440px 等比缩小。
+     */
+    internal fun computeOcrTargetSize(width: Int, height: Int): Pair<Int, Int> {
+        if (width <= 0 || height <= 0) return width to height
+        val shortEdge = min(width, height)
+        val longEdge = max(width, height)
+        if (shortEdge < MIN_OCR_SHORT_EDGE_PX) {
+            val desiredScale = MIN_OCR_SHORT_EDGE_PX.toDouble() / shortEdge.toDouble()
+            val maxAllowedScale = MAX_OCR_UPSCALE_LONG_EDGE_PX.toDouble() / longEdge.toDouble()
+            val scale = min(desiredScale, maxAllowedScale)
+            if (scale > 1.0) {
+                return (width * scale).roundToInt().coerceAtLeast(1) to
+                    (height * scale).roundToInt().coerceAtLeast(1)
+            }
+            return width to height
+        }
+        if (longEdge > MAX_OCR_NORMAL_LONG_EDGE_PX) {
+            val scale = MAX_OCR_NORMAL_LONG_EDGE_PX.toDouble() / longEdge.toDouble()
+            return (width * scale).roundToInt().coerceAtLeast(1) to
+                (height * scale).roundToInt().coerceAtLeast(1)
+        }
+        return width to height
+    }
 
     val isSupported: Boolean
         get() = OcrEngineProvider.engine.isSupported
@@ -80,15 +120,27 @@ object ScreenshotOcrHelper {
 
     /**
      * 将 OCR 识别出的分散文本框重组为带归一化纵向坐标的行列表（供版面感知分桶与顶部锚点使用）。
+     * 当传入 imageWidth > 0 时，自动过滤快递列表卡片左侧图标区 Logo 装饰文字噪声（如「韵达」「EXPRESS」）。
      */
     internal fun assembleBlocksToLines(
         blocks: List<OcrTextBlock>,
-        imageHeight: Int = 0
+        imageHeight: Int = 0,
+        imageWidth: Int = 0
     ): List<OcrRecognizedLine> {
         val filtered = blocks.filter { it.text.isNotBlank() && it.confidence >= MIN_BLOCK_CONFIDENCE }
         if (filtered.isEmpty()) return emptyList()
 
-        val sortedByY = filtered.sortedWith(compareBy<OcrTextBlock> { it.centerY }.thenBy { it.left })
+        val hasMainColumnBlocks = imageWidth > 0 && filtered.any {
+            it.left / imageWidth.toDouble() >= 0.20
+        }
+        val withoutLeftIconNoise = if (hasMainColumnBlocks) {
+            filtered.filterNot { block -> isLeftIconLogoNoiseBlock(block, imageWidth) }
+        } else {
+            filtered
+        }
+        val activeBlocks = if (withoutLeftIconNoise.isNotEmpty()) withoutLeftIconNoise else filtered
+
+        val sortedByY = activeBlocks.sortedWith(compareBy<OcrTextBlock> { it.centerY }.thenBy { it.left })
         val lines = mutableListOf<MutableList<OcrTextBlock>>()
 
         for (block in sortedByY) {
@@ -110,17 +162,18 @@ object ScreenshotOcrHelper {
         val effectiveHeight = if (imageHeight > 0) {
             imageHeight.toDouble()
         } else {
-            val maxBottom = filtered.maxOfOrNull { it.centerY + it.height * 0.5 } ?: 0.0
+            val maxBottom = activeBlocks.maxOfOrNull { it.centerY + it.height * 0.5 } ?: 0.0
             maxBottom.takeIf { it > 0.0 } ?: 0.0
         }
 
         return lines.mapNotNull { line ->
-            val mergedText = line.sortedBy { it.left }
+            val sortedLine = line.sortedBy { it.left }
+            val mergedText = sortedLine
                 .joinToString(" ") { it.text.trim() }
                 .trim()
             if (mergedText.isEmpty()) return@mapNotNull null
-            val avgY = line.map { it.centerY }.average()
-            val avgH = line.map { it.height }.average().coerceAtLeast(12.0)
+            val avgY = sortedLine.map { it.centerY }.average()
+            val avgH = sortedLine.map { it.height }.average().coerceAtLeast(12.0)
             val yRatio = if (effectiveHeight > 0.0) (avgY / effectiveHeight).toFloat().coerceIn(0f, 1f) else -1f
             val hRatio = if (effectiveHeight > 0.0) (avgH / effectiveHeight).toFloat().coerceIn(0f, 1f) else 0f
             OcrRecognizedLine(
@@ -129,6 +182,18 @@ object ScreenshotOcrHelper {
                 heightRatio = hRatio
             )
         }
+    }
+
+    private fun isLeftIconLogoNoiseBlock(block: OcrTextBlock, imageWidth: Int): Boolean {
+        if (imageWidth <= 0) return false
+        val cleaned = block.text.trim()
+        if (cleaned.isEmpty() || BLOCK_CONTAINS_HYPHEN_CODE_REGEX.containsMatchIn(cleaned)) return false
+        val effectiveRight = max(block.right, block.left)
+        val rightRatio = effectiveRight / imageWidth.toDouble()
+        val centerXRatio = ((block.left + effectiveRight) * 0.5) / imageWidth.toDouble()
+        if (rightRatio > 0.24 || centerXRatio > 0.17) return false
+        val compact = cleaned.replace(Regex("""[\s·•.\-_]+"""), "")
+        return LEFT_ICON_LOGO_NOISE_REGEX.matches(compact)
     }
 
     /**

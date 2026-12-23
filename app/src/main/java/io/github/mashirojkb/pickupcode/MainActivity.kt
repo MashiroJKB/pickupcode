@@ -125,6 +125,7 @@ import io.github.mashirojkb.pickupcode.ui.home.dialogs.LongPressQuickActionDialo
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.MoveUnclassifiedStationDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.PickedUpHistoryDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.RawMessageDetailDialog
+import io.github.mashirojkb.pickupcode.ui.home.dialogs.ScreenshotStationAssignDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.SharePickupMethodDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsOnboardingPermissionDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsTroubleshootDialog
@@ -363,6 +364,7 @@ fun PickupMainApp(
     val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsState()
     val selectedItemIds by viewModel.selectedItemIds.collectAsState()
     val isRecognizingScreenshot by viewModel.isRecognizingScreenshot.collectAsState()
+    val pendingScreenshotAssign by viewModel.pendingScreenshotAssign.collectAsState()
     val latestItemsLoaded by rememberUpdatedState(isItemsLoaded)
     val latestSettings by rememberUpdatedState(settings)
 
@@ -470,8 +472,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.8.4" }
-        }.getOrDefault("3.8.4")
+            info.versionName.orEmpty().ifBlank { "3.8.5" }
+        }.getOrDefault("3.8.5")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -619,6 +621,10 @@ fun PickupMainApp(
                     quickAddTargetStation = null
                     if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
                     maybeDeleteScreenshotAfterOcr(pickedUri)
+                } else if (addedCount == -1) {
+                    showAddOrPasteDialog = false
+                    quickAddTargetStation = null
+                    if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
                 }
             }
         }
@@ -679,9 +685,12 @@ fun PickupMainApp(
         if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
         viewModel.recognizeScreenshotAndIngest(
             context = context,
-            imageUri = uri
+            imageUri = uri,
+            tempFilePath = tempFilePath
         ) { addedCount, _ ->
-            if (tempFilePath != null) {
+            if (addedCount == -1) {
+                // 等待用户确认目标快递房后再清理临时文件或提示删除原图
+            } else if (tempFilePath != null) {
                 runCatching { java.io.File(tempFilePath).delete() }
             } else if (addedCount > 0) {
                 maybeDeleteScreenshotAfterOcr(uri)
@@ -1930,6 +1939,31 @@ fun PickupMainApp(
             onManualAdd = { code, stationNumber, productName ->
                 viewModel.addManualPickupCode(code, stationNumber, productName)
                 if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
+            }
+        )
+    }
+
+    // 4.5 局部裁切截图无驿站名时的目标快递房确认弹窗（支持全部统一或逐条指定）
+    val screenshotAssign = pendingScreenshotAssign
+    if (screenshotAssign != null) {
+        ScreenshotStationAssignDialog(
+            parsedItems = screenshotAssign.items,
+            stationRules = settings.stationRules,
+            onConfirm = { assigned ->
+                viewModel.confirmScreenshotStationAssign(assigned) { addedCount ->
+                    val tempPath = screenshotAssign.tempFilePath
+                    if (tempPath != null) {
+                        runCatching { java.io.File(tempPath).delete() }
+                    } else if (addedCount > 0) {
+                        maybeDeleteScreenshotAfterOcr(screenshotAssign.sourceImageUri)
+                    }
+                }
+            },
+            onDismiss = {
+                screenshotAssign.tempFilePath?.let { path ->
+                    runCatching { java.io.File(path).delete() }
+                }
+                viewModel.dismissScreenshotStationAssign()
             }
         )
     }

@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
+import io.github.mashirojkb.pickupcode.data.parser.ParsedPickupResult
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
 import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +23,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+data class PendingScreenshotAssignState(
+    val items: List<ParsedPickupResult>,
+    val sourceImageUri: Uri,
+    val tempFilePath: String? = null
+)
 
 class PickupViewModel(
     private val repository: PickupRepository,
@@ -64,6 +71,10 @@ class PickupViewModel(
     // 本地截图 OCR 识别状态（用于按钮加载态与防重复触发）
     private val _isRecognizingScreenshot = MutableStateFlow(false)
     val isRecognizingScreenshot: StateFlow<Boolean> = _isRecognizingScreenshot.asStateFlow()
+
+    // 局部截图无驿站名时待用户统一/逐条指定目标快递房的状态
+    private val _pendingScreenshotAssign = MutableStateFlow<PendingScreenshotAssignState?>(null)
+    val pendingScreenshotAssign: StateFlow<PendingScreenshotAssignState?> = _pendingScreenshotAssign.asStateFlow()
 
     // 系统 Toast 瞬态提示事件流（所有临时反馈统一通过原生 Toast 展示，避免悬浮胶囊遮挡界面）
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
@@ -337,6 +348,7 @@ class PickupViewModel(
         context: Context,
         imageUri: Uri,
         preferredStationNumber: Int? = null,
+        tempFilePath: String? = null,
         onFinished: (addedCount: Int, recognizedText: String) -> Unit = { _, _ -> }
     ) {
         if (_isRecognizingScreenshot.value) {
@@ -354,12 +366,29 @@ class PickupViewModel(
                     onFinished(0, "")
                     return@launch
                 }
-                val count = repository.ingestRawMessage(
+                val (preparedItems, stationRules) = repository.prepareScreenshotParsedItems(
                     rawText = recognizedText,
-                    source = PickupItemEntity.SOURCE_MANUAL,
-                    senderOrPackage = "screenshot_ocr",
                     preferredStationNumber = preferredStationNumber,
                     ocrLines = ocrResult.lines
+                )
+                if (preparedItems.isEmpty()) {
+                    showToast("未在截图中识别到新的有效取件码")
+                    onFinished(0, recognizedText)
+                    return@launch
+                }
+                val hasUnclassified = preparedItems.any { it.stationNumber == 0 }
+                if (preferredStationNumber == null && hasUnclassified && stationRules.size >= 2) {
+                    _pendingScreenshotAssign.value = PendingScreenshotAssignState(
+                        items = preparedItems,
+                        sourceImageUri = imageUri,
+                        tempFilePath = tempFilePath
+                    )
+                    onFinished(-1, recognizedText)
+                    return@launch
+                }
+                val count = repository.ingestPreparedScreenshotItems(
+                    items = preparedItems,
+                    forcePreferredStation = preferredStationNumber != null
                 )
                 if (count > 0) {
                     showToast("截图识别成功：提取 $count 个取件码")
@@ -374,6 +403,29 @@ class PickupViewModel(
                 _isRecognizingScreenshot.value = false
             }
         }
+    }
+
+    fun confirmScreenshotStationAssign(
+        assignedItems: List<ParsedPickupResult>,
+        onCompleted: (addedCount: Int) -> Unit = {}
+    ) {
+        _pendingScreenshotAssign.value = null
+        viewModelScope.launch {
+            val count = repository.ingestPreparedScreenshotItems(
+                items = assignedItems,
+                forcePreferredStation = true
+            )
+            if (count > 0) {
+                showToast("截图识别成功：提取 $count 个取件码")
+            } else {
+                showToast("未在截图中识别到新的有效取件码")
+            }
+            onCompleted(count)
+        }
+    }
+
+    fun dismissScreenshotStationAssign() {
+        _pendingScreenshotAssign.value = null
     }
 
     fun addManualPickupCode(code: String, stationNumber: Int, productName: String) {

@@ -5,7 +5,9 @@ import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
 import io.github.mashirojkb.pickupcode.util.OcrRecognizedLine
+import io.github.mashirojkb.pickupcode.util.OcrTextBlock
 import io.github.mashirojkb.pickupcode.util.OverdueAlertHelper
+import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -299,5 +301,85 @@ class Phase0RecognitionUpgradeTest {
         assertTrue(PickupNotificationListenerService.isPackageAllowed("com.sankuai.meituan", false))
         assertFalse(PickupNotificationListenerService.isPackageAllowed("com.android.mms", false))
         assertTrue(PickupNotificationListenerService.isPackageAllowed("com.android.mms", true))
+    }
+
+    // ===== Phase 1：局部裁切截图 OCR 取件码识别失败修复回归 =====
+
+    @Test
+    fun `phase1 cropped list screenshot extracts dual hyphen codes without grabbing phone tail or courier action noise`() {
+        val croppedSample = """
+            13-2-2202
+            手机尾号5787的包裹
+            韵达快递 | 已入站1天
+
+            13-3-2326
+            手机尾号5787的包裹
+            韵达快递 | 已入站1天
+            蜂鸟跑腿
+        """.trimIndent()
+
+        val parsed = PickupMessageParser.parseScreenshot(croppedSample, defaultRules)
+        assertEquals(listOf("13-2-2202", "13-3-2326"), parsed.map { it.code })
+        assertTrue(parsed.none { it.code == "5787" })
+        // 匿名尾号包裹应提取韵达快递填充快递信息与备注，且绝不把「蜂鸟跑腿」误识为商品备注
+        assertEquals("韵达快递", parsed[0].courierName)
+        assertEquals("韵达快递", parsed[0].productName)
+        assertEquals("韵达快递", parsed[1].courierName)
+        assertEquals("韵达快递", parsed[1].productName)
+        assertFalse(parsed[1].productName.contains("蜂鸟跑腿"))
+
+        // OCR 长横线变体（—/–）与空格断横线（13 2 2202）在弱语境下同样稳定识别，且屏蔽尾号/时长数字
+        val ocrVariantSample = """
+            13—2—2202
+            手机尾号5787的包裹
+            已入站1天
+            13 3 2326
+            尾号5787的包裹
+            3天前
+        """.trimIndent()
+        val parsedVariants = PickupMessageParser.parseScreenshot(ocrVariantSample, defaultRules)
+        assertEquals(listOf("13-2-2202", "13-3-2326"), parsedVariants.map { it.code })
+        assertTrue(parsedVariants.none { it.code == "5787" })
+    }
+
+    @Test
+    fun `phase1 upscales small cropped images and filters left courier logo noise blocks`() {
+        // 短边 < 720px 的局部小图/扁图自动等比放大
+        val (upW1, upH1) = ScreenshotOcrHelper.computeOcrTargetSize(540, 360)
+        assertEquals(1080, upW1)
+        assertEquals(720, upH1)
+
+        // 超宽扁图放大时受最大长边 1920px 约束不爆内存
+        val (upW2, upH2) = ScreenshotOcrHelper.computeOcrTargetSize(1080, 360)
+        assertEquals(1920, upW2)
+        assertEquals(640, upH2)
+
+        // 模拟菜鸟局部列表带左侧「韵达 / EXPRESS」Logo 水印的文本框，验证自动剔除左列图标噪声并正确分组
+        val blocks = listOf(
+            OcrTextBlock("韵达", left = 24.0, right = 132.0, centerY = 120.0, height = 30.0, confidence = 0.92f),
+            OcrTextBlock("EXPRESS", left = 26.0, right = 136.0, centerY = 152.0, height = 18.0, confidence = 0.85f),
+            OcrTextBlock("13-2-2202", left = 220.0, right = 480.0, centerY = 118.0, height = 42.0, confidence = 0.98f),
+            OcrTextBlock("手机尾号5787的包裹", left = 220.0, right = 540.0, centerY = 175.0, height = 28.0, confidence = 0.95f),
+            OcrTextBlock("韵达快递 | 已入站1天", left = 220.0, right = 560.0, centerY = 220.0, height = 24.0, confidence = 0.94f),
+            OcrTextBlock("韵达", left = 24.0, right = 132.0, centerY = 380.0, height = 30.0, confidence = 0.92f),
+            OcrTextBlock("13-3-2326", left = 220.0, right = 480.0, centerY = 378.0, height = 42.0, confidence = 0.98f),
+            OcrTextBlock("手机尾号5787的包裹", left = 220.0, right = 540.0, centerY = 435.0, height = 28.0, confidence = 0.95f),
+            OcrTextBlock("韵达快递 | 已入站1天", left = 220.0, right = 560.0, centerY = 480.0, height = 24.0, confidence = 0.94f),
+            OcrTextBlock("蜂鸟跑腿", left = 220.0, right = 340.0, centerY = 524.0, height = 24.0, confidence = 0.91f)
+        )
+        val lines = ScreenshotOcrHelper.assembleBlocksToLines(blocks, imageHeight = 600, imageWidth = 1080)
+        assertTrue(lines.none { it.text.contains("EXPRESS") })
+        assertEquals("13-2-2202", lines[0].text)
+        assertEquals("13-3-2326", lines[3].text)
+
+        val parsed = PickupMessageParser.parseScreenshot(
+            rawText = lines.joinToString("\n") { it.text },
+            stationRules = defaultRules,
+            ocrLines = lines
+        )
+        assertEquals(listOf("13-2-2202", "13-3-2326"), parsed.map { it.code })
+        assertTrue(parsed.none { it.code == "5787" })
+        assertEquals("韵达快递", parsed[0].productName)
+        assertEquals("韵达快递", parsed[1].productName)
     }
 }

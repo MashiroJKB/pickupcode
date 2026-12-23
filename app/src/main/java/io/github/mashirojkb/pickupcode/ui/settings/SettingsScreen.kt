@@ -44,7 +44,7 @@ import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
  */
 @Composable
 fun SettingsScreen(
-    appVersionName: String = "3.8.4",
+    appVersionName: String = "3.8.5",
     onOpenSubPage: (SettingsSubPage) -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
