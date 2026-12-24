@@ -17,13 +17,11 @@
   <p><b>100% Offline · Zero Internet Permission · Open-Source Android Parcel Pickup Code Manager</b></p>
 
   <p>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/v/release/MashiroJKB/pickupcode?style=flat-square&color=007AFF&label=Release" alt="Latest Release" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/stargazers"><img src="https://img.shields.io/github/stars/MashiroJKB/pickupcode?style=flat-square&color=F59E0B&label=Stars" alt="GitHub Stars" /></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/v/release/MashiroJKB/pickupcode?style=flat-square&color=007AFF&label=Release" alt="Latest Release" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
-    <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-D93E3E?style=flat-square" alt="MIT + NO CLAUDE License (MITNC-1.0)" /></a>
     <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/CoolApk-Yotsubato-11AB60?style=flat-square" alt="CoolApk Profile Yotsubato" /></a>
+    <a href="https://qm.qq.com/q/5JsbrEMlpu"><img src="https://img.shields.io/badge/QQ%20Group-PickupCode-12B7F5?style=flat-square" alt="Join QQ Group PickupCode" /></a>
   </p>
 
   <p>
@@ -189,7 +187,7 @@ Only the lightweight build carries the `-lite` suffix; the standard APK has no e
 ./gradlew testDebugUnitTest
 ```
 
-See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, and PRs are welcome via [GitHub Issues](https://github.com/MashiroJKB/pickupcode/issues) or [CoolApk (Yotsubato)](https://www.coolapk.com/u/10380546).
+See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, and PRs are welcome via [GitHub Issues](https://github.com/MashiroJKB/pickupcode/issues), [CoolApk (Yotsubato)](https://www.coolapk.com/u/10380546), or our [QQ Group (PickupCode)](https://qm.qq.com/q/5JsbrEMlpu).
 
 ## Credits & Related Projects
 
