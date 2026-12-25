@@ -93,7 +93,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.FloatingLiquidGlassSurface
@@ -516,7 +516,7 @@ fun HomeBottomFloatingBar(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val confirmGreen = if (isDark) AppleGreenButtonDark else AppleGreenLight
+    val confirmGreen = if (isDark) AppleGreenButtonDark else AppleGreenTextLight
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
 
     val dockMode = when {

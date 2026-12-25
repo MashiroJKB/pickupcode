@@ -63,9 +63,11 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
@@ -94,7 +96,9 @@ fun NotificationsSettingsScreen(
     val haptic = LocalHapticFeedback.current
     val isDark = isSystemInDarkTheme()
     val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val statusGreenText = if (isDark) AppleGreenDark else AppleGreenTextLight
     val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
+    val statusAmberText = if (isDark) AppleOrangeDark else AppleOrangeTextLight
     val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
     val redAccent = if (isDark) AppleRedDark else AppleRedLight
     val tealAccent = if (isDark) Color(0xFF64D2FF) else Color(0xFF32ADE6)
@@ -402,7 +406,7 @@ fun NotificationsSettingsScreen(
                                             title = "锁屏通知设置",
                                             subtitle = null,
                                             trailingText = if (isLockscreenChannelRestricted) "去开启" else "查看",
-                                            trailingColor = if (isLockscreenChannelRestricted) statusAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            trailingColor = if (isLockscreenChannelRestricted) statusAmberText else MaterialTheme.colorScheme.onSurfaceVariant,
                                             onClick = {
                                                 PickupLiveUpdateManager.openLockscreenChannelSettings(context)
                                             }
@@ -418,7 +422,7 @@ fun NotificationsSettingsScreen(
                                     subtitle = null,
                                     trailingText = liveUpdateRomStatus.badgeText,
                                     trailingColor = if (liveUpdateRomStatus.isNativeIslandSupported) {
-                                        statusGreen
+                                        statusGreenText
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },

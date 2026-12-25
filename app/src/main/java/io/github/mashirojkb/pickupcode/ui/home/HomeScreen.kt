@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -113,7 +114,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.LocalElderMode
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
@@ -896,7 +897,7 @@ private fun HomeTopHeader(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFocusRequester = remember { FocusRequester() }
-    val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
+    val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeTextLight
     val primaryColor = MaterialTheme.colorScheme.primary
     val elder = LocalElderMode.current
     val headerMode = when {
@@ -988,10 +989,11 @@ private fun HomeTopHeader(
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
-                                            .background(statusAmber.copy(alpha = if (isDark) 0.18f else 0.14f), AppleCorners.PillShape)
+                                            .heightIn(min = 28.dp)
+                                            .background(statusAmber.copy(alpha = if (isDark) 0.18f else 0.12f), AppleCorners.PillShape)
                                             .clip(AppleCorners.PillShape)
                                             .appleBounceClick(pressedScale = 0.95f, onClick = onOpenPermissionsSettings)
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            .padding(horizontal = 9.dp, vertical = 4.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
@@ -1219,7 +1221,11 @@ private fun HomeTopHeader(
             totalPending > 0 -> HomeSubtitleMode.PENDING_UNCLASSIFIED
             else -> HomeSubtitleMode.EMPTY
         }
-        val subtitleStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+        val subtitleStyle = MaterialTheme.typography.bodyMedium.copy(
+            fontSize = elder.scaleBody(13f),
+            lineHeight = (elder.scaleBody(13f).value + 5f).sp,
+            fontFeatureSettings = "tnum"
+        )
         val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
 
         AnimatedVisibility(
@@ -1265,6 +1271,11 @@ private fun HomeTopHeader(
                     }
 
                     HomeSubtitleMode.PENDING_STATIONS -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        val stationSuffix = if (
+                            io.github.mashirojkb.pickupcode.util.LocalAppLanguage.current ==
+                                io.github.mashirojkb.pickupcode.util.AppLanguage.EN &&
+                            activeStationCount == 1
+                        ) " station" else " 个快递房"
                         RollingCounterText(
                             count = totalPending,
                             prefix = "当前 ",
@@ -1274,7 +1285,7 @@ private fun HomeTopHeader(
                         )
                         RollingCounterText(
                             count = activeStationCount,
-                            suffix = " 个快递房",
+                            suffix = stationSuffix,
                             style = subtitleStyle,
                             color = subtitleColor
                         )

@@ -82,12 +82,13 @@ import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.LocalElderMode
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import io.github.mashirojkb.pickupcode.util.OverdueAlertHelper
 import kotlin.math.PI
@@ -283,9 +284,14 @@ fun StationGroupCard(
                         .clip(AppleCorners.PillShape)
                         .padding(horizontal = 9.dp)
                 ) {
+                    val itemSuffix = if (
+                        io.github.mashirojkb.pickupcode.util.LocalAppLanguage.current ==
+                            io.github.mashirojkb.pickupcode.util.AppLanguage.EN &&
+                        items.size == 1
+                    ) " item" else " 件"
                     RollingCounterText(
                         count = items.size,
-                        suffix = " 件",
+                        suffix = itemSuffix,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold
@@ -537,17 +543,23 @@ fun PickupItemCard(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val elder = LocalElderMode.current
-    val doneGreen = if (isDark) AppleGreenButtonDark else AppleGreenLight
+    val reducedMotion = rememberReducedMotionEnabled()
+    val doneGreen = if (isDark) AppleGreenButtonDark else AppleGreenTextLight
     val rowInteractionSource = remember { MutableInteractionSource() }
     val isRowPressed by rowInteractionSource.collectIsPressedAsState()
 
     val activeCheckColor = accentColor
 
-    val rowPressScale by animateFloatAsState(
-        targetValue = if (isRowPressed) 0.985f else 1f,
-        animationSpec = ROW_PRESS_SPRING,
-        label = "pickup_row_press_scale"
+    val pressHighlightAlpha by animateFloatAsState(
+        targetValue = if (isRowPressed) 1f else 0f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 1 else 100, easing = FastOutSlowInEasing),
+        label = "pickup_row_press_highlight"
     )
+    val pressOverlayColor = if (isDark) {
+        Color.White.copy(alpha = 0.075f * pressHighlightAlpha)
+    } else {
+        Color.Black.copy(alpha = 0.045f * pressHighlightAlpha)
+    }
 
     val rowSelectionBg by animateColorAsState(
         targetValue = if (isSelected) {
@@ -585,11 +597,8 @@ fun PickupItemCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = elder.minRowHeight)
-                .graphicsLayer {
-                    scaleX = rowPressScale
-                    scaleY = rowPressScale
-                }
                 .background(color = effectiveRowBg, shape = AppleCorners.InnerCardShape)
+                .background(color = pressOverlayColor, shape = AppleCorners.InnerCardShape)
                 .border(
                     width = 0.8.dp,
                     color = rowSelectionBorder,
@@ -696,7 +705,7 @@ fun PickupItemCard(
                                 text = "滞留${overdueDays}天",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = if (elder.enabled) 13.sp else 10.5.sp
+                                    fontSize = if (elder.enabled) 13.sp else 11.sp
                                 ),
                                 color = overdueColor,
                                 softWrap = false,
@@ -711,12 +720,13 @@ fun PickupItemCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .heightIn(min = 32.dp)
                         .clip(AppleCorners.MicroElementShape)
-                        .appleBounceClick(pressedScale = 0.95f, highlightAlpha = 0.05f) {
+                        .appleBounceClick(pressedScale = 0.96f, highlightAlpha = 0.05f) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onClickProductRemark()
                         }
-                        .padding(vertical = 2.dp, horizontal = 2.dp)
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
                 ) {
                     val hasRemark = item.productName.isNotBlank()
                     Text(
@@ -729,7 +739,7 @@ fun PickupItemCard(
                         color = if (hasRemark) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.89f)
                         },
                         maxLines = if (hasRemark) Int.MAX_VALUE else 1,
                         overflow = if (hasRemark) TextOverflow.Clip else TextOverflow.Ellipsis,
@@ -739,7 +749,7 @@ fun PickupItemCard(
                     Icon(
                         imageVector = AppIcons.EditNote,
                         contentDescription = "编辑商品备注",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
                         modifier = Modifier.size(if (elder.enabled) 18.dp else 15.dp)
                     )
                 }
@@ -747,7 +757,9 @@ fun PickupItemCard(
                 if (item.stationNumber == 0 && !isShareSelectionMode) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .heightIn(min = 28.dp)
                             .background(
                                 color = accentColor.copy(alpha = if (isDark) 0.16f else 0.10f),
                                 shape = AppleCorners.PillShape
@@ -757,7 +769,7 @@ fun PickupItemCard(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onMoveToStation()
                             }
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "点击移动到指定快递房 ›",

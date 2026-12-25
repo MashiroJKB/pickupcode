@@ -74,9 +74,9 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleContinuousCornerShape
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.scrollEdgeFade
 import io.github.mashirojkb.pickupcode.util.AppIconCategory
@@ -108,8 +108,8 @@ fun AppIconPickerScreen(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-    val greenAccent = if (isDark) AppleGreenDark else AppleGreenLight
-    val orangeAccent = if (isDark) AppleOrangeDark else AppleOrangeLight
+    val greenAccent = if (isDark) AppleGreenDark else AppleGreenTextLight
+    val orangeAccent = if (isDark) AppleOrangeDark else AppleOrangeTextLight
 
     var previewStyle by rememberSaveable(activeStyle) { mutableStateOf(activeStyle) }
     var selectedCategory by rememberSaveable { mutableStateOf<AppIconCategory?>(null) }
@@ -627,7 +627,7 @@ private fun AppIconLivePreviewCard(
                                 text = "默认",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 10.sp
+                                    fontSize = 11.sp
                                 ),
                                 color = orangeAccent,
                                 softWrap = false,
@@ -649,7 +649,7 @@ private fun AppIconLivePreviewCard(
                                 text = "使用中",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 10.sp
+                                    fontSize = 11.sp
                                 ),
                                 color = greenAccent,
                                 softWrap = false,

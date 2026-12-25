@@ -877,11 +877,13 @@ fun FloatingLiquidGlassSurface(
     elevation: Dp = 14.dp,
     clipContent: Boolean = true,
     backdropRecorder: GraphicsLayer? = null,
+    forceOpaqueFallback: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val density = LocalDensity.current
     val backdropState = LocalLiquidGlassBackdropState.current
+    val useOpaqueFallback = forceOpaqueFallback || LocalElderMode.current.enabled
     val shape = remember(cornerRadius) { AppleCorners.shapeFor(cornerRadius) }
 
     var surfaceRootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -997,13 +999,26 @@ fun FloatingLiquidGlassSurface(
         }
     }
 
-    val hasAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+    val hasAgsl = !useOpaqueFallback &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         agslShader != null &&
         composeRenderEffect != null
-    val hasLiveBlur = backdropState != null &&
+    val hasLiveBlur = !useOpaqueFallback &&
+        backdropState != null &&
         surfaceSizePx.width > 0 &&
         surfaceSizePx.height > 0 &&
         composeRenderEffect != null
+
+    val opaqueFallbackBrush = remember(isDark) {
+        if (isDark) {
+            Brush.verticalGradient(listOf(Color(0xF51C1C1E), Color(0xF518181A)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xFAFFFFFF), Color(0xF7F7F7FA)))
+        }
+    }
+    val opaqueFallbackBorder = remember(isDark) {
+        if (isDark) Color.White.copy(alpha = 0.18f) else Color(0xFF1C1C1E).copy(alpha = 0.12f)
+    }
 
     Box(
         modifier = modifier
@@ -1043,7 +1058,12 @@ fun FloatingLiquidGlassSurface(
                 modifier = Modifier
                     .matchParentSize()
                     .then(
-                        if (hasLiveBlur) {
+                        if (useOpaqueFallback) {
+                            Modifier
+                                .clip(shape)
+                                .background(brush = opaqueFallbackBrush, shape = shape)
+                                .border(width = 1.dp, color = opaqueFallbackBorder, shape = shape)
+                        } else if (hasLiveBlur) {
                             Modifier
                                 .graphicsLayer {
                                     clip = true

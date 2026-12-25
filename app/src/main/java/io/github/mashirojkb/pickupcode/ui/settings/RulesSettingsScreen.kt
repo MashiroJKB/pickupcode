@@ -71,6 +71,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
@@ -801,7 +802,7 @@ fun RulesSettingsScreen(
         // 二级位置显示（柜号 / 货架分区前缀：支持一键全开/全关与按快递房独立开关）
         item(key = "sub_location_display_card") {
             val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-            val greenAccent = if (isDark) AppleGreenDark else AppleGreenLight
+            val greenAccent = if (isDark) AppleGreenDark else AppleGreenTextLight
             val pillSurface = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF1C1C1E).copy(alpha = 0.055f)
             val allStationEntries = remember(settings.stationRules) {
                 buildList {

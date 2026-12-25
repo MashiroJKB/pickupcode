@@ -41,6 +41,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
@@ -79,6 +80,7 @@ fun PermissionsSettingsScreen(
     val haptic = LocalHapticFeedback.current
     val isDark = isSystemInDarkTheme()
     val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
+    val statusGreenText = if (isDark) AppleGreenDark else AppleGreenTextLight
     val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
     val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
     val indigoAccent = if (isDark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
@@ -133,7 +135,7 @@ fun PermissionsSettingsScreen(
                             title = "短信读取权限",
                             subtitle = null,
                             trailingText = if (hasSmsPermission) "已开启" else "去开启",
-                            trailingColor = if (hasSmsPermission) statusGreen else blueAccent,
+                            trailingColor = if (hasSmsPermission) statusGreenText else blueAccent,
                             onClick = onRequestSmsPermission
                         )
                         AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
@@ -143,7 +145,7 @@ fun PermissionsSettingsScreen(
                             title = "通知读取权限",
                             subtitle = null,
                             trailingText = if (hasNotificationAccess) "已开启" else "去开启",
-                            trailingColor = if (hasNotificationAccess) statusGreen else blueAccent,
+                            trailingColor = if (hasNotificationAccess) statusGreenText else blueAccent,
                             onClick = onRequestNotificationAccess
                         )
                         AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
@@ -204,7 +206,7 @@ fun PermissionsSettingsScreen(
                             title = "通知权限",
                             subtitle = null,
                             trailingText = if (hasPostNotificationsPermission) "已开启" else "去开启",
-                            trailingColor = if (hasPostNotificationsPermission) statusGreen else blueAccent,
+                            trailingColor = if (hasPostNotificationsPermission) statusGreenText else blueAccent,
                             onClick = onRequestPostNotificationsPermission
                         )
                         AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
@@ -214,7 +216,7 @@ fun PermissionsSettingsScreen(
                             title = "锁屏通知详情",
                             subtitle = null,
                             trailingText = if (isLockscreenDetailsAlwaysShown == true) "始终显示" else "去设置",
-                            trailingColor = if (isLockscreenDetailsAlwaysShown == true) statusGreen else blueAccent,
+                            trailingColor = if (isLockscreenDetailsAlwaysShown == true) statusGreenText else blueAccent,
                             onClick = { showLockscreenDetailGuideDialog = true }
                         )
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -225,7 +227,7 @@ fun PermissionsSettingsScreen(
                                 title = "闹钟与提醒权限",
                                 subtitle = null,
                                 trailingText = if (canScheduleExactAlarms) "已开启" else "去开启",
-                                trailingColor = if (canScheduleExactAlarms) statusGreen else blueAccent,
+                                trailingColor = if (canScheduleExactAlarms) statusGreenText else blueAccent,
                                 onClick = onOpenExactAlarmSettings
                             )
                         }
@@ -248,7 +250,7 @@ fun PermissionsSettingsScreen(
                             title = "允许后台高耗电",
                             subtitle = null,
                             trailingText = if (isIgnoringBatteryOptimizations) "已开启" else "去开启",
-                            trailingColor = if (isIgnoringBatteryOptimizations) tealAccent else blueAccent,
+                            trailingColor = if (isIgnoringBatteryOptimizations) statusGreenText else blueAccent,
                             onClick = onRequestIgnoreBatteryOptimizations
                         )
                         AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
@@ -258,7 +260,7 @@ fun PermissionsSettingsScreen(
                             title = "允许自启动",
                             subtitle = null,
                             trailingText = if (settings.autoStartConfirmed || !needsOemAutoStart) "已开启" else "去开启",
-                            trailingColor = if (settings.autoStartConfirmed || !needsOemAutoStart) tealAccent else blueAccent,
+                            trailingColor = if (settings.autoStartConfirmed || !needsOemAutoStart) statusGreenText else blueAccent,
                             onClick = {
                                 onOpenBackgroundAutoStartSettings()
                                 onConfirmAutoStartDone()

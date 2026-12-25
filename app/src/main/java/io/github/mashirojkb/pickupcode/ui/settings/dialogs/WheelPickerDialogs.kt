@@ -34,8 +34,10 @@ import com.sd.lib.compose.wheelpicker.rememberWheelPickerState
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
+import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeButtonDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeButtonLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
@@ -176,9 +178,10 @@ fun ClosingLeadTimeWheelDialog(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val accent = if (isDark) AppleOrangeDark else AppleOrangeLight
+    val accentText = if (isDark) AppleOrangeDark else AppleOrangeTextLight
+    val accentButton = if (isDark) AppleOrangeButtonDark else AppleOrangeButtonLight
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-    val focusBg = accent.copy(alpha = if (isDark) 0.22f else 0.12f)
+    val focusBg = accentText.copy(alpha = if (isDark) 0.22f else 0.12f)
 
     val clampedInit = initialLeadMinutes.coerceIn(5, 240)
     val hourValues = remember { (0..4).toList() }
@@ -278,7 +281,7 @@ fun ClosingLeadTimeWheelDialog(
                                 fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = if (isFocused) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isFocused) accentText else MaterialTheme.colorScheme.onSurfaceVariant,
                             softWrap = false,
                             maxLines = 1
                         )
@@ -303,7 +306,7 @@ fun ClosingLeadTimeWheelDialog(
                                 fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = if (isFocused) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isFocused) accentText else MaterialTheme.colorScheme.onSurfaceVariant,
                             softWrap = false,
                             maxLines = 1
                         )
@@ -337,7 +340,7 @@ fun ClosingLeadTimeWheelDialog(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         dismiss { onConfirm(effectiveTotalMinutes) }
                     },
-                    containerColor = accent,
+                    containerColor = accentButton,
                     borderColor = Color.Transparent,
                     height = 42.dp,
                     modifier = Modifier.weight(1f)

@@ -9,10 +9,16 @@ val AppleBlueDark = Color(0xFF0A84FF)
 
 val AppleGreenLight = Color(0xFF34C759)
 val AppleGreenDark = Color(0xFF30D158)
-val AppleGreenButtonDark = Color(0xFF28B446)
+// WCAG AA 高对比绿（浅色白底/实心绿钮白字 = 5.26:1；深色实心绿钮白字 = 4.52:1）
+val AppleGreenTextLight = Color(0xFF1D7A38)
+val AppleGreenButtonDark = Color(0xFF1F873D)
 
 val AppleOrangeLight = Color(0xFFFF9500)
 val AppleOrangeDark = Color(0xFFFF9F0A)
+// WCAG AA 高对比橙（浅色白底/淡橙底文字 >= 4.71:1；浅/深色橙钮白字 >= 3.86:1 Bold）
+val AppleOrangeTextLight = Color(0xFFA85200)
+val AppleOrangeButtonLight = Color(0xFFB85A00)
+val AppleOrangeButtonDark = Color(0xFFC46200)
 
 val AppleRedLight = Color(0xFFFF3B30)
 val AppleRedDark = Color(0xFFFF453A)
