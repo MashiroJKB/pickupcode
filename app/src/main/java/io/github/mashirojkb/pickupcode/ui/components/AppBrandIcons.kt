@@ -47,13 +47,15 @@ import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 
 internal enum class BrandCornerBadge {
     NONE,
-    BARCODE
+    BARCODE,
+    PARCEL
 }
 
 /**
- * 全平台统一纯矢量极简条形码角标规范：
+ * 全平台统一纯矢量极简角标规范：
  * - 开启「共用原图标」后一律隐藏角标（NONE）；
- * - 所有「身份码 / 取件码」入口（菜鸟身份码 / 淘宝身份码 / 拼多多取件码 / 京东身份码）统一展示极简条形码角标；
+ * - 所有「身份码」入口（菜鸟身份码 / 淘宝身份码 / 拼多多身份码 / 京东身份码）统一展示极简条形码角标（BARCODE）；
+ * - 「拼多多待取件」展示同规格极简小包裹角标（PARCEL），与「拼多多身份码」和「拼多多待收货」清晰区分；
  * - 所有「订单 / 查件 / App」入口保持纯净原图标（NONE）。
  */
 internal fun resolveBrandCornerBadge(
@@ -61,7 +63,17 @@ internal fun resolveBrandCornerBadge(
     useOriginalBrandIcons: Boolean
 ): BrandCornerBadge {
     if (useOriginalBrandIcons) return BrandCornerBadge.NONE
-    return if (type.isIdentityCodeEntry) BrandCornerBadge.BARCODE else BrandCornerBadge.NONE
+    return when {
+        type.isIdentityCodeEntry -> BrandCornerBadge.BARCODE
+        type == IdentityCodeType.PINDUODUO -> BrandCornerBadge.PARCEL
+        else -> BrandCornerBadge.NONE
+    }
+}
+
+private fun badgeDrawableRes(badge: BrandCornerBadge): Int? = when (badge) {
+    BrandCornerBadge.BARCODE -> R.drawable.ic_badge_barcode
+    BrandCornerBadge.PARCEL -> R.drawable.ic_badge_parcel
+    BrandCornerBadge.NONE -> null
 }
 
 private fun buildAndroidAppleSquirclePath(sizePx: Float): AndroidPath {
@@ -77,7 +89,9 @@ private fun buildAndroidAppleSquirclePath(sizePx: Float): AndroidPath {
 internal fun brandDrawableRes(type: IdentityCodeType): Int = when (type) {
     IdentityCodeType.CAINIAO_APP, IdentityCodeType.CAINIAO -> R.drawable.ic_brand_cainiao_app
     IdentityCodeType.TAOBAO, IdentityCodeType.TAOBAO_ORDER -> R.drawable.ic_brand_taobao
-    IdentityCodeType.PINDUODUO, IdentityCodeType.PINDUODUO_ORDER -> R.drawable.ic_brand_pinduoduo
+    IdentityCodeType.PINDUODUO_ID_CODE,
+    IdentityCodeType.PINDUODUO,
+    IdentityCodeType.PINDUODUO_ORDER -> R.drawable.ic_brand_pinduoduo
     IdentityCodeType.JD, IdentityCodeType.JD_ORDER -> R.drawable.ic_brand_jd
     IdentityCodeType.DOUYIN -> R.drawable.ic_brand_douyin
     IdentityCodeType.XIAOHONGSHU -> R.drawable.ic_brand_xiaohongshu
@@ -89,13 +103,14 @@ internal fun brandDrawableRes(type: IdentityCodeType): Int = when (type) {
 }
 
 /**
- * 在桌面小组件高倍抗锯齿 Canvas 上叠加纯矢量条形码角标（配 1.5dp 浅/深色自适应切口描边）
+ * 在桌面小组件高倍抗锯齿 Canvas 上叠加纯矢量角标（配 1.5dp 浅/深色自适应切口描边）
  */
-private fun drawAndroidBarcodeCornerBadge(
+private fun drawAndroidCornerBadge(
     context: Context,
     canvas: AndroidCanvas,
     sizePx: Float,
-    isDark: Boolean
+    isDark: Boolean,
+    badgeResId: Int
 ) {
     if (sizePx <= 0f) return
     val radius = sizePx * 0.21f
@@ -116,7 +131,7 @@ private fun drawAndroidBarcodeCornerBadge(
     }
     canvas.drawCircle(cx, cy, radius, fillPaint)
 
-    val drawable = ContextCompat.getDrawable(context, R.drawable.ic_badge_barcode)?.mutate() ?: return
+    val drawable = ContextCompat.getDrawable(context, badgeResId)?.mutate() ?: return
     val glyphTint = if (isDark) AndroidColor.WHITE else AndroidColor.rgb(0x1C, 0x1C, 0x1E)
     drawable.colorFilter = PorterDuffColorFilter(glyphTint, PorterDuff.Mode.SRC_IN)
     val iconHalf = (radius * 0.66f).toInt().coerceAtLeast(1)
@@ -163,11 +178,12 @@ fun AppBrandIcon(
                 .fillMaxSize()
                 .clipAppleIconSquircle()
         )
-        if (lastVisibleBadge == BrandCornerBadge.BARCODE && effectiveProgress > 0.005f) {
+        val badgeResId = badgeDrawableRes(lastVisibleBadge)
+        if (badgeResId != null && effectiveProgress > 0.005f) {
             val badgeDiameter = (size * 0.42f).coerceAtLeast(16.dp)
             val cutoutRingColor = if (isDark) Color(0xFF1C1C1E) else Color.White
             val badgeBgColor = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF5F5F7)
-            val barcodeTint = if (isDark) Color.White else Color(0xFF1C1C1E)
+            val badgeTint = if (isDark) Color.White else Color(0xFF1C1C1E)
             val badgeScale = 0.45f + 0.55f * effectiveProgress.coerceAtLeast(0f)
 
             Box(
@@ -187,9 +203,9 @@ fun AppBrandIcon(
                     .padding(3.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_badge_barcode),
+                    painter = painterResource(id = badgeResId),
                     contentDescription = null,
-                    tint = barcodeTint,
+                    tint = badgeTint,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -268,10 +284,11 @@ fun loadAppleRoundedIconBitmapForWidget(
         canvas.drawPath(squirclePath, fallbackPaint)
     }
     val badge = resolveBrandCornerBadge(type, useOriginalBrandIcons)
-    if (badge == BrandCornerBadge.BARCODE) {
+    val badgeResId = badgeDrawableRes(badge)
+    if (badgeResId != null) {
         val nightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val isDark = nightMode == Configuration.UI_MODE_NIGHT_YES
-        drawAndroidBarcodeCornerBadge(context, canvas, sizePx.toFloat(), isDark)
+        drawAndroidCornerBadge(context, canvas, sizePx.toFloat(), isDark, badgeResId)
     }
     return output
 }

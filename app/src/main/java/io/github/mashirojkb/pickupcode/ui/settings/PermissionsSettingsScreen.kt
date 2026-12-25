@@ -25,12 +25,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
+import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
-import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
+import io.github.mashirojkb.pickupcode.ui.components.settingsRowClick
+import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.ExcludeFromRecentsConfirmDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
@@ -55,12 +58,14 @@ fun PermissionsSettingsScreen(
     hasSmsPermission: Boolean,
     hasNotificationAccess: Boolean,
     hasPostNotificationsPermission: Boolean,
+    isLockscreenDetailsAlwaysShown: Boolean? = null,
     canScheduleExactAlarms: Boolean,
     isIgnoringBatteryOptimizations: Boolean,
     onRequestSmsPermission: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
     onToggleIncludeSmsAppNotifications: (Boolean) -> Unit,
     onRequestPostNotificationsPermission: () -> Unit,
+    onOpenLockscreenDetailSettings: () -> Unit = {},
     onOpenExactAlarmSettings: () -> Unit,
     onRequestIgnoreBatteryOptimizations: () -> Unit,
     onOpenBackgroundAutoStartSettings: () -> Unit,
@@ -81,7 +86,10 @@ fun PermissionsSettingsScreen(
     val listState = rememberLazyListState()
 
     var showExcludeRecentsConfirmDialog by remember { mutableStateOf(false) }
+    var showLockscreenDetailGuideDialog by remember { mutableStateOf(false) }
     val needsOemAutoStart = remember { PickupLiveUpdateManager.needsOemAutoStartStep() }
+    val lockscreenDetailGuideText = remember { PickupLiveUpdateManager.resolveLockscreenDetailGuideText() }
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
 
     SettingsSubPageScaffold(
         title = SettingsSubPage.PERMISSIONS.title,
@@ -109,7 +117,7 @@ fun PermissionsSettingsScreen(
                                 badgeColor = indigoAccent,
                                 title = "解除受限设置",
                                 subtitle = null,
-                                trailingText = "应用信息",
+                                trailingText = "去设置",
                                 trailingColor = blueAccent,
                                 onClick = {
                                     if (!RestrictedSettingsHelper.openAppDetailsSettings(context)) {
@@ -144,7 +152,7 @@ fun PermissionsSettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                .settingsRowClick {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleIncludeSmsAppNotifications(!settings.includeSmsAppNotifications)
                                 }
@@ -199,6 +207,16 @@ fun PermissionsSettingsScreen(
                             trailingColor = if (hasPostNotificationsPermission) statusGreen else blueAccent,
                             onClick = onRequestPostNotificationsPermission
                         )
+                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        SettingsStandardActionRow(
+                            icon = AppIcons.Lock,
+                            badgeColor = if (isLockscreenDetailsAlwaysShown == true) statusGreen else indigoAccent,
+                            title = "锁屏通知详情",
+                            subtitle = null,
+                            trailingText = if (isLockscreenDetailsAlwaysShown == true) "始终显示" else "去设置",
+                            trailingColor = if (isLockscreenDetailsAlwaysShown == true) statusGreen else blueAccent,
+                            onClick = { showLockscreenDetailGuideDialog = true }
+                        )
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
                             SettingsStandardActionRow(
@@ -239,7 +257,7 @@ fun PermissionsSettingsScreen(
                             badgeColor = if (settings.autoStartConfirmed || !needsOemAutoStart) tealAccent else blueAccent,
                             title = "允许自启动",
                             subtitle = null,
-                            trailingText = if (settings.autoStartConfirmed || !needsOemAutoStart) "已设置" else "去开启",
+                            trailingText = if (settings.autoStartConfirmed || !needsOemAutoStart) "已开启" else "去开启",
                             trailingColor = if (settings.autoStartConfirmed || !needsOemAutoStart) tealAccent else blueAccent,
                             onClick = {
                                 onOpenBackgroundAutoStartSettings()
@@ -252,7 +270,7 @@ fun PermissionsSettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                                .settingsRowClick {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (settings.excludeFromRecents) {
                                         onToggleExcludeFromRecents(false)
@@ -307,5 +325,65 @@ fun PermissionsSettingsScreen(
                 onToggleExcludeFromRecents(true)
             }
         )
+    }
+
+    if (showLockscreenDetailGuideDialog) {
+        SpringGlassDialog(onDismissRequest = { showLockscreenDetailGuideDialog = false }) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "显示锁屏通知详情",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = lockscreenDetailGuideText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    LiquidGlassCapsuleButton(
+                        onClick = { dismiss() },
+                        containerColor = groupedSurface,
+                        borderColor = Color.Transparent,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "取消",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                    LiquidGlassCapsuleButton(
+                        onClick = {
+                            dismiss {
+                                onOpenLockscreenDetailSettings()
+                            }
+                        },
+                        containerColor = blueAccent,
+                        borderColor = Color.Transparent,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "前往设置",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }

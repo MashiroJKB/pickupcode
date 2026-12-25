@@ -71,14 +71,10 @@ object PickupMessageParser {
 
     // ===== Stage 1：负向硬拦截层词典 =====
 
-    private val EXCLUDE_VERIFICATION_STRICT_KEYWORDS = listOf(
-        "动态码", "校验码", "请勿泄露", "登录密码", "修改密码",
-        "支付密码", "交易密码", "初始密码", "重置密码", "服务密码", "安全码", "身份验证",
-        "回T退订", "回N退订", "账单", "还款", "退款"
-    )
-    private val EXCLUDE_VERIFICATION_SOFT_KEYWORDS = listOf("验证码", "登录", "支付")
-    private val LOCKER_OPEN_VERIFY_CONTEXT_KEYWORDS = listOf("丰巢", "速递易", "中邮速递易", "快递柜", "开柜", "开箱")
-    private val LOCKER_OPEN_VERIFY_EXPLICIT_PHRASES = listOf("开柜验证码", "开箱验证码", "取件验证码")
+    private val EXCLUDE_VERIFICATION_STRICT_KEYWORDS = PickupRulesRegistry.VERIFICATION_STRICT_KEYWORDS
+    private val EXCLUDE_VERIFICATION_SOFT_KEYWORDS = PickupRulesRegistry.VERIFICATION_SOFT_KEYWORDS
+    private val LOCKER_OPEN_VERIFY_CONTEXT_KEYWORDS = PickupRulesRegistry.LOCKER_VERIFY_CONTEXT_KEYWORDS
+    private val LOCKER_OPEN_VERIFY_EXPLICIT_PHRASES = PickupRulesRegistry.LOCKER_VERIFY_EXPLICIT_PHRASES
 
     // 已完成 / 营销干扰词（注：滞留/超时提醒不再一刀切拦截，而是带标记进入二次去重）
     private val EXCLUDE_DONE_KEYWORDS = listOf(
@@ -100,35 +96,11 @@ object PickupMessageParser {
 
     // ===== Stage 2 / Stage 3：正向标签与主流驿站/高校预设词典 =====
 
-    private val EXPLICIT_CODE_LABEL_KEYWORDS = listOf(
-        "取件码", "提货码", "取货码", "领取码", "自提码", "提取码", "开柜码", "开箱码",
-        "货架码", "货架号", "货位号", "取件编号", "取件号", "包裹码", "取件密码",
-        "开箱密码", "开柜密码", "提货密码", "取货密码", "自提密码", "凭密码", "凭码", "到店输入"
-    )
-
-    private val KNOWN_STATION_BRAND_KEYWORDS = listOf(
-        "菜鸟驿站", "菜鸟", "丰巢", "中邮速递易", "速递易", "兔喜生活", "兔喜快递超市", "兔喜",
-        "妈妈驿站", "拼多多驿站", "拼多多服务站", "多多买菜", "多多代收", "小兵驿站", "熊猫快收",
-        "快宝驿站", "驿收发", "蓝店", "邻里驿站", "蜂箱", "近邻宝", "递易校园", "递易",
-        "校园菜鸟", "小蜜蜂驿站", "云柜", "美团优选"
-    )
-
-    private val ARRIVAL_ACTION_KEYWORDS = listOf(
-        "已到达", "已到站", "已放至", "已存放", "已入库", "已投递", "待取件", "待取",
-        "待签收", "请凭", "凭", "取件", "取货", "自提", "亮灯取货", "亮灯取件", "到店输入"
-    )
-
-    private val LOCATION_UNIT_KEYWORDS = listOf(
-        "快递房", "号房", "驿站", "快递柜", "快递点", "快递超市", "快递中心",
-        "代收点", "服务点", "服务站", "自提点", "自提柜", "货架", "快递"
-    )
-
-    private val STRONG_PICKUP_KEYWORDS = (
-        EXPLICIT_CODE_LABEL_KEYWORDS +
-            KNOWN_STATION_BRAND_KEYWORDS +
-            ARRIVAL_ACTION_KEYWORDS +
-            LOCATION_UNIT_KEYWORDS
-        ).distinct()
+    private val EXPLICIT_CODE_LABEL_KEYWORDS = PickupRulesRegistry.EXPLICIT_CODE_LABEL_KEYWORDS
+    private val KNOWN_STATION_BRAND_KEYWORDS = PickupRulesRegistry.KNOWN_STATION_BRAND_KEYWORDS
+    private val ARRIVAL_ACTION_KEYWORDS = PickupRulesRegistry.ARRIVAL_ACTION_KEYWORDS
+    private val LOCATION_UNIT_KEYWORDS = PickupRulesRegistry.LOCATION_UNIT_KEYWORDS
+    private val STRONG_PICKUP_KEYWORDS = PickupRulesRegistry.STRONG_PICKUP_KEYWORDS
 
     private const val WEAK_CONTEXT_SCORE_THRESHOLD = 45
 
@@ -164,7 +136,7 @@ object PickupMessageParser {
 
     // 标签后紧邻连字符规范化（修复「【取件码-15-5-6002】」「取件码-B9-8205」漏抓）
     private val LABEL_HYPHEN_SEPARATOR_REGEX = Regex(
-        """(取件码|提货码|取货码|领取码|自提码|提取码|开柜码|开箱码|货架码|货架号|货位号|取件编号|取件号|包裹码|取件密码|开箱密码|开柜密码|提货密码|取货密码|自提密码|凭密码|凭码|编号)\s*(?:为|是)?\s*[-—–]+"""
+        """(取件码|提货码|取货码|提件码|领件码|领取码|自提码|提取码|核销码|凭证码|身份码|开柜码|开箱码|开门码|货架码|货架号|货位号|取件编号|取件号|包裹码|取件密码|取货密码|开箱密码|开柜密码|提货密码|自提密码|凭密码|凭码|编号)\s*(?:为|是)?\s*[-—–]+"""
     )
 
     // 大字号 OCR 右扩首字黏连清洗（如「取件码3 347-3-1315」->「取件码 347-3-1315」、「取件码B B9-8205」->「取件码 B9-8205」）
@@ -180,23 +152,19 @@ object PickupMessageParser {
         """(?:大件区|特大件|超大件|大件|重件区|冷链区|冷链|生鲜区|生鲜|冷冻区|冷冻|冷藏区|冷藏|灯条区|灯条|地堆区|地堆|异形区|异形件)(?:[-—–\s]?[A-Za-z]{0,2}-?\d{1,5}[A-Za-z]?)|货架\d{1,3}层\d{1,3}排|货架[A-Za-z]-?\d{1,5}"""
     )
 
-    // 货架-层-号 横杠格式取件码（支持三段式、字母数字两段式如 B9-8205 / AB-12 / A1-2048 及数字两段式如 2-1521）
-    private val HYPHENATED_CODE_REGEX = Regex(
-        """(?<![A-Za-z0-9-])(?:[A-Za-z0-9]{1,5}-\d{1,4}-\d{1,6}|[A-Za-z]{1,3}\d{0,3}-\d{2,6}|\d{1,4}-\d{3,6})(?![A-Za-z0-9-])"""
-    )
+    // 货架-层-号 横杠格式取件码（共享自 PickupRulesRegistry：覆盖四段式/三段含中间字母/二段式）
+    private val HYPHENATED_CODE_REGEX = PickupRulesRegistry.HYPHENATED_CODE_REGEX
 
-    // 紧跟在取件码/开箱密码关键词后的单码或多码片段（兼容冒号、连字符、各类括号、空格及「N号柜」前置定位）
+    // 紧跟在取件码/开箱密码关键词后的单码或多码片段（兼容冒号、连字符、各类括号/引号『』【】「」“”‘’[]()、空格及「N号柜」前置定位）
     private val CONTEXTUAL_BLOCK_REGEX = Regex(
-        """(?:取件码|提货码|取货码|领取码|自提码|提取码|取件编号|取件号|货架码|货架号|货位号|包裹码|开箱码|开柜码|取件密码|开箱密码|开柜密码|提货密码|取货密码|自提密码|开柜验证码|开箱验证码|取件验证码|凭密码|密码|凭码|编号|凭)\s*(?:为|是)?\s*[:：\-—–\s『』「」【】\[\]()（）"“”]*?(?:\d{1,2}\s*号(?:柜|格|机|箱|货架)\s*[:：\-—–\s]*)?([A-Za-z0-9\-、,，;；/或及和与【】「」『』"“”（）()\[\] \t]{3,96})(?=[^A-Za-z0-9\-]|$)"""
+        """(?:激活)?(?:取件码|提货码|取货码|提件码|领件码|领取码|自提码|提取码|核销码|凭证码|身份码|取件编号|取件号|货架码|货架号|货位号|包裹码|开箱码|开柜码|开门码|取件密码|取货密码|开箱密码|开柜密码|提货密码|自提密码|开柜验证码|开箱验证码|取件验证码|验证码取件|凭密码|密码|凭码|编号|凭)\s*(?:为|是)?\s*[:：\-—–\s『』「」【】\[\]()（）"“”'‘’]*?(?:\d{1,2}\s*号(?:柜|格|机|箱|货架)\s*[:：\-—–\s]*)?([A-Za-z0-9\-、,，;；/或及和与【】「」『』"“”'‘’（）()\[\] \t]{3,96})(?=[^A-Za-z0-9\-]|$)"""
     )
 
     // 拆分多码连接符与成对括号/引号分隔符
-    private val MULTI_CODE_SPLIT_REGEX = Regex("""(?:\s*[、,，;；/【】「」『』"“”（）()\[\]]\s*|\s+(?:或|及|和|与)\s+|\s+)""")
+    private val MULTI_CODE_SPLIT_REGEX = Regex("""(?:\s*[、,，;；/【】「」『』"“”'‘’（）()\[\]]\s*|\s+(?:或|及|和|与)\s+|\s+)""")
 
-    // 单个候选取件码合法性校验（覆盖横杠码、短字母数字码如 AB-12 / A683 / 2-1521 / B9-8205 及 4~8 位纯数字码）
-    private val SINGLE_CODE_TOKEN_REGEX = Regex(
-        """^(?:[A-Za-z0-9]{1,5}(?:-[A-Za-z0-9]{1,6})+|[A-Za-z]{1,4}\d{3,8}|\d{3,8}[A-Za-z]{1,3}|\d{4,8})$"""
-    )
+    // 单个候选取件码合法性校验（共享自 PickupRulesRegistry：四段/三段含中间字母/二段/连写不拆断/4~8位纯数字）
+    private val SINGLE_CODE_TOKEN_REGEX = PickupRulesRegistry.SINGLE_CODE_TOKEN_REGEX
 
     // 拼多多驿站 / 智能灯条服务站：非传统货架码的「到店输入 / 亮灯取货」数字码提取
     private val SMART_LIGHT_INPUT_CODE_REGEX = Regex(
@@ -245,7 +213,7 @@ object PickupMessageParser {
 
     // ===== App 物流截图专用正则 =====
 
-    private val WAYBILL_NUMBER_REGEX = Regex("""(?<![A-Za-z0-9-])[A-Za-z]{0,4}\d{10,22}(?![A-Za-z0-9-])""")
+    private val WAYBILL_NUMBER_REGEX = PickupRulesRegistry.WAYBILL_NUMBER_REGEX
 
     private val SCREENSHOT_HISTORY_DIVIDER_REGEX = Regex(
         """(?:近[一二三四五六七两\d]+(?:周|天|个月)|近期|历史|全部)\s*(?:已取出|已取件|已取|已签收|已完成)|^(?:已取出快递|已取件记录|历史包裹|历史取件|已签收包裹|已完成订单)$|^(?:运输中|派送中|待发货)\s*[·•・:：]\s*\d+$"""
@@ -283,18 +251,14 @@ object PickupMessageParser {
         RegexOption.IGNORE_CASE
     )
 
-    private val SCREENSHOT_WEAK_CONTEXT_KEYWORDS = listOf(
-        "包裹", "手机尾号", "尾号", "已入站", "今日入站", "昨日入站", "已到站", "待取", "快递",
-        "蜂鸟跑腿", "美团跑腿", "达达快送", "韵达", "中通", "圆通", "申通", "顺丰", "极兔",
-        "京东", "邮政", "德邦", "百世", "菜鸟", "丰巢", "驿站", "代收点", "服务站", "取件", "自提"
-    )
+    private val SCREENSHOT_WEAK_CONTEXT_KEYWORDS = PickupRulesRegistry.WEAK_PARCEL_CONTEXT_KEYWORDS
 
-    // 局部裁切截图独立成行的 2–3 段货架取件码（含 OCR 漏识横杠的 3 段空格形态如 "13 2 2202"）
+    // 局部裁切截图独立成行的 2–4 段货架取件码（含中间字母异形码如 1023-a-66 与 OCR 空格断横线）
     private val SCREENSHOT_STANDALONE_TRIPLE_CODE_REGEX = Regex(
-        """^(?:[A-Za-z]?\d{1,3}|[A-Za-z]{1,3}\d{0,2})-\d{1,3}-\d{2,6}$"""
+        """^(?:[A-Za-z]?\d{1,3}-[A-Za-z0-9]{1,3}-\d{1,3}-\d{1,6}|[A-Za-z0-9]{1,5}-[A-Za-z0-9]{1,4}-[A-Za-z0-9]{1,6})$"""
     )
     private val SCREENSHOT_STANDALONE_DUAL_CODE_REGEX = Regex(
-        """^(?:[A-Za-z]?\d{1,3}|[A-Za-z]{1,3}\d{0,2})-\d{2,6}$"""
+        """^(?:[A-Za-z]?\d{1,4}-[A-Za-z0-9]{2,6}|[A-Za-z]-\d{3,6})$"""
     )
     private val SCREENSHOT_SPACED_TRIPLE_CODE_REGEX = Regex(
         """^([A-Za-z]?\d{1,3})\s+(\d{1,3})\s+(\d{2,6})$"""
@@ -302,11 +266,7 @@ object PickupMessageParser {
     private val SCREENSHOT_ANONYMOUS_TAIL_PARCEL_REGEX = Regex(
         """(?:手机尾号|尾号|后四位)\s*[:：为是]?\s*\d{4,6}\s*(?:的)?(?:包裹|快件|快递)"""
     )
-    private val SCREENSHOT_COURIER_BRAND_NAMES = listOf(
-        "韵达快递", "中通快递", "圆通速递", "圆通快递", "申通快递", "顺丰速运", "顺丰快递",
-        "极兔速递", "极兔快递", "京东快递", "京东物流", "中国邮政", "邮政EMS", "德邦快递",
-        "百世快递", "菜鸟速递", "天天快递", "跨越速运"
-    )
+    private val SCREENSHOT_COURIER_BRAND_NAMES = PickupRulesRegistry.COURIER_BRAND_NAMES
 
     private val SCREENSHOT_NON_PRODUCT_KEYWORDS = listOf(
         "取快递", "投诉反馈", "未展示", "添加快递", "支持退换货", "退换货", "导航", "电话",
@@ -353,9 +313,7 @@ object PickupMessageParser {
         """(?:7天无理由|七天无理由|无理由退换?货?|退货包运费|退货宝|极速退款|运费险|假一赔[四十]|坏果包赔|先用后付|破损包退|15天价保)"""
     )
     private val SCREENSHOT_PRICE_MARKER_REGEX = Regex("""[¥￥]\s*\d+(?:\.\d{1,2})?""")
-    private val SCREENSHOT_RECOMMENDATION_DIVIDER_REGEX = Regex(
-        """^(?:猜你喜欢|为你推荐|看了又看|更多推荐|热销推荐|精选推荐|相关推荐|好物推荐|商品总价|订单信息|订单保障)$"""
-    )
+    private val SCREENSHOT_RECOMMENDATION_DIVIDER_REGEX = PickupRulesRegistry.SCREENSHOT_RECOMMENDATION_DIVIDER_REGEX
     private val SCREENSHOT_RECIPIENT_MASKED_PHONE_REGEX = Regex(
         """(?:(?:\+?86[-\s]?)?1[3-9]\d[\*＊]{2,6}\d{2,4}|(?:\+?86[-\s]?)?1[3-9]\d{9}[-转#]\d{2,6}|\d{3}[\*＊]{3,6}\d{2,4}|号码保护|虚拟号码|隐私号|隐私小号|取件出示虚拟号)"""
     )
@@ -565,11 +523,15 @@ object PickupMessageParser {
                 .map { OcrRecognizedLine(text = it) }
         }
 
-        // 1. 截断底部「已取出/历史包裹」分区，剔除状态栏与验证码行
+        // 0. 截图 OCR 左对齐跨行无缝拼词（如 "2\n号房" -> "2号房"、"菜鸟\n驿站" -> "菜鸟驿站"、"2\n号柜" -> "2号柜"）
+        val stitchedOcrLines = stitchBrokenStationLines(sourceLines)
+
+        // 1. 截断底部「已取出/历史包裹」与推荐流分区，剔除状态栏与验证码行
         val activeOcrLines = mutableListOf<OcrRecognizedLine>()
-        for (entry in sourceLines) {
+        for (entry in stitchedOcrLines) {
             val line = entry.text
             if (SCREENSHOT_HISTORY_DIVIDER_REGEX.containsMatchIn(line)) break
+            if (SCREENSHOT_RECOMMENDATION_DIVIDER_REGEX.matches(line)) break
             if (SCREENSHOT_STATUS_BAR_REGEX.matches(line)) continue
             if (isBlockedVerificationText(line)) continue
             activeOcrLines.add(entry)
@@ -754,6 +716,44 @@ object PickupMessageParser {
     }
 
     /**
+     * 截图 OCR 跨行断词无缝拼接（如行尾 "2" + 下一行首 "号房" -> "2号房"，"菜鸟" + "驿站" -> "菜鸟驿站"）
+     */
+    private val BROKEN_LINE_TAIL_DIGIT_OR_PREFIX_REGEX = Regex("""(?:^|.*[^\d])(\d{1,2}|[一二三四五六七八九十]|菜鸟|兔喜|妈妈|快宝|丰巢|多多)$""")
+    private val BROKEN_LINE_HEAD_STATION_UNIT_REGEX = Regex("""^(号房|号快递房|号快递站|号驿站|号柜|号主机|驿站|快递房|生活|代收点|服务站)""")
+
+    internal fun stitchBrokenStationLines(lines: List<OcrRecognizedLine>): List<OcrRecognizedLine> {
+        if (lines.size < 2) return lines
+        val result = ArrayList<OcrRecognizedLine>(lines.size)
+        var i = 0
+        while (i < lines.size) {
+            val cur = lines[i]
+            if (i + 1 < lines.size) {
+                val next = lines[i + 1]
+                val curText = cur.text.trim()
+                val nextText = next.text.trim()
+                val closeY = cur.centerYRatio < 0f || next.centerYRatio < 0f ||
+                    kotlin.math.abs(next.centerYRatio - cur.centerYRatio) <= maxOf(cur.heightRatio, next.heightRatio, 0.02f) * 2.5f
+                if (closeY &&
+                    BROKEN_LINE_TAIL_DIGIT_OR_PREFIX_REGEX.containsMatchIn(curText) &&
+                    BROKEN_LINE_HEAD_STATION_UNIT_REGEX.containsMatchIn(nextText)
+                ) {
+                    result.add(
+                        cur.copy(
+                            text = curText + nextText,
+                            heightRatio = maxOf(cur.heightRatio, next.heightRatio)
+                        )
+                    )
+                    i += 2
+                    continue
+                }
+            }
+            result.add(cur)
+            i++
+        }
+        return result
+    }
+
+    /**
      * 菜鸟包裹详情页顶部浮层商品标题高优先级提取：
      * 命中详情页特征（查看商品 / 当前在代收点 / 待取件+运单号 / 打电话）时，
      * 优先在顶部浮层区（y < 0.22 或查看商品锚点上方 1~3 行）提取并清洗商品标题。
@@ -925,11 +925,13 @@ object PickupMessageParser {
         lineStations: List<Pair<Int, String>>
     ): Pair<Int, String> {
         if (lineStations[lineIdx].first > 0) return lineStations[lineIdx]
-        for (i in lineIdx - 1 downTo 0) {
-            if (lineStations[i].first > 0) return lineStations[i]
-        }
+        // 优先检查取件码下方 1–2 行地址区（高权重）
         val forwardLimit = minOf(nextCodeLineIdx, lineIdx + 3)
         for (i in lineIdx + 1 until forwardLimit) {
+            if (lineStations[i].first > 0) return lineStations[i]
+        }
+        // 其次向上回溯物流正文与顶栏
+        for (i in lineIdx - 1 downTo 0) {
             if (lineStations[i].first > 0) return lineStations[i]
         }
         return 0 to ""
@@ -1239,8 +1241,17 @@ object PickupMessageParser {
     // ===== Stage 1 / 2 / 3 核心实现 =====
 
     private fun isBlockedVerificationText(text: String): Boolean {
+        val hasParcelContext = KNOWN_STATION_BRAND_KEYWORDS.any { text.contains(it, ignoreCase = true) } ||
+            EXPLICIT_CODE_LABEL_KEYWORDS.any { text.contains(it, ignoreCase = true) } ||
+            text.contains("包裹") || text.contains("快件") || text.contains("快递") || text.contains("驿站")
         if (EXCLUDE_VERIFICATION_STRICT_KEYWORDS.any { text.contains(it, ignoreCase = true) }) {
-            return true
+            // 仅当无明确快递/驿站/包裹语境时一票否决（避免正常快递短信末尾附「回T退订」或「丰巢」文案误杀）
+            val isExplicitNonParcelStrict = listOf("登录验证码", "注册验证码", "支付验证码", "短信验证码", "登录密码", "支付密码", "交易密码", "贷款", "信用卡", "账单", "还款").any {
+                text.contains(it, ignoreCase = true)
+            }
+            if (isExplicitNonParcelStrict || !hasParcelContext) {
+                return true
+            }
         }
         val softHit = EXCLUDE_VERIFICATION_SOFT_KEYWORDS.firstOrNull { text.contains(it, ignoreCase = true) }
             ?: return false
@@ -1433,15 +1444,20 @@ object PickupMessageParser {
             }
         }
 
+        sanitized = PickupRulesRegistry.WAYBILL_NUMBER_REGEX.replace(sanitized, " ")
         sanitized = TIME_RANGE_REGEX.replace(sanitized, " ")
         sanitized = DATE_REGEX.replace(sanitized, " ")
         sanitized = PRIVACY_EXT_PHONE_REGEX.replace(sanitized, " ")
         sanitized = PRIVACY_SHORT_EXT_REGEX.replace(sanitized, " ")
         sanitized = MASKED_PHONE_REGEX.replace(sanitized, " ")
+        sanitized = PickupRulesRegistry.PHONE_WITH_INQUIRY_REGEX.replace(sanitized, " ")
         sanitized = PHONE_REGEX.replace(sanitized, " ")
         sanitized = SERVICE_HOTLINE_95_REGEX.replace(sanitized, " ")
         val sanitizedBeforeTailMask = sanitized
         sanitized = TAIL_NUMBER_REGEX.replace(sanitized, " ")
+        sanitized = PickupRulesRegistry.LOCKER_SLOT_FALSE_CODE_REGEX.replace(sanitized, " ")
+        sanitized = PickupRulesRegistry.DISTANCE_OR_BUILDING_FALSE_CODE_REGEX.replace(sanitized, " ")
+        sanitized = PickupRulesRegistry.DURATION_PRICE_QTY_FALSE_CODE_REGEX.replace(sanitized, " ")
         sanitized = DURATION_DAYS_REGEX.replace(sanitized, " ")
         sanitized = ADDRESS_HYPHEN_SUFFIX_REGEX.replace(sanitized, " ")
         sanitized = maskAddressPrefixedHyphenCodes(sanitized)
@@ -1541,7 +1557,7 @@ object PickupMessageParser {
         return rawToken.trim().trim(
             ':', '：', '.', '。', ',', '，', '、', ';', '；',
             '-', '—', '–',
-            '[', ']', '【', '】', '「', '」', '『', '』', '(', ')', '（', '）', '"', '“', '”'
+            '[', ']', '【', '】', '「', '」', '『', '』', '(', ')', '（', '）', '"', '“', '”', '\'', '‘', '’'
         )
     }
 

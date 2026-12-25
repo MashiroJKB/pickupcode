@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mashirojkb.pickupcode.data.backup.LocalBackupPayload
+import io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.util.AppLanguage
 import io.github.mashirojkb.pickupcode.util.AppLocalizer
@@ -31,7 +32,8 @@ data class StationRule(
     val stationNumber: Int,
     val displayName: String,
     val keywords: List<String>,
-    val badgeNumber: Int? = stationNumber
+    val badgeNumber: Int? = stationNumber,
+    val customBusinessHours: StationBusinessHours? = null
 ) {
     val circleSymbol: String
         get() = badgeNumber?.takeIf { it in 1..20 }?.let {
@@ -93,7 +95,7 @@ enum class HomeSectionType(
 ) {
     IDENTITY_CODES(
         key = "identity_codes",
-        displayName = "身份码/取件码",
+        displayName = "快捷跳转",
         subtitle = "快捷直达菜鸟/淘宝/拼多多/京东/抖音"
     ),
     PICKUP_LIST(
@@ -138,7 +140,8 @@ enum class HomeSectionType(
  * - showCainiaoAppIdentityBanner: 是否开启「菜鸟APP」快捷入口（默认开启）
  * - showCainiaoIdentityBanner: 是否开启「菜鸟身份码」Banner（默认关闭）
  * - showTaobaoIdentityBanner: 是否开启「淘宝身份码」Banner（默认开启）
- * - showPinduoduoIdentityBanner: 是否开启「拼多多取件码」Banner（默认开启）
+ * - showPinduoduoIdCodeIdentityBanner: 是否开启「拼多多身份码」Banner（默认关闭）
+ * - showPinduoduoIdentityBanner: 是否开启「拼多多待取件」Banner（默认开启）
  * - showJdIdentityBanner: 是否开启「京东身份码」Banner（默认开启）
  * - showJdOrderIdentityBanner: 是否开启「京东订单」Banner（默认关闭）
  * - showDouyinIdentityBanner: 是否开启「抖音订单」Banner（默认开启）
@@ -155,6 +158,7 @@ data class AppSettings(
     val showCainiaoIdentityBanner: Boolean = false,
     val showTaobaoIdentityBanner: Boolean = true,
     val showTaobaoOrderIdentityBanner: Boolean = false,
+    val showPinduoduoIdCodeIdentityBanner: Boolean = false,
     val showPinduoduoIdentityBanner: Boolean = true,
     val showPinduoduoOrderIdentityBanner: Boolean = false,
     val showJdIdentityBanner: Boolean = true,
@@ -192,6 +196,14 @@ data class AppSettings(
     val includeSmsAppNotifications: Boolean = false,
     val showSubLocationGlobal: Boolean = false,
     val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
+    val customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
+    val closingReminderEnabled: Boolean = false,
+    val closingReminderLeadMinutes: Int = 60,
+    val globalBusinessHours: StationBusinessHours = StationBusinessHours.defaultGlobal(),
+    val perStationBusinessHoursEnabled: Boolean = false,
+    val largeFontPickupModeEnabled: Boolean = true,
+    val elderModeEnabled: Boolean = false,
+    val swipeToMarkPickedUpEnabled: Boolean = true,
     val appLanguage: AppLanguage = AppLanguage.ZH_CN,
     val appShortcutIds: List<String> = io.github.mashirojkb.pickupcode.util.AppShortcutsManager.defaultShortcutIds(),
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
@@ -203,6 +215,7 @@ data class AppSettings(
         IdentityCodeType.CAINIAO -> showCainiaoIdentityBanner
         IdentityCodeType.TAOBAO -> showTaobaoIdentityBanner
         IdentityCodeType.TAOBAO_ORDER -> showTaobaoOrderIdentityBanner
+        IdentityCodeType.PINDUODUO_ID_CODE -> showPinduoduoIdCodeIdentityBanner
         IdentityCodeType.PINDUODUO -> showPinduoduoIdentityBanner
         IdentityCodeType.PINDUODUO_ORDER -> showPinduoduoOrderIdentityBanner
         IdentityCodeType.JD -> showJdIdentityBanner
@@ -222,6 +235,13 @@ data class AppSettings(
 
     fun isSubLocationEnabledForStation(stationNumber: Int): Boolean =
         subLocationStationOverrides[stationNumber] ?: showSubLocationGlobal
+
+    fun effectiveBusinessHoursForStation(stationNumber: Int): StationBusinessHours {
+        if (!perStationBusinessHoursEnabled) return globalBusinessHours
+        val rule = stationRules.firstOrNull { it.stationNumber == stationNumber }
+        val custom = rule?.customBusinessHours
+        return if (custom != null && custom.enabled) custom else globalBusinessHours
+    }
 }
 
 class SettingsDataStore(private val context: Context) {
@@ -238,6 +258,7 @@ class SettingsDataStore(private val context: Context) {
         val showCainiao = prefs[KEY_SHOW_CAINIAO_IDENTITY] ?: false
         val showTaobao = prefs[KEY_SHOW_TAOBAO_IDENTITY] ?: true
         val showTaobaoOrder = prefs[KEY_SHOW_TAOBAO_ORDER_IDENTITY] ?: false
+        val showPinduoduoIdCode = prefs[KEY_SHOW_PINDUODUO_ID_CODE_IDENTITY] ?: false
         val showPinduoduo = prefs[KEY_SHOW_PINDUODUO_IDENTITY] ?: true
         val showPinduoduoOrder = prefs[KEY_SHOW_PINDUODUO_ORDER_IDENTITY] ?: false
         val showJd = prefs[KEY_SHOW_JD_IDENTITY] ?: true
@@ -269,12 +290,21 @@ class SettingsDataStore(private val context: Context) {
         val excludeFromRecents = prefs[KEY_EXCLUDE_FROM_RECENTS] ?: false
         val autoStartConfirmed = prefs[KEY_AUTO_START_CONFIRMED] ?: false
         val overdueAlertEnabled = prefs[KEY_OVERDUE_ALERT_ENABLED] ?: true
-        val overdueAlertDays = (prefs[KEY_OVERDUE_ALERT_DAYS] ?: DEFAULT_OVERDUE_ALERT_DAYS).coerceIn(1, 14)
+        val overdueAlertDays = (prefs[KEY_OVERDUE_ALERT_DAYS] ?: DEFAULT_OVERDUE_ALERT_DAYS).coerceIn(1, 7)
         val autoAddNewStation = prefs[KEY_AUTO_ADD_NEW_STATION] ?: true
         val autoMarkPickedUpOnDoneNotification = prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] ?: false
         val includeSmsAppNotifications = prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] ?: false
         val showSubLocationGlobal = prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] ?: false
         val subLocationStationOverrides = parseSubLocationOverrides(prefs[KEY_SUB_LOCATION_OVERRIDES])
+        val customSubLocationRules = parseCustomSubLocationRulesJson(prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON])
+        val closingReminderEnabled = prefs[KEY_CLOSING_REMINDER_ENABLED] ?: false
+        val closingReminderLeadMinutes = normalizeClosingLeadMinutes(prefs[KEY_CLOSING_REMINDER_LEAD_MINUTES] ?: 60)
+        val globalBusinessHours = StationBusinessHours.fromJsonString(prefs[KEY_GLOBAL_BUSINESS_HOURS_JSON])
+            ?: StationBusinessHours.defaultGlobal()
+        val perStationBusinessHoursEnabled = prefs[KEY_PER_STATION_BUSINESS_HOURS_ENABLED] ?: false
+        val largeFontPickupModeEnabled = prefs[KEY_LARGE_FONT_PICKUP_MODE_ENABLED] ?: true
+        val elderModeEnabled = prefs[KEY_ELDER_MODE_ENABLED] ?: false
+        val swipeToMarkPickedUpEnabled = prefs[KEY_SWIPE_TO_MARK_PICKED_UP_ENABLED] ?: true
         val appLanguage = AppLanguage.fromKey(prefs[KEY_APP_LANGUAGE])
         val appShortcutIds = parseAppShortcutIds(prefs[KEY_APP_SHORTCUT_IDS])
         val homeSectionOrder = HomeSectionType.parseOrder(prefs[KEY_HOME_SECTION_ORDER])
@@ -295,6 +325,7 @@ class SettingsDataStore(private val context: Context) {
             showCainiaoIdentityBanner = showCainiao,
             showTaobaoIdentityBanner = showTaobao,
             showTaobaoOrderIdentityBanner = showTaobaoOrder,
+            showPinduoduoIdCodeIdentityBanner = showPinduoduoIdCode,
             showPinduoduoIdentityBanner = showPinduoduo,
             showPinduoduoOrderIdentityBanner = showPinduoduoOrder,
             showJdIdentityBanner = showJd,
@@ -332,6 +363,14 @@ class SettingsDataStore(private val context: Context) {
             includeSmsAppNotifications = includeSmsAppNotifications,
             showSubLocationGlobal = showSubLocationGlobal,
             subLocationStationOverrides = subLocationStationOverrides,
+            customSubLocationRules = customSubLocationRules,
+            closingReminderEnabled = closingReminderEnabled,
+            closingReminderLeadMinutes = closingReminderLeadMinutes,
+            globalBusinessHours = globalBusinessHours,
+            perStationBusinessHoursEnabled = perStationBusinessHoursEnabled,
+            largeFontPickupModeEnabled = largeFontPickupModeEnabled,
+            elderModeEnabled = elderModeEnabled,
+            swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled,
             appLanguage = appLanguage,
             appShortcutIds = appShortcutIds,
             homeSectionOrder = homeSectionOrder,
@@ -387,6 +426,99 @@ class SettingsDataStore(private val context: Context) {
             val current = parseSubLocationOverrides(prefs[KEY_SUB_LOCATION_OVERRIDES]).toMutableMap()
             current[stationNumber] = enabled
             prefs[KEY_SUB_LOCATION_OVERRIDES] = serializeSubLocationOverrides(current)
+        }
+    }
+
+    suspend fun addCustomSubLocationRule(pattern: String, stationNumber: Int?, isRegex: Boolean): Boolean {
+        val cleanPattern = pattern.trim().take(64)
+        if (cleanPattern.isEmpty()) return false
+        if (isRegex && runCatching { Regex(cleanPattern) }.isFailure) return false
+        var added = false
+        context.dataStore.edit { prefs ->
+            val current = parseCustomSubLocationRulesJson(prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON])
+            val duplicate = current.any {
+                it.pattern.equals(cleanPattern, ignoreCase = true) &&
+                    it.stationNumber == stationNumber &&
+                    it.isRegex == isRegex
+            }
+            if (!duplicate) {
+                val newRule = CustomSubLocationRule(
+                    id = "sub_${System.currentTimeMillis()}_${current.size}",
+                    pattern = cleanPattern,
+                    stationNumber = stationNumber,
+                    isRegex = isRegex
+                )
+                prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON] = serializeCustomSubLocationRulesJson(current + newRule)
+                added = true
+            }
+        }
+        return added
+    }
+
+    suspend fun removeCustomSubLocationRule(ruleId: String) {
+        context.dataStore.edit { prefs ->
+            val current = parseCustomSubLocationRulesJson(prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON])
+            prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON] = serializeCustomSubLocationRulesJson(
+                current.filterNot { it.id == ruleId }
+            )
+        }
+    }
+
+    suspend fun setClosingReminderEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_CLOSING_REMINDER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setClosingReminderLeadMinutes(leadMinutes: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_CLOSING_REMINDER_LEAD_MINUTES] = normalizeClosingLeadMinutes(leadMinutes)
+        }
+    }
+
+    suspend fun setGlobalBusinessHours(hours: StationBusinessHours) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_GLOBAL_BUSINESS_HOURS_JSON] = hours.toJsonString()
+        }
+    }
+
+    suspend fun setPerStationBusinessHoursEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PER_STATION_BUSINESS_HOURS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setStationCustomBusinessHours(stationNumber: Int, hours: StationBusinessHours?) {
+        context.dataStore.edit { prefs ->
+            val currentRules = prefs[KEY_STATION_RULES_JSON]
+                ?.let { parseStationRulesJson(it) }
+                ?: defaultStationRules()
+            val updated = currentRules.map { rule ->
+                if (rule.stationNumber == stationNumber) {
+                    rule.copy(customBusinessHours = hours)
+                } else {
+                    rule
+                }
+            }
+            prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(updated)
+        }
+    }
+
+    suspend fun setLargeFontPickupModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LARGE_FONT_PICKUP_MODE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setElderModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ELDER_MODE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSwipeToMarkPickedUpEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SWIPE_TO_MARK_PICKED_UP_ENABLED] = enabled
         }
     }
 
@@ -457,7 +589,7 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setOverdueAlertDays(days: Int) {
         context.dataStore.edit { prefs ->
-            prefs[KEY_OVERDUE_ALERT_DAYS] = days.coerceIn(1, 14)
+            prefs[KEY_OVERDUE_ALERT_DAYS] = days.coerceIn(1, 7)
         }
     }
 
@@ -559,12 +691,20 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_LIVE_UPDATE_LOCKSCREEN_PERSISTENT] = p.liveUpdateLockscreenPersistent
             prefs[KEY_EXCLUDE_FROM_RECENTS] = p.excludeFromRecents
             prefs[KEY_OVERDUE_ALERT_ENABLED] = p.overdueAlertEnabled
-            prefs[KEY_OVERDUE_ALERT_DAYS] = p.overdueAlertDays.coerceIn(1, 14)
+            prefs[KEY_OVERDUE_ALERT_DAYS] = p.overdueAlertDays.coerceIn(1, 7)
             prefs[KEY_AUTO_ADD_NEW_STATION] = p.autoAddNewStation
             prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] = p.autoMarkPickedUpOnDoneNotification
             prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] = p.includeSmsAppNotifications
             prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] = p.showSubLocationGlobal
             prefs[KEY_SUB_LOCATION_OVERRIDES] = serializeSubLocationOverrides(p.subLocationStationOverrides)
+            prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON] = serializeCustomSubLocationRulesJson(p.customSubLocationRules)
+            prefs[KEY_CLOSING_REMINDER_ENABLED] = p.closingReminderEnabled
+            prefs[KEY_CLOSING_REMINDER_LEAD_MINUTES] = normalizeClosingLeadMinutes(p.closingReminderLeadMinutes)
+            prefs[KEY_GLOBAL_BUSINESS_HOURS_JSON] = p.globalBusinessHours.toJsonString()
+            prefs[KEY_PER_STATION_BUSINESS_HOURS_ENABLED] = p.perStationBusinessHoursEnabled
+            prefs[KEY_LARGE_FONT_PICKUP_MODE_ENABLED] = p.largeFontPickupModeEnabled
+            prefs[KEY_ELDER_MODE_ENABLED] = p.elderModeEnabled
+            prefs[KEY_SWIPE_TO_MARK_PICKED_UP_ENABLED] = p.swipeToMarkPickedUpEnabled
             prefs[KEY_APP_LANGUAGE] = p.appLanguage.key
             AppLocalizer.saveCachedLanguage(context, p.appLanguage)
             prefs[KEY_HOME_SECTION_ORDER] = HomeSectionType.serializeOrder(p.homeSectionOrder)
@@ -924,6 +1064,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_CAINIAO_IDENTITY = booleanPreferencesKey("show_cainiao_identity_banner")
         private val KEY_SHOW_TAOBAO_IDENTITY = booleanPreferencesKey("show_taobao_identity_banner")
         private val KEY_SHOW_TAOBAO_ORDER_IDENTITY = booleanPreferencesKey("show_taobao_order_identity_banner")
+        private val KEY_SHOW_PINDUODUO_ID_CODE_IDENTITY = booleanPreferencesKey("show_pinduoduo_id_code_identity_banner")
         private val KEY_SHOW_PINDUODUO_IDENTITY = booleanPreferencesKey("show_pinduoduo_identity_banner")
         private val KEY_SHOW_PINDUODUO_ORDER_IDENTITY = booleanPreferencesKey("show_pinduoduo_order_identity_banner")
         private val KEY_SHOW_JD_IDENTITY = booleanPreferencesKey("show_jd_identity_banner")
@@ -941,6 +1082,7 @@ class SettingsDataStore(private val context: Context) {
             IdentityCodeType.CAINIAO -> KEY_SHOW_CAINIAO_IDENTITY
             IdentityCodeType.TAOBAO -> KEY_SHOW_TAOBAO_IDENTITY
             IdentityCodeType.TAOBAO_ORDER -> KEY_SHOW_TAOBAO_ORDER_IDENTITY
+            IdentityCodeType.PINDUODUO_ID_CODE -> KEY_SHOW_PINDUODUO_ID_CODE_IDENTITY
             IdentityCodeType.PINDUODUO -> KEY_SHOW_PINDUODUO_IDENTITY
             IdentityCodeType.PINDUODUO_ORDER -> KEY_SHOW_PINDUODUO_ORDER_IDENTITY
             IdentityCodeType.JD -> KEY_SHOW_JD_IDENTITY
@@ -980,6 +1122,14 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_INCLUDE_SMS_APP_NOTIFICATIONS = booleanPreferencesKey("include_sms_app_notifications_v1")
         private val KEY_SHOW_SUB_LOCATION_GLOBAL = booleanPreferencesKey("show_sub_location_global_v1")
         private val KEY_SUB_LOCATION_OVERRIDES = stringPreferencesKey("sub_location_overrides_v1")
+        private val KEY_CUSTOM_SUB_LOCATION_RULES_JSON = stringPreferencesKey("custom_sub_location_rules_json_v1")
+        private val KEY_CLOSING_REMINDER_ENABLED = booleanPreferencesKey("closing_reminder_enabled_v1")
+        private val KEY_CLOSING_REMINDER_LEAD_MINUTES = intPreferencesKey("closing_reminder_lead_minutes_v1")
+        private val KEY_GLOBAL_BUSINESS_HOURS_JSON = stringPreferencesKey("global_business_hours_json_v1")
+        private val KEY_PER_STATION_BUSINESS_HOURS_ENABLED = booleanPreferencesKey("per_station_business_hours_enabled_v1")
+        private val KEY_LARGE_FONT_PICKUP_MODE_ENABLED = booleanPreferencesKey("large_font_pickup_mode_enabled_v1")
+        private val KEY_ELDER_MODE_ENABLED = booleanPreferencesKey("elder_mode_enabled_v1")
+        private val KEY_SWIPE_TO_MARK_PICKED_UP_ENABLED = booleanPreferencesKey("swipe_to_mark_picked_up_enabled_v1")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language_v1")
         private val KEY_APP_SHORTCUT_IDS = stringPreferencesKey("app_shortcut_ids_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
@@ -1049,6 +1199,7 @@ class SettingsDataStore(private val context: Context) {
             IdentityCodeType.CAINIAO_APP to IdentityCodeType.CAINIAO,
             IdentityCodeType.TAOBAO_ORDER to IdentityCodeType.TAOBAO,
             IdentityCodeType.TAOBAO to IdentityCodeType.TAOBAO_ORDER,
+            IdentityCodeType.PINDUODUO_ID_CODE to IdentityCodeType.PINDUODUO,
             IdentityCodeType.PINDUODUO_ORDER to IdentityCodeType.PINDUODUO,
             IdentityCodeType.PINDUODUO to IdentityCodeType.PINDUODUO_ORDER,
             IdentityCodeType.JD_ORDER to IdentityCodeType.JD,
@@ -1100,6 +1251,50 @@ class SettingsDataStore(private val context: Context) {
             } else {
                 cleaned.joinToString(",")
             }
+        }
+
+        internal fun normalizeClosingLeadMinutes(minutes: Int): Int =
+            minutes.coerceIn(5, 240)
+
+        internal fun serializeCustomSubLocationRulesJson(rules: List<CustomSubLocationRule>): String {
+            if (rules.isEmpty()) return "[]"
+            val arr = JSONArray()
+            for (r in rules) {
+                val clean = r.pattern.trim()
+                if (clean.isEmpty()) continue
+                arr.put(
+                    JSONObject().apply {
+                        put("id", r.id)
+                        put("pattern", clean)
+                        if (r.stationNumber != null) put("stationNumber", r.stationNumber)
+                        else put("stationNumber", JSONObject.NULL)
+                        put("isRegex", r.isRegex)
+                    }
+                )
+            }
+            return arr.toString()
+        }
+
+        internal fun parseCustomSubLocationRulesJson(raw: String?): List<CustomSubLocationRule> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                val out = mutableListOf<CustomSubLocationRule>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val pattern = obj.optString("pattern", "").trim()
+                    if (pattern.isEmpty()) continue
+                    val id = obj.optString("id", "").trim().ifEmpty { "sub_$i" }
+                    val stationNum = if (obj.has("stationNumber") && !obj.isNull("stationNumber")) {
+                        obj.optInt("stationNumber", -1).takeIf { it in 0..100 }
+                    } else {
+                        null
+                    }
+                    val isRegex = obj.optBoolean("isRegex", false)
+                    out.add(CustomSubLocationRule(id = id, pattern = pattern, stationNumber = stationNum, isRegex = isRegex))
+                }
+                out
+            }.getOrDefault(emptyList())
         }
 
         internal fun parseSubLocationOverrides(raw: String?): Map<Int, Boolean> {
@@ -1249,6 +1444,9 @@ class SettingsDataStore(private val context: Context) {
                 val kwArray = JSONArray()
                 rule.keywords.forEach { kwArray.put(it) }
                 obj.put("keywords", kwArray)
+                if (rule.customBusinessHours != null) {
+                    obj.put("customBusinessHours", rule.customBusinessHours.toJsonObject())
+                }
                 array.put(obj)
             }
             return array.toString()
@@ -1290,12 +1488,14 @@ class SettingsDataStore(private val context: Context) {
                                 if (kw.isNotEmpty()) kws.add(kw)
                             }
                         }
+                        val customHours = StationBusinessHours.fromJsonObject(obj.optJSONObject("customBusinessHours"))
                         parsedList.add(
                             StationRule(
                                 stationNumber = num,
                                 displayName = name,
                                 keywords = kws.distinct(),
-                                badgeNumber = badgeNumber
+                                badgeNumber = badgeNumber,
+                                customBusinessHours = customHours
                             )
                         )
                     }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 极简纯矢量小包裹（与 ic_badge_barcode 同等视觉重心，14dp 极小尺寸清晰可辨） -->
+    <path
+        android:fillColor="#FF1C1C1E"
+        android:pathData="M12,3.4L4.6,7.35L12,11.3L19.4,7.35L12,3.4Z" />
+    <path
+        android:fillColor="#FF1C1C1E"
+        android:pathData="M4.0,9.05V16.65C4.0,17.05 4.22,17.42 4.58,17.61L11.15,21.1V12.8L4.0,9.05Z" />
+    <path
+        android:fillColor="#FF1C1C1E"
+        android:pathData="M20.0,9.05L12.85,12.8V21.1L19.42,17.61C19.78,17.42 20.0,17.05 20.0,16.65V9.05Z" />
+</vector>

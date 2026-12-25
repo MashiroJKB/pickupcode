@@ -17,20 +17,18 @@
   <p><b>纯本地离线 · 零联网权限 · 免费开源的 Android 取件码管理工具</b></p>
 
   <p>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/v/release/MashiroJKB/pickupcode?style=flat-square&color=007AFF&label=Release" alt="Latest Release" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/stargazers"><img src="https://img.shields.io/github/stars/MashiroJKB/pickupcode?style=flat-square&color=F59E0B&label=Stars" alt="GitHub Stars" /></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/v/release/MashiroJKB/pickupcode?style=flat-square&color=007AFF&label=Release" alt="Latest Release" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
-    <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-D93E3E?style=flat-square" alt="MIT + NO CLAUDE License (MITNC-1.0)" /></a>
     <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/%E9%85%B7%E5%AE%89-Yotsubato-11AB60?style=flat-square" alt="酷安主页 Yotsubato" /></a>
+    <a href="https://qm.qq.com/q/5JsbrEMlpu"><img src="https://img.shields.io/badge/QQ%E7%BE%A4-PickupCode-12B7F5?style=flat-square" alt="加入 QQ 群 PickupCode" /></a>
   </p>
 
   <p>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg?v=2" /><img src="docs/btn-github-light.svg?v=2" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg?v=2" /><img src="docs/btn-lanzou-light.svg?v=2" alt="蓝奏云下载（提取码 43tf）" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg?v=2" /><img src="docs/btn-obtainium-light.svg?v=2" alt="Obtainium 追更" height="40" /></picture></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg?v=2" /><img src="docs/btn-github-light.svg?v=2" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg?v=2" /><img src="docs/btn-lanzou-light.svg?v=2" alt="蓝奏云下载（提取码 43tf）" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg?v=2" /><img src="docs/btn-obtainium-light.svg?v=2" alt="Obtainium 追更" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://xinquji.com"><img src="https://xinquji.com/badge" alt="Featured on 新趣集" height="40" /></a>
   </p>
 
-  <p><b>蓝奏云提取码：</b><code>43tf</code>&nbsp;&nbsp;·&nbsp;&nbsp;提供标准版（含离线 OCR）与 <code>lite</code> 轻量版</p>
+  <p>提供标准版（含离线 OCR）与 <code>lite</code> 轻量版&nbsp;&nbsp;·&nbsp;&nbsp;<b>蓝奏云提取码：</b><code>43tf</code></p>
 
   <p>
     <a href="#为什么选择取件码">方案对比</a> ·
@@ -156,12 +154,12 @@
 
 ### 版本选择与安装包命名区别
 
-安装包仅通过 `-lite` 后缀区分精简版本，标准版不带额外后缀：
+安装包仅通过 `_lite` 后缀区分精简版本，标准版不带额外后缀：
 
 | 版本 | 当前安装包 | 体积 | 区别与特性说明 |
 | :--- | :--- | :--- | :--- |
-| **标准版（推荐）** | `pickupcode-v3.8.3.apk` | 约 34.3 MB | **内含离线 RapidOCR 截图识码**、控制中心截屏/相册双磁贴、63 款大师图标与 15 路快捷入口，支持柜号/货架二级位置显示、全端三语、冬日圣诞主题、本地 JSON 备份及 Android 16 灵动岛/实况通知（适配 16 KB 内存页） |
-| **轻量版（`lite`）** | `pickupcode-v3.8.3-lite.apk` | 约 3.95 MB | **不含离线 OCR 截图识码引擎**，安装包更小巧；其余功能与标准版完全一致（短信与通知识码、二级位置显示、全端三语、冬日圣诞主题、本地 JSON 备份及灵动岛/实况通知） |
+| **标准版（推荐）** | `pickupcode-v4.0.0.apk` | 约 34.3 MB | **内含离线 RapidOCR 截图识码**、控制中心截屏/相册双磁贴、63 款大师图标与 15 路快捷入口，支持柜号/货架二级位置显示、全端三语、冬日圣诞主题、本地 JSON 备份及 Android 16 灵动岛/实况通知（适配 16 KB 内存页） |
+| **轻量版（`lite`）** | `pickupcode-v4.0.0_lite.apk` | 约 3.96 MB | **不含离线 OCR 截图识码引擎**，安装包更小巧；其余功能与标准版完全一致（短信与通知识码、二级位置显示、全端三语、冬日圣诞主题、本地 JSON 备份及灵动岛/实况通知） |
 
 ### 下载与追更渠道
 
@@ -177,7 +175,7 @@
 ### 标准版和 `lite` 轻量版怎么选？可以互相覆盖安装吗？
 
 - 日常只靠短信/App 通知收码、在意安装包体积，选 **3.95 MB `lite` 轻量版**即可。经常在拼多多/淘宝/微信里看到取件码截图需要本地识码，选 **标准版**。
-- 同大版本（3.x 系列）下两个版本签名与包名一致，**支持直接互相覆盖安装**，本地已保存的取件码、历史记录与快递房规则数据不会丢失。后续 **v4.0.0** 计划切换正式签名，升级前请先在「设置 → 数据与备份」导出 JSON 备份，安装新版后一键导入即可完整还原。
+- 同大版本（`4.x.x` 系列）下两个版本均采用统一正式签名与包名，**支持直接互相覆盖安装**，本地已保存的取件码、历史记录与快递房规则数据不会丢失。**因 `v4.0.0` 起已切换正式签名，4.x.x 版本无法与 3.x.x 共存或直接覆盖升级**：3.x 老用户升级前请先在「设置 → 数据与备份」导出 JSON 备份，卸载旧版并安装 4.x 新版后一键导入即可完整还原。
 
 ### 给了短信权限还是读不到短信怎么办？
 
@@ -211,7 +209,7 @@
 ./gradlew testDebugUnitTest
 ```
 
-更多架构与产品细节见 [产品与技术规范（PRD.md）](PRD.md)。如果你有未适配的快递短信模板、国产 ROM 兼容性反馈或功能建议，欢迎提交 [Issue](https://github.com/MashiroJKB/pickupcode/issues)、Pull Request，或前往作者的 [酷安主页（Yotsubato）](https://www.coolapk.com/u/10380546) 交流反馈。
+更多架构与产品细节见 [产品与技术规范（PRD.md）](PRD.md)。如果你有未适配的快递短信模板、国产 ROM 兼容性反馈或功能建议，欢迎提交 [Issue](https://github.com/MashiroJKB/pickupcode/issues)、Pull Request，或前往作者的 [酷安主页（Yotsubato）](https://www.coolapk.com/u/10380546)、加入 [QQ 群（PickupCode）](https://qm.qq.com/q/5JsbrEMlpu) 交流反馈。
 
 ## 致谢
 

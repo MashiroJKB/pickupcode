@@ -168,12 +168,13 @@ object ScreenshotOcrHelper {
 
         return lines.mapNotNull { line ->
             val sortedLine = line.sortedBy { it.left }
-            val mergedText = sortedLine
+            val cleanedLine = filterLeftThumbnailWatermarkBlocks(sortedLine, imageWidth)
+            val mergedText = cleanedLine
                 .joinToString(" ") { it.text.trim() }
                 .trim()
             if (mergedText.isEmpty()) return@mapNotNull null
-            val avgY = sortedLine.map { it.centerY }.average()
-            val avgH = sortedLine.map { it.height }.average().coerceAtLeast(12.0)
+            val avgY = cleanedLine.map { it.centerY }.average()
+            val avgH = cleanedLine.map { it.height }.average().coerceAtLeast(12.0)
             val yRatio = if (effectiveHeight > 0.0) (avgY / effectiveHeight).toFloat().coerceIn(0f, 1f) else -1f
             val hRatio = if (effectiveHeight > 0.0) (avgH / effectiveHeight).toFloat().coerceIn(0f, 1f) else 0f
             OcrRecognizedLine(
@@ -182,6 +183,29 @@ object ScreenshotOcrHelper {
                 heightRatio = hRatio
             )
         }
+    }
+
+    /**
+     * 过滤同一水平行左侧商品缩略图内的包装小字水印块（如电商订单页缩略图中的品牌/规格印刷字）：
+     * 仅当右侧存在主列正文块（leftRatio >= 0.28）且左侧块完全落在缩略图列（rightRatio <= 0.31）、
+     * 字号显著更小（height < mainBlock.height * 0.78）且不含取件码时剔除，避免拼入商品标题。
+     */
+    private fun filterLeftThumbnailWatermarkBlocks(
+        sortedLine: List<OcrTextBlock>,
+        imageWidth: Int
+    ): List<OcrTextBlock> {
+        if (imageWidth <= 0 || sortedLine.size < 2) return sortedLine
+        val mainColumnBlocks = sortedLine.filter { it.left / imageWidth.toDouble() >= 0.28 }
+        if (mainColumnBlocks.isEmpty()) return sortedLine
+        val mainMaxHeight = mainColumnBlocks.maxOf { it.height }
+        val filtered = sortedLine.filterNot { block ->
+            val effectiveRight = max(block.right, block.left)
+            val rightRatio = effectiveRight / imageWidth.toDouble()
+            rightRatio <= 0.31 &&
+                block.height < mainMaxHeight * 0.78 &&
+                !BLOCK_CONTAINS_HYPHEN_CODE_REGEX.containsMatchIn(block.text)
+        }
+        return if (filtered.isNotEmpty()) filtered else sortedLine
     }
 
     private fun isLeftIconLogoNoiseBlock(block: OcrTextBlock, imageWidth: Int): Boolean {

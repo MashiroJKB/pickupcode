@@ -89,6 +89,7 @@ class PickupNotificationListenerService : NotificationListenerService() {
         if (totalAffected > 0) {
             PickupWidgetProvider.notifyWidgetDataChanged(applicationContext)
             PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext, newParcelArrived = true)
+            StationClosingReminderManager.syncClosingReminderSync(applicationContext)
         }
     }
 
@@ -113,6 +114,7 @@ class PickupNotificationListenerService : NotificationListenerService() {
         if (affected > 0) {
             PickupWidgetProvider.notifyWidgetDataChanged(applicationContext)
             PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext, newParcelArrived = true)
+            StationClosingReminderManager.syncClosingReminderSync(applicationContext)
         }
     }
 

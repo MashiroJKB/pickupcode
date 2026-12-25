@@ -3,16 +3,12 @@ package io.github.mashirojkb.pickupcode.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
@@ -21,15 +17,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.SupportPosterDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
@@ -59,6 +54,7 @@ fun AboutUpdateScreen(
     val purpleAccent = if (isDark) Color(0xFFBF5AF2) else Color(0xFF7C3AED)
     val aboutAccent = if (isDark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
     val coolapkAccent = Color(0xFF11AB60)
+    val qqAccent = Color(0xFF12B7F5)
     val supportAccent = if (isDark) Color(0xFFFF375F) else Color(0xFFFF2D55)
 
     var showSupportPosterDialog by remember { mutableStateOf(false) }
@@ -73,37 +69,6 @@ fun AboutUpdateScreen(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            item(key = "v4_signing_notice_card") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader(title = "升级前提示")
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppleSettingsIconBadge(
-                                icon = AppIcons.Info,
-                                containerColor = amberAccent
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "v4.0.0 签名变更提示",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Text(
-                            text = "后续 v4.0.0 会切换正式签名，升级时需卸载旧版再装新版。升级前请先前往「数据与备份」导出备份，装好新版后恢复即可保留全部数据。",
-                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
             item(key = "check_update_card") {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SettingsSectionHeader(title = "检查更新")
@@ -189,17 +154,19 @@ fun AboutUpdateScreen(
                             }
                         )
                         SettingsActionRow(
-                            icon = AppIcons.Public,
-                            iconColor = coolapkAccent,
-                            title = "酷安主页",
+                            iconRes = R.drawable.ic_settings_qq_penguin,
+                            iconColor = qqAccent,
+                            title = "QQ 群",
                             subtitle = null,
-                            trailingText = COOLAPK_USERNAME,
+                            trailingText = "PickupCode",
                             isExternalLink = true,
                             showDivider = false,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (!openUrlInDefaultBrowser(context, COOLAPK_HOME_URL)) {
-                                    onFeedbackMessage("未检测到可用浏览器")
+                                if (!openUrlInDefaultBrowser(context, QQ_GROUP_URL)) {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("QQ 群", QQ_GROUP_URL))
+                                    onFeedbackMessage("未检测到可用应用，已复制加群链接")
                                 }
                             }
                         )
@@ -226,6 +193,21 @@ fun AboutUpdateScreen(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 if (!openUrlInDefaultBrowser(context, GITHUB_REPO_URL)) {
+                                    onFeedbackMessage("未检测到可用浏览器")
+                                }
+                            }
+                        )
+                        SettingsActionRow(
+                            iconRes = R.drawable.ic_settings_coolapk,
+                            iconColor = coolapkAccent,
+                            title = "酷安主页",
+                            subtitle = null,
+                            trailingText = COOLAPK_USERNAME,
+                            isExternalLink = true,
+                            showDivider = true,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (!openUrlInDefaultBrowser(context, COOLAPK_HOME_URL)) {
                                     onFeedbackMessage("未检测到可用浏览器")
                                 }
                             }

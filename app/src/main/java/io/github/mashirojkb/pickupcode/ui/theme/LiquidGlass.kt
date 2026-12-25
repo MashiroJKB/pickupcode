@@ -7,6 +7,7 @@ import android.graphics.Shader as AndroidShader
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -275,7 +276,8 @@ object AppleCorners {
 @Composable
 fun Modifier.liquidGlass(
     cornerRadius: Dp = AppleCorners.OuterCard,
-    @Suppress("UNUSED_PARAMETER") tintColor: Color = Color.Unspecified
+    @Suppress("UNUSED_PARAMETER") tintColor: Color = Color.Unspecified,
+    clip: Boolean = true
 ): Modifier {
     val isDark = isSystemInDarkTheme()
     val shape = remember(cornerRadius) { AppleCorners.shapeFor(cornerRadius) }
@@ -314,7 +316,114 @@ fun Modifier.liquidGlass(
                 }
             }
         }
-        .clip(shape)
+        .then(if (clip) Modifier.clip(shape) else Modifier)
+}
+
+/**
+ * LazyColumn 内无缝拼接的 Inset Grouped 可拖拽单行表面修饰符：
+ * - 静止态按首/中/末位置绘制无缝衔接的顶圆角、中间直角、底圆角与外轮廓发丝描边，视觉上与整张 liquidGlass 卡片完全一致；
+ * - 拖拽态立即切换为独立全圆角浮卡 + 柔和立体阴影 + 高亮描边，且不在任何父裁剪容器内，彻底杜绝边界裁切。
+ */
+@Composable
+fun Modifier.groupedReorderCardRow(
+    isFirst: Boolean,
+    isLast: Boolean,
+    isDragging: Boolean,
+    dragAccentBorder: Color = Color.Transparent,
+    cornerRadius: Dp = AppleCorners.OuterCard
+): Modifier {
+    val isDark = isSystemInDarkTheme()
+    val normalFill = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    val dragFill = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFFFFFF)
+    val normalBorder = if (isDark) {
+        Color.White.copy(alpha = 0.085f)
+    } else {
+        Color(0xFF1C1C1E).copy(alpha = 0.055f)
+    }
+    val dragShadowColor = if (isDark) {
+        Color.Black.copy(alpha = 0.52f)
+    } else {
+        Color(0xFF1C1C1E).copy(alpha = 0.16f)
+    }
+
+    if (isDragging) {
+        val dragShape = AppleCorners.InnerCardShape
+        val borderCol = if (dragAccentBorder != Color.Transparent) dragAccentBorder else normalBorder
+        return this
+            .shadow(
+                elevation = 10.dp,
+                shape = dragShape,
+                clip = false,
+                ambientColor = dragShadowColor,
+                spotColor = dragShadowColor
+            )
+            .background(color = dragFill, shape = dragShape)
+            .border(width = 1.dp, color = borderCol, shape = dragShape)
+    }
+
+    val topRadius = if (isFirst) cornerRadius else 0.dp
+    val bottomRadius = if (isLast) cornerRadius else 0.dp
+    val rowShape = RoundedCornerShape(
+        topStart = topRadius,
+        topEnd = topRadius,
+        bottomStart = bottomRadius,
+        bottomEnd = bottomRadius
+    )
+    return this
+        .background(color = normalFill, shape = rowShape)
+        .drawWithCache {
+            val strokePx = 0.6.dp.toPx()
+            val half = strokePx * 0.5f
+            val w = size.width
+            val h = size.height
+            val tr = topRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
+            val br = bottomRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
+            val outlinePath = Path().apply {
+                if (isFirst && isLast) {
+                    addRoundRect(
+                        androidx.compose.ui.geometry.RoundRect(
+                            left = half,
+                            top = half,
+                            right = w - half,
+                            bottom = h - half,
+                            topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(tr, tr),
+                            topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(tr, tr),
+                            bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(br, br),
+                            bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(br, br)
+                        )
+                    )
+                } else if (isFirst) {
+                    // 仅绘制左、顶（含左上/右上圆角）、右三条边，底部开放无缝衔接下一行
+                    moveTo(half, h)
+                    lineTo(half, half + tr)
+                    quadraticTo(half, half, half + tr, half)
+                    lineTo(w - half - tr, half)
+                    quadraticTo(w - half, half, w - half, half + tr)
+                    lineTo(w - half, h)
+                } else if (isLast) {
+                    // 仅绘制左、底（含左下/右下圆角）、右三条边，顶部开放无缝衔接上一行
+                    moveTo(half, 0f)
+                    lineTo(half, h - half - br)
+                    quadraticTo(half, h - half, half + br, h - half)
+                    lineTo(w - half - br, h - half)
+                    quadraticTo(w - half, h - half, w - half, h - half - br)
+                    lineTo(w - half, 0f)
+                } else {
+                    // 中间行：仅左右两边发丝描边
+                    moveTo(half, 0f)
+                    lineTo(half, h)
+                    moveTo(w - half, 0f)
+                    lineTo(w - half, h)
+                }
+            }
+            onDrawBehind {
+                drawPath(
+                    path = outlinePath,
+                    color = normalBorder,
+                    style = Stroke(width = strokePx)
+                )
+            }
+        }
 }
 
 /**

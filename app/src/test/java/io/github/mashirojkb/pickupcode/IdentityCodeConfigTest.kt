@@ -17,9 +17,7 @@ import io.github.mashirojkb.pickupcode.ui.components.FADE_THROUGH_OUTGOING_RATIO
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.PhysicsSpring
 import io.github.mashirojkb.pickupcode.ui.components.ROW_PRESS_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.ReorderItemInterval
 import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
-import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
 import io.github.mashirojkb.pickupcode.ui.components.computeCheckmarkStrokeFraction
 import io.github.mashirojkb.pickupcode.ui.components.computeRollingDigitDirection
 import io.github.mashirojkb.pickupcode.ui.components.resolveBrandCornerBadge
@@ -34,8 +32,6 @@ import io.github.mashirojkb.pickupcode.util.resolveAppIconStyleFromStates
 import io.github.mashirojkb.pickupcode.util.shouldRotateDailyAppIcon
 import io.github.mashirojkb.pickupcode.ui.components.computeLensRectPx
 import io.github.mashirojkb.pickupcode.ui.components.computeLiquidSwitchThumbGeometry
-import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
-import io.github.mashirojkb.pickupcode.ui.components.computeReorderSettleTarget
 import io.github.mashirojkb.pickupcode.ui.components.computeSegmentedIndicatorGeometry
 import io.github.mashirojkb.pickupcode.ui.components.computeStationElasticTransform
 import io.github.mashirojkb.pickupcode.ui.components.computeWobbleTarget
@@ -67,13 +63,14 @@ class IdentityCodeConfigTest {
 
     @Test
     fun `maintains exact platform ordering and unified vector barcode corner badge mapping`() {
-        assertEquals(15, IdentityCodeType.entries.size)
+        assertEquals(16, IdentityCodeType.entries.size)
         assertEquals(
             listOf(
                 IdentityCodeType.CAINIAO_APP,
                 IdentityCodeType.CAINIAO,
                 IdentityCodeType.TAOBAO,
                 IdentityCodeType.TAOBAO_ORDER,
+                IdentityCodeType.PINDUODUO_ID_CODE,
                 IdentityCodeType.PINDUODUO,
                 IdentityCodeType.PINDUODUO_ORDER,
                 IdentityCodeType.JD,
@@ -92,7 +89,8 @@ class IdentityCodeConfigTest {
         assertEquals("菜鸟身份码", IdentityCodeType.CAINIAO.title)
         assertEquals("淘宝身份码", IdentityCodeType.TAOBAO.title)
         assertEquals("淘宝待收货", IdentityCodeType.TAOBAO_ORDER.title)
-        assertEquals("拼多多取件码", IdentityCodeType.PINDUODUO.title)
+        assertEquals("拼多多身份码", IdentityCodeType.PINDUODUO_ID_CODE.title)
+        assertEquals("拼多多待取件", IdentityCodeType.PINDUODUO.title)
         assertEquals("拼多多待收货", IdentityCodeType.PINDUODUO_ORDER.title)
         assertEquals("京东身份码", IdentityCodeType.JD.title)
         assertEquals("京东订单", IdentityCodeType.JD_ORDER.title)
@@ -104,11 +102,21 @@ class IdentityCodeConfigTest {
         assertEquals("快手小店", IdentityCodeType.KUAISHOU.title)
         assertEquals("美团订单", IdentityCodeType.MEITUAN.title)
         assertEquals("com.cainiao.wireless", TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE)
+        assertEquals(
+            "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE",
+            TaobaoDeepLinkLauncher.PINDUODUO_ID_CODE_DEEPLINK
+        )
 
-        // 全平台统一纯矢量条形码角标规范与「共用原图标」开关校验：
-        // 仅身份码/取件码入口带 BARCODE 角标，全部订单/App 入口保持纯净原图标
+        // 全平台统一纯矢量角标规范与「共用原图标」开关校验：
+        // - 身份码入口带 BARCODE 角标；
+        // - 拼多多待取件带 PARCEL 小包裹角标；
+        // - 全部订单/App 入口保持纯净原图标；开启「共用原图标」时全部隐藏角标。
         for (type in IdentityCodeType.entries) {
-            val expected = if (type.isIdentityCodeEntry) BrandCornerBadge.BARCODE else BrandCornerBadge.NONE
+            val expected = when {
+                type.isIdentityCodeEntry -> BrandCornerBadge.BARCODE
+                type == IdentityCodeType.PINDUODUO -> BrandCornerBadge.PARCEL
+                else -> BrandCornerBadge.NONE
+            }
             assertEquals(expected, resolveBrandCornerBadge(type, useOriginalBrandIcons = false))
             assertEquals(BrandCornerBadge.NONE, resolveBrandCornerBadge(type, useOriginalBrandIcons = true))
         }
@@ -421,42 +429,6 @@ class IdentityCodeConfigTest {
         assertEquals(PickupSortMode.NAME_ASC, PickupSortMode.fromKey("unknown"))
         assertEquals(PickupSortMode.NAME_ASC, PickupSortMode.fromKey("manual"))
         assertEquals(PickupSortMode.ARRIVAL_TIME, PickupSortMode.fromKey("arrival_time"))
-    }
-
-    @Test
-    fun `computes smooth reorder neighbor displacements settle targets and rubber band bounds`() {
-        // 模拟 3 张不等高卡片（间距 10px）：0:[0..100], 1:[110..230], 2:[240..340]
-        val intervals = listOf(
-            ReorderItemInterval(start = 0f, size = 100f),
-            ReorderItemInterval(start = 110f, size = 120f),
-            ReorderItemInterval(start = 240f, size = 100f)
-        )
-        val spacing = 10f
-
-        // 1. 第 0 项向下拖过第 1 项中线（center=170）：第 1 项平滑上移 -(100+10)=-110，松手落槽下标=1、偏移=230-100=130
-        val downNeighbors = computeReorderNeighborTargetOffsets(intervals, draggingIndex = 0, draggingOffset = 100f, spacingPx = spacing)
-        assertEquals(-110f, downNeighbors[1], 0.001f)
-        assertEquals(0f, downNeighbors[2], 0.001f)
-        val (downIdx, downSettle) = computeReorderSettleTarget(intervals, draggingIndex = 0, draggingOffset = 100f)
-        assertEquals(1, downIdx)
-        assertEquals(130f, downSettle, 0.001f)
-
-        // 2. 第 2 项向上拖过第 1 项中线（center=170）：第 1 项平滑下移 +(100+10)=+110，松手落槽下标=1、偏移=110-240=-130
-        val upNeighbors = computeReorderNeighborTargetOffsets(intervals, draggingIndex = 2, draggingOffset = -90f, spacingPx = spacing)
-        assertEquals(0f, upNeighbors[0], 0.001f)
-        assertEquals(110f, upNeighbors[1], 0.001f)
-        val (upIdx, upSettle) = computeReorderSettleTarget(intervals, draggingIndex = 2, draggingOffset = -90f)
-        assertEquals(1, upIdx)
-        assertEquals(-130f, upSettle, 0.001f)
-
-        // 3. 越界橡皮筋阻尼：范围内 1:1 跟手，越过首尾边界收敛在 overdragLimit 内绝不拖出外框裁切
-        assertEquals(50f, clampReorderDragOffset(50f, minOffset = 0f, maxOffset = 200f, overdragLimitPx = 18f), 0.001f)
-        val mildOverTop = clampReorderDragOffset(-30f, minOffset = 0f, maxOffset = 200f, overdragLimitPx = 18f)
-        val extremeOverTop = clampReorderDragOffset(-500f, minOffset = 0f, maxOffset = 200f, overdragLimitPx = 18f)
-        val extremeOverBottom = clampReorderDragOffset(800f, minOffset = 0f, maxOffset = 200f, overdragLimitPx = 18f)
-        assertTrue(mildOverTop < 0f && mildOverTop > -18f)
-        assertTrue(extremeOverTop <= mildOverTop && extremeOverTop >= -18f)
-        assertTrue(extremeOverBottom > 200f && extremeOverBottom <= 218f)
     }
 
     @Test

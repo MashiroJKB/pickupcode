@@ -17,20 +17,18 @@
   <p><b>純本機離線 · 零連網權限 · 免費開源的 Android 取件碼管理工具</b></p>
 
   <p>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/v/release/MashiroJKB/pickupcode?style=flat-square&color=007AFF&label=Release" alt="Latest Release" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/stargazers"><img src="https://img.shields.io/github/stars/MashiroJKB/pickupcode?style=flat-square&color=F59E0B&label=Stars" alt="GitHub Stars" /></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/v/release/MashiroJKB/pickupcode?style=flat-square&color=007AFF&label=Release" alt="Latest Release" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
-    <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-D93E3E?style=flat-square" alt="MIT + NO CLAUDE License (MITNC-1.0)" /></a>
     <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/%E9%85%B7%E5%AE%89-Yotsubato-11AB60?style=flat-square" alt="酷安主頁 Yotsubato" /></a>
+    <a href="https://qm.qq.com/q/5JsbrEMlpu"><img src="https://img.shields.io/badge/QQ%E7%BE%A4-PickupCode-12B7F5?style=flat-square" alt="加入 QQ 群 PickupCode" /></a>
   </p>
 
   <p>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg?v=2" /><img src="docs/btn-github-light.svg?v=2" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg?v=2" /><img src="docs/btn-lanzou-light.svg?v=2" alt="藍奏雲下載（提取碼 43tf）" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg?v=2" /><img src="docs/btn-obtainium-light.svg?v=2" alt="Obtainium 追更" height="40" /></picture></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg?v=2" /><img src="docs/btn-github-light.svg?v=2" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-zh-tw-dark.svg?v=3" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-zh-tw-light.svg?v=3" /><img src="docs/btn-lanzou-zh-tw-light.svg?v=3" alt="藍奏雲下載（提取碼 43tf）" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg?v=2" /><img src="docs/btn-obtainium-light.svg?v=2" alt="Obtainium 追更" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://xinquji.com"><img src="https://xinquji.com/badge" alt="Featured on 新趣集" height="40" /></a>
   </p>
 
-  <p><b>藍奏雲提取碼：</b><code>43tf</code>&nbsp;&nbsp;·&nbsp;&nbsp;提供標準版（含離線 OCR）與 <code>lite</code> 輕量版</p>
+  <p>提供標準版（含離線 OCR）與 <code>lite</code> 輕量版&nbsp;&nbsp;·&nbsp;&nbsp;<b>藍奏雲提取碼：</b><code>43tf</code></p>
 
   <p>
     <a href="#為什麼選擇取件碼">方案對比</a> ·
@@ -150,12 +148,12 @@
 
 ### 版本選擇與安裝包命名區別
 
-安裝包僅透過 `-lite` 後綴區分精簡版本，標準版不帶額外後綴：
+安裝包僅透過 `_lite` 後綴區分精簡版本，標準版不帶額外後綴：
 
 | 版本 | 目前安裝包 | 體積 | 區別與特性說明 |
 | :--- | :--- | :--- | :--- |
-| **標準版（推薦）** | `pickupcode-v3.8.3.apk` | 約 34.3 MB | **內含離線 RapidOCR 截圖辨識**、控制中心截圖/相簿雙磁磚、63 款大師圖示與 15 路捷徑入口，支援櫃號/貨架二級位置顯示、全端三語、冬日聖誕主題、本機 JSON 備份及 Android 16 動態島/即時通知（適配 16 KB 記憶體頁） |
-| **輕量版（`lite`）** | `pickupcode-v3.8.3-lite.apk` | 約 3.95 MB | **不含離線 OCR 截圖辨識引擎**，安裝包更小巧；其餘功能與標準版完全一致（簡訊/通知辨識、二級位置顯示、全端三語、冬日聖誕主題、本機 JSON 備份與動態島/即時通知） |
+| **標準版（推薦）** | `pickupcode-v4.0.0.apk` | 約 34.3 MB | **內含離線 RapidOCR 截圖辨識**、控制中心截圖/相簿雙磁磚、63 款大師圖示與 15 路捷徑入口，支援櫃號/貨架二級位置顯示、全端三語、冬日聖誕主題、本機 JSON 備份及 Android 16 動態島/即時通知（適配 16 KB 記憶體頁） |
+| **輕量版（`lite`）** | `pickupcode-v4.0.0_lite.apk` | 約 3.96 MB | **不含離線 OCR 截圖辨識引擎**，安裝包更小巧；其餘功能與標準版完全一致（簡訊/通知辨識、二級位置顯示、全端三語、冬日聖誕主題、本機 JSON 備份與動態島/即時通知） |
 
 ### 下載與追更管道
 
@@ -171,7 +169,7 @@
 ### 標準版和 `lite` 輕量版怎麼選？可以互相覆蓋安裝嗎？
 
 - 日常只靠簡訊/App 通知收碼、在意安裝包體積，選 **3.95 MB `lite` 輕量版**即可。經常需要辨識物流截圖取件碼，選 **標準版**。
-- 同大版本（3.x 系列）下兩版本簽章與包名一致，**支援直接互相覆蓋安裝**，本機資料不會遺失。後續 **v4.0.0** 計畫切換正式簽章，升級前請先在「設定 → 資料與備份」匯出 JSON 備份，安裝新版後一鍵匯入即可完整還原。
+- 同大版本（`4.x.x` 系列）下兩版本均採用統一正式簽章與包名，**支援直接互相覆蓋安裝**，本機資料不會遺失。**因 `v4.0.0` 起已切換正式簽章，4.x.x 版本無法與 3.x.x 共存或直接覆蓋升級**：3.x 舊版使用者升級前請先在「設定 → 資料與備份」匯出 JSON 備份，解除安裝舊版並安裝 4.x 新版後一鍵匯入即可完整還原。
 
 ### 給了簡訊權限還是讀不到簡訊怎麼辦？
 
@@ -197,7 +195,7 @@
 ./gradlew testDebugUnitTest
 ```
 
-更多架構細節見 [產品與技術規範（PRD.md）](PRD.md)。歡迎透過 [Issues](https://github.com/MashiroJKB/pickupcode/issues)、Pull Request 或作者的 [酷安主頁（Yotsubato）](https://www.coolapk.com/u/10380546) 回饋建議。
+更多架構細節見 [產品與技術規範（PRD.md）](PRD.md)。歡迎透過 [Issues](https://github.com/MashiroJKB/pickupcode/issues)、Pull Request 或作者的 [酷安主頁（Yotsubato）](https://www.coolapk.com/u/10380546)、加入 [QQ 群（PickupCode）](https://qm.qq.com/q/5JsbrEMlpu) 回饋建議。
 
 ## 致謝
 

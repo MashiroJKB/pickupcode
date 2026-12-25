@@ -125,14 +125,9 @@ import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
-import io.github.mashirojkb.pickupcode.ui.components.REORDER_DISPLACE_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.REORDER_SETTLE_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.ReorderItemInterval
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
-import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
-import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
-import io.github.mashirojkb.pickupcode.ui.components.computeReorderSettleTarget
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
+import io.github.mashirojkb.pickupcode.ui.components.settingsRowClick
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
@@ -145,6 +140,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
+import io.github.mashirojkb.pickupcode.ui.theme.LocalElderMode
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
@@ -161,6 +157,7 @@ enum class SettingsSubPage(
     val title: String
 ) {
     APPEARANCE("外观与布局"),
+    SHORTCUTS_WIDGETS("快捷入口与组件"),
     RULES("识别与规则"),
     NOTIFICATIONS("通知"),
     PERMISSIONS("权限"),
@@ -175,6 +172,7 @@ internal const val LANZOU_UPDATE_URL = "https://mashirojk.lanzoub.com/b00ctlhpta
 internal const val LANZOU_PASSWORD = "43tf"
 internal const val COOLAPK_HOME_URL = "https://www.coolapk.com/u/10380546"
 internal const val COOLAPK_USERNAME = "Yotsubato"
+internal const val QQ_GROUP_URL = "https://qm.qq.com/q/5JsbrEMlpu"
 internal const val OBTAINIUM_ADD_URL =
     "https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"
 
@@ -306,6 +304,7 @@ internal fun SettingsSectionHeader(
     title: String,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val elder = LocalElderMode.current
     // 遵循 Apple HIG Typography › Large (default)：分区标题采用 Headline 17sp Bold 主文本色，
     // 严守 31sp 大标题 > 17sp 分区标题 > 15sp 行标题 > 13sp 脚注 的严格递增层级，杜绝中文分组标题倒挂
     Row(
@@ -317,7 +316,14 @@ internal fun SettingsSectionHeader(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = if (elder.enabled) {
+                MaterialTheme.typography.titleMedium.copy(
+                    fontSize = elder.scaleTitle(17f),
+                    fontWeight = FontWeight.Bold
+                )
+            } else {
+                MaterialTheme.typography.titleMedium
+            },
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -368,8 +374,30 @@ internal fun AppleSettingsIconBadge(
 }
 
 @Composable
+internal fun AppleSettingsIconBadge(
+    iconRes: Int,
+    containerColor: Color
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(28.dp)
+            .clipAppleIconSquircle()
+            .background(containerColor)
+    ) {
+        Icon(
+            painter = androidx.compose.ui.res.painterResource(id = iconRes),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+@Composable
 internal fun SettingsActionRow(
-    icon: ImageVector,
+    icon: ImageVector? = null,
+    iconRes: Int? = null,
     iconColor: Color,
     title: String,
     subtitle: String?,
@@ -378,28 +406,44 @@ internal fun SettingsActionRow(
     showDivider: Boolean,
     onClick: () -> Unit
 ) {
+    val elder = LocalElderMode.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 13.dp)
+                .heightIn(min = if (elder.enabled) elder.minRowHeight else 0.dp)
+                .settingsRowClick(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = if (elder.enabled) 15.dp else 13.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                AppleSettingsIconBadge(
-                    icon = icon,
-                    containerColor = iconColor
-                )
+                if (iconRes != null) {
+                    AppleSettingsIconBadge(
+                        iconRes = iconRes,
+                        containerColor = iconColor
+                    )
+                } else if (icon != null) {
+                    AppleSettingsIconBadge(
+                        icon = icon,
+                        containerColor = iconColor
+                    )
+                }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = if (elder.enabled) {
+                            MaterialTheme.typography.titleSmall.copy(
+                                fontSize = elder.scaleTitle(15f),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else {
+                            MaterialTheme.typography.titleSmall
+                        },
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -539,41 +583,18 @@ internal fun IdentitySwitchRow(
     type: IdentityCodeType,
     checked: Boolean,
     useOriginalBrandIcons: Boolean,
-    isDragging: Boolean,
-    isElevated: Boolean,
-    dragBorderColor: Color,
     showDivider: Boolean,
     longPressDragModifier: Modifier,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
-    val draggedRowBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFFFFFF)
-    val dragBgColor by animateColorAsState(
-        targetValue = if (isDragging) draggedRowBg else Color.Transparent,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
-        label = "identity_drag_bg"
-    )
     val dividerAlpha by animateFloatAsState(
         targetValue = if (showDivider) 1f else 0f,
         animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "identity_divider_alpha"
     )
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (isElevated) {
-                    Modifier
-                        .background(dragBgColor, AppleCorners.InnerCardShape)
-                        .border(1.dp, dragBorderColor, AppleCorners.InnerCardShape)
-                        .clip(AppleCorners.InnerCardShape)
-                } else {
-                    Modifier
-                }
-            )
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -584,7 +605,7 @@ internal fun IdentitySwitchRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .weight(1f)
-                    .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+                    .settingsRowClick {
                         onCheckedChange(!checked)
                     }
                     .then(longPressDragModifier)
@@ -632,16 +653,18 @@ internal fun SettingsStandardActionRow(
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val elder = LocalElderMode.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.05f) {
+            .heightIn(min = if (elder.enabled) elder.minRowHeight else 0.dp)
+            .settingsRowClick {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = if (elder.enabled) 14.dp else 12.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -655,9 +678,16 @@ internal fun SettingsStandardActionRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = if (elder.enabled) {
+                        MaterialTheme.typography.titleSmall.copy(
+                            fontSize = elder.scaleTitle(15f),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        MaterialTheme.typography.titleSmall
+                    },
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!subtitle.isNullOrBlank()) {

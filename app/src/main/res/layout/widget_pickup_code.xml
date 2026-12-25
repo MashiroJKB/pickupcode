@@ -111,7 +111,7 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:layout_marginStart="4dp"
-            android:contentDescription="拼多多取件码"
+            android:contentDescription="拼多多待取件"
             android:foreground="@drawable/widget_icon_ripple"
             android:scaleType="fitCenter"
             android:visibility="gone" />

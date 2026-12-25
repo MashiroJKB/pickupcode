@@ -170,6 +170,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
                             app.repository.confirmPickedUpBatch(listOf(itemId))
                             notifyWidgetDataChangedSync(context)
                             PickupLiveUpdateManager.syncLiveUpdateSync(context)
+                            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
                         } finally {
                             pendingResult.finish()
                         }
@@ -293,13 +294,33 @@ class PickupWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        internal fun widgetShortcutRequestCode(type: IdentityCodeType): Int = 400 + type.ordinal
+
+        internal fun createWidgetBridgePendingIntent(
+            context: Context,
+            type: IdentityCodeType
+        ): PendingIntent {
+            val bridgeIntent = WidgetLaunchBridgeActivity.createLaunchIntent(context, type)
+            return PendingIntent.getActivity(
+                context,
+                widgetShortcutRequestCode(type),
+                bridgeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
         internal fun resolveShortcutBinding(
             context: Context,
             type: IdentityCodeType,
             brandIcons: WidgetBrandIconCache
         ): Pair<Bitmap, PendingIntent> {
             val bitmap = brandIcons.bitmapFor(type)
+            // 仅拼多多系入口走透明无动画桥接 Activity 解决冷启动拉起问题；其余平台严格保持原直达逻辑
             val pendingIntent = when (type) {
+                IdentityCodeType.PINDUODUO_ID_CODE,
+                IdentityCodeType.PINDUODUO,
+                IdentityCodeType.PINDUODUO_ORDER ->
+                    createWidgetBridgePendingIntent(context, type)
                 IdentityCodeType.CAINIAO_APP ->
                     createDirectPackageLaunchOrFallbackPendingIntent(
                         context = context,
@@ -326,16 +347,6 @@ class PickupWidgetProvider : AppWidgetProvider() {
                         allowImplicitFallback = false,
                         fallbackBroadcastAction = ACTION_LAUNCH_TAOBAO,
                         requestCode = 302
-                    )
-                IdentityCodeType.PINDUODUO ->
-                    createDirectLaunchOrFallbackPendingIntent(
-                        context = context,
-                        primaryUri = TaobaoDeepLinkLauncher.PINDUODUO_IDENTITY_DEEPLINK,
-                        fallbackUri = null,
-                        targetPackage = TaobaoDeepLinkLauncher.PINDUODUO_PACKAGE,
-                        allowImplicitFallback = true,
-                        fallbackBroadcastAction = ACTION_LAUNCH_PINDUODUO,
-                        requestCode = 303
                     )
                 IdentityCodeType.JD ->
                     createDirectLaunchOrFallbackPendingIntent(

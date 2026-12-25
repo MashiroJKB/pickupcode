@@ -382,4 +382,30 @@ class Phase0RecognitionUpgradeTest {
         assertEquals("韵达快递", parsed[0].productName)
         assertEquals("韵达快递", parsed[1].productName)
     }
+
+    @Test
+    fun `douyin order list screenshot strips left thumbnail watermark text and extracts pickup code cleanly`() {
+        val blocks = listOf(
+            OcrTextBlock("悠悠卖品 >", left = 135.0, right = 330.0, centerY = 556.0, height = 34.0, confidence = 0.96f),
+            OcrTextBlock("已送达", left = 720.0, right = 840.0, centerY = 556.0, height = 34.0, confidence = 0.97f),
+            OcrTextBlock("PILOT", left = 195.0, right = 250.0, centerY = 668.0, height = 18.0, confidence = 0.88f),
+            OcrTextBlock("大量考动", left = 195.0, right = 255.0, centerY = 674.0, height = 16.0, confidence = 0.72f),
+            OcrTextBlock("日本PILOT百乐P500…", left = 290.0, right = 680.0, centerY = 668.0, height = 38.0, confidence = 0.97f),
+            OcrTextBlock("¥6.50", left = 740.0, right = 845.0, centerY = 668.0, height = 34.0, confidence = 0.98f),
+            OcrTextBlock("金标款【1支黑色】0.5;", left = 290.0, right = 685.0, centerY = 724.0, height = 32.0, confidence = 0.95f),
+            OcrTextBlock("×1", left = 805.0, right = 845.0, centerY = 724.0, height = 28.0, confidence = 0.96f),
+            OcrTextBlock("7天无理由", left = 290.0, right = 430.0, centerY = 824.0, height = 26.0, confidence = 0.96f),
+            OcrTextBlock("待取件 取件码 30-4-3101 您的快件已… >", left = 86.0, right = 820.0, centerY = 934.0, height = 34.0, confidence = 0.98f)
+        )
+        val lines = ScreenshotOcrHelper.assembleBlocksToLines(blocks, imageHeight = 2000, imageWidth = 900)
+        assertTrue(lines.none { it.text.contains("大量考动") })
+
+        val parsed = PickupMessageParser.parseScreenshot(
+            rawText = lines.joinToString("\n") { it.text },
+            stationRules = defaultRules,
+            ocrLines = lines
+        )
+        assertEquals(listOf("30-4-3101"), parsed.map { it.code })
+        assertEquals("日本PILOT百乐P500", parsed.single().productName)
+    }
 }

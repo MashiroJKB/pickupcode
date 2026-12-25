@@ -97,6 +97,7 @@ import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
@@ -113,6 +114,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.LocalElderMode
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.util.AppLanguage
@@ -136,8 +138,10 @@ fun HomeScreen(
     pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     showSubLocationGlobal: Boolean = false,
     subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
+    customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
     enableStationCollapse: Boolean = true,
     enableStationMarkAll: Boolean = true,
+    swipeToMarkPickedUpEnabled: Boolean = true,
     overdueAlertEnabled: Boolean = true,
     overdueAlertDays: Int = 3,
     homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
@@ -174,6 +178,7 @@ fun HomeScreen(
     onLongPressItem: (PickupItemEntity) -> Unit,
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
+    onQuickMarkSinglePickedUp: (PickupItemEntity) -> Unit = {},
     onMarkStationAllPickedUp: (stationDisplayName: String, stationItems: List<PickupItemEntity>) -> Unit = { _, _ -> },
     onMoveUnclassifiedItems: (List<PickupItemEntity>) -> Unit = {},
     onOpenHistoryPackages: () -> Unit,
@@ -183,6 +188,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
+    val elder = LocalElderMode.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -230,8 +236,8 @@ fun HomeScreen(
             pendingSearchQuery = ""
         }
     }
-    LaunchedEffect(isShareSelectionMode, pendingItems.isEmpty()) {
-        if (isShareSelectionMode || pendingItems.isEmpty()) {
+    LaunchedEffect(isShareSelectionMode, pendingItems.isEmpty(), elder.enabled) {
+        if (isShareSelectionMode || pendingItems.isEmpty() || elder.enabled) {
             if (isSearchExpanded) {
                 isSearchExpanded = false
                 pendingSearchQuery = ""
@@ -256,7 +262,8 @@ fun HomeScreen(
         stationRules,
         pickupSortMode,
         showSubLocationGlobal,
-        subLocationStationOverrides
+        subLocationStationOverrides,
+        customSubLocationRules
     ) {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
@@ -277,14 +284,17 @@ fun HomeScreen(
                     sortMode = pickupSortMode,
                     showSubLocation = showSubLoc,
                     stationDisplayName = displayName,
-                    stationKeywords = keywords
+                    stationKeywords = keywords,
+                    customRules = customSubLocationRules
                 )
                 val subLocMap = if (showSubLoc) {
                     sortedItems.associate { item ->
                         item.id to io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.extract(
                             item = item,
                             stationDisplayName = displayName,
-                            stationKeywords = keywords
+                            stationKeywords = keywords,
+                            enabled = true,
+                            customRules = customSubLocationRules
                         )
                     }.filterValues { it.isNotEmpty() }
                 } else {
@@ -538,6 +548,8 @@ fun HomeScreen(
                                     isExpanded = isExpanded,
                                     collapseEnabled = effectiveCollapseEnabled,
                                     showMarkAllAction = enableStationMarkAll,
+                                    swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled,
+                                    isParentListScrolling = listState.isScrollInProgress,
                                     overdueAlertEnabled = overdueAlertEnabled,
                                     overdueAlertDays = overdueAlertDays,
                                     onToggleExpand = {
@@ -553,6 +565,7 @@ fun HomeScreen(
                                     onLongPressItem = onLongPressItem,
                                     onClickMoreActions = onClickMoreActions,
                                     onClickProductRemark = onClickProductRemark,
+                                    onQuickMarkSinglePickedUp = onQuickMarkSinglePickedUp,
                                     onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
                                     onMarkStationAllPickedUp = {
                                         onMarkStationAllPickedUp(section.displayName, section.items)
@@ -885,6 +898,7 @@ private fun HomeTopHeader(
     val searchFocusRequester = remember { FocusRequester() }
     val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
     val primaryColor = MaterialTheme.colorScheme.primary
+    val elder = LocalElderMode.current
     val headerMode = when {
         isShareSelectionMode -> HomeHeaderMode.SHARE_SELECT
         pickupSelectedCount > 0 -> HomeHeaderMode.PICKUP_SELECT
@@ -1000,6 +1014,7 @@ private fun HomeTopHeader(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
+                        if (!elder.enabled) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1189,6 +1204,7 @@ private fun HomeTopHeader(
                                     maxLines = 1
                                 )
                             }
+                        }
                         }
                     }
                 }

@@ -129,7 +129,8 @@ class PickupLiveUpdateManagerTest {
         assertFalse(PickupLiveUpdateManager.shouldShowLiveUpdate(base, 0, inWindow, shanghaiZone))
         assertTrue(PickupLiveUpdateManager.shouldShowLiveUpdate(base, 2, inWindow, shanghaiZone))
         assertFalse(PickupLiveUpdateManager.shouldShowLiveUpdate(base, 2, outWindow, shanghaiZone))
-        assertTrue(PickupLiveUpdateManager.shouldShowLiveUpdate(base.copy(liveUpdateManualPinned = true), 2, outWindow, shanghaiZone))
+        // 移除手动预览/收起后，定时模式严格由显示时段控制，不再受遗留 liveUpdateManualPinned 干扰
+        assertFalse(PickupLiveUpdateManager.shouldShowLiveUpdate(base.copy(liveUpdateManualPinned = true), 2, outWindow, shanghaiZone))
 
         val alwaysOn = base.copy(liveUpdateMode = LiveUpdateMode.ALWAYS_ON)
         assertTrue(PickupLiveUpdateManager.shouldShowLiveUpdate(alwaysOn, 1, outWindow, shanghaiZone))

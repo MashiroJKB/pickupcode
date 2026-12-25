@@ -108,10 +108,12 @@ import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
+import io.github.mashirojkb.pickupcode.service.StationClosingReminderManager
 import io.github.mashirojkb.pickupcode.ui.PickupViewModel
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
 import io.github.mashirojkb.pickupcode.ui.components.HomeBottomFloatingBar
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
+import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHost
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHostState
@@ -142,9 +144,12 @@ import io.github.mashirojkb.pickupcode.ui.settings.PermissionsSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.RulesSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsSubPage
+import io.github.mashirojkb.pickupcode.ui.settings.ShortcutsWidgetsSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
+import io.github.mashirojkb.pickupcode.ui.theme.ElderModeMetrics
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdrop
 import io.github.mashirojkb.pickupcode.ui.theme.LiquidGlassBackdropState
+import io.github.mashirojkb.pickupcode.ui.theme.LocalElderMode
 import io.github.mashirojkb.pickupcode.ui.theme.LocalLiquidGlassBackdropState
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeTheme
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
@@ -164,6 +169,7 @@ import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -515,6 +521,9 @@ fun PickupMainApp(
     var canScheduleExactAlarms by remember {
         mutableStateOf(PickupLiveUpdateManager.canScheduleExactAlarms(context))
     }
+    var isLockscreenDetailsAlwaysShown by remember {
+        mutableStateOf(PickupLiveUpdateManager.isLockscreenPrivateDetailsAllowed(context))
+    }
     var isIgnoringBatteryOptimizations by remember {
         mutableStateOf(PickupLiveUpdateManager.isIgnoringBatteryOptimizations(context))
     }
@@ -528,6 +537,19 @@ fun PickupMainApp(
     var activeEditProductItem by remember { mutableStateOf<PickupItemEntity?>(null) }
     var activeLongPressItem by remember { mutableStateOf<PickupItemEntity?>(null) }
     var activeMoveUnclassifiedItems by remember { mutableStateOf<List<PickupItemEntity>?>(null) }
+    var quickUndoItem by remember { mutableStateOf<PickupItemEntity?>(null) }
+    var quickUndoJob by remember { mutableStateOf<Job?>(null) }
+    val triggerQuickMarkWithUndo: (PickupItemEntity) -> Unit = { target ->
+        viewModel.quickMarkSingleItemPickedUpSilent(target)
+        quickUndoItem = target
+        quickUndoJob?.cancel()
+        quickUndoJob = coroutineScope.launch {
+            delay(3200L)
+            if (quickUndoItem?.id == target.id) {
+                quickUndoItem = null
+            }
+        }
+    }
     var showAddOrPasteDialog by remember { mutableStateOf(false) }
     var quickAddTargetStation by remember { mutableStateOf<Int?>(null) }
     var pendingOcrTargetStation by remember { mutableStateOf<Int?>(null) }
@@ -555,7 +577,8 @@ fun PickupMainApp(
             coroutineScope.launch {
                 val res = LocalBackupManager.importFromUri(context, sourceUri)
                 res.onSuccess { summary ->
-                    activeAppIconStyle = AppIconManager.getActiveIconStyle(context)
+                    activeAppIconStyle = AppIconManager.getPendingIconSwitch()?.target
+                    ?: AppIconManager.getActiveIconStyle(context)
                     viewModel.showToast("恢复完成：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则")
                 }.onFailure { err ->
                     viewModel.showToast("恢复失败：${err.message ?: "备份文件无效"}")
@@ -976,6 +999,7 @@ fun PickupMainApp(
         hasPostNotificationsPermission = postNow
         canPostPromotedNotifications = PickupLiveUpdateManager.canPostPromotedNotifications(context)
         canScheduleExactAlarms = PickupLiveUpdateManager.canScheduleExactAlarms(context)
+                isLockscreenDetailsAlwaysShown = PickupLiveUpdateManager.isLockscreenPrivateDetailsAllowed(context)
         isIgnoringBatteryOptimizations = PickupLiveUpdateManager.isIgnoringBatteryOptimizations(context)
         isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
         PickupLiveUpdateManager.applyExcludeFromRecents(context, settings.excludeFromRecents)
@@ -991,19 +1015,22 @@ fun PickupMainApp(
         }
     }
 
-    // 每日随机轮换图标：每天首次打开应用（含跨日回到前台）时立即更换一位新艺术大师图标
+    // Phase 6：每日随机轮换图标严禁在前台/冷启动期间调用 setComponentEnabledSetting，
+    // 仅计算并暂存 pending 目标图标，由 PickupApplication 在确认完全退至后台 1.5s 后无感执行
     var rotatedDateInSession by rememberSaveable { mutableStateOf("") }
     fun maybeRotateDailyIconNow(dailyEnabled: Boolean, lastRotateDate: String) {
         val todayKey = AppIconManager.currentLocalDateKey()
         if (rotatedDateInSession == todayKey) return
         if (shouldRotateDailyAppIcon(dailyEnabled, lastRotateDate, todayKey)) {
             rotatedDateInSession = todayKey
-            val currentStyle = AppIconManager.getActiveIconStyle(context)
+            val currentStyle = AppIconManager.getPendingIconSwitch()?.target
+                ?: AppIconManager.getActiveIconStyle(context)
             val nextStyle = pickNextRandomAppIconStyle(currentStyle)
-            AppIconManager.switchAppIcon(context, nextStyle)
+            AppIconManager.schedulePendingIconSwitch(
+                target = nextStyle,
+                dailyRotateDateKey = todayKey
+            )
             activeAppIconStyle = nextStyle
-            viewModel.markDailyIconRotatedToday(todayKey)
-            PickupLiveUpdateManager.syncLiveUpdateAsync(context)
         }
     }
 
@@ -1022,7 +1049,8 @@ fun PickupMainApp(
                 if (latestSettingsLoaded) {
                     maybeRotateDailyIconNow(latestDailyRandomEnabled, latestLastRotateDate)
                 }
-                activeAppIconStyle = AppIconManager.getActiveIconStyle(context)
+                activeAppIconStyle = AppIconManager.getPendingIconSwitch()?.target
+                    ?: AppIconManager.getActiveIconStyle(context)
                 val smsNow = checkSmsPermission(context)
                 val wasSmsGranted = hasSmsPermission
                 hasSmsPermission = smsNow
@@ -1038,6 +1066,7 @@ fun PickupMainApp(
                 hasPostNotificationsPermission = postNow
                 canPostPromotedNotifications = PickupLiveUpdateManager.canPostPromotedNotifications(context)
                 canScheduleExactAlarms = PickupLiveUpdateManager.canScheduleExactAlarms(context)
+                isLockscreenDetailsAlwaysShown = PickupLiveUpdateManager.isLockscreenPrivateDetailsAllowed(context)
                 isIgnoringBatteryOptimizations = PickupLiveUpdateManager.isIgnoringBatteryOptimizations(context)
                 isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
                 if (latestSettingsLoaded) {
@@ -1143,6 +1172,7 @@ fun PickupMainApp(
         PickupLiveUpdateManager.applyExcludeFromRecents(context, settings.excludeFromRecents)
         PickupWidgetProvider.notifyWidgetDataChanged(context)
         PickupLiveUpdateManager.syncLiveUpdateSync(context)
+        StationClosingReminderManager.syncClosingReminderSync(context)
         isLiveUpdateActive = PickupLiveUpdateManager.isLiveUpdateActive(context)
     }
 
@@ -1241,7 +1271,8 @@ fun PickupMainApp(
 
     CompositionLocalProvider(
         LocalDialogOverlayHost provides dialogOverlayHost,
-        LocalAppLanguage provides settings.appLanguage
+        LocalAppLanguage provides settings.appLanguage,
+        LocalElderMode provides ElderModeMetrics.forEnabled(settings.elderModeEnabled)
     ) {
     Box(
         modifier = Modifier
@@ -1397,8 +1428,10 @@ fun PickupMainApp(
                                                 pickupSortMode = settings.pickupSortMode,
                                                 showSubLocationGlobal = settings.showSubLocationGlobal,
                                                 subLocationStationOverrides = settings.subLocationStationOverrides,
+                                                customSubLocationRules = settings.customSubLocationRules,
                                                 enableStationCollapse = settings.enableStationCollapse,
                                                 enableStationMarkAll = settings.enableStationMarkAll,
+                                                swipeToMarkPickedUpEnabled = settings.swipeToMarkPickedUpEnabled,
                                                 overdueAlertEnabled = settings.overdueAlertEnabled,
                                                 overdueAlertDays = settings.overdueAlertDays,
                                                 homeSectionOrder = settings.homeSectionOrder,
@@ -1474,6 +1507,7 @@ fun PickupMainApp(
                                                 onLongPressItem = { activeLongPressItem = it },
                                                 onClickMoreActions = { activeDetailItem = it },
                                                 onClickProductRemark = { activeEditProductItem = it },
+                                                onQuickMarkSinglePickedUp = triggerQuickMarkWithUndo,
                                                 onMarkStationAllPickedUp = viewModel::markStationItemsPickedUp,
                                                 onMoveUnclassifiedItems = { activeMoveUnclassifiedItems = it },
                                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
@@ -1582,27 +1616,29 @@ fun PickupMainApp(
                         settings = settings,
                         activeAppIconStyle = activeAppIconStyle,
                         onOpenAppIconPicker = { showAppIconPickerScreen = true },
+                        onToggleElderMode = { enabled ->
+                            viewModel.setElderModeEnabled(context, enabled)
+                        },
+                        onToggleSwipeToMarkPickedUp = viewModel::setSwipeToMarkPickedUpEnabled,
                         onSelectAppLanguage = { lang ->
                             viewModel.setAppLanguage(context, lang)
                         },
                         onSelectPickupSortMode = viewModel::setPickupSortMode,
                         onToggleStationCollapse = viewModel::setEnableStationCollapse,
                         onToggleStationMarkAll = viewModel::setEnableStationMarkAll,
+                        onToggleChristmasTheme = viewModel::setChristmasThemeEnabled,
+                        onReorderHomeSections = viewModel::reorderHomeSections,
+                        onBack = { activeSettingsSubPageName = null }
+                    )
+                }
+                SettingsSubPage.SHORTCUTS_WIDGETS -> {
+                    ShortcutsWidgetsSettingsScreen(
+                        settings = settings,
                         onToggleWidgetProductRemark = viewModel::setShowWidgetProductRemark,
                         onToggleUseOriginalBrandIcons = viewModel::setUseOriginalBrandIcons,
-                        onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
-                        onToggleChristmasTheme = viewModel::setChristmasThemeEnabled,
-                        onToggleCainiaoAppBanner = viewModel::setShowCainiaoAppIdentityBanner,
-                        onToggleCainiaoBanner = viewModel::setShowCainiaoIdentityBanner,
-                        onToggleTaobaoBanner = viewModel::setShowTaobaoIdentityBanner,
-                        onTogglePinduoduoBanner = viewModel::setShowPinduoduoIdentityBanner,
-                        onToggleJdBanner = viewModel::setShowJdIdentityBanner,
-                        onToggleJdOrderBanner = viewModel::setShowJdOrderIdentityBanner,
-                        onToggleDouyinBanner = viewModel::setShowDouyinIdentityBanner,
                         onToggleIdentityCode = viewModel::setIdentityCodeEnabled,
                         onReorderIdentityCodes = viewModel::reorderIdentityCodes,
                         onResetIdentityCodeOrder = viewModel::resetIdentityCodeOrder,
-                        onReorderHomeSections = viewModel::reorderHomeSections,
                         onUpdateAppShortcuts = { ids ->
                             viewModel.setAppShortcutIds(context, ids)
                         },
@@ -1623,8 +1659,14 @@ fun PickupMainApp(
                         onSplitStationRule = viewModel::splitStationRule,
                         onToggleAutoAddNewStation = viewModel::setAutoAddNewStation,
                         onToggleAutoMarkPickedUpOnDoneNotification = viewModel::setAutoMarkPickedUpOnDoneNotification,
+                        onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
                         onSetSubLocationGlobal = viewModel::setSubLocationGlobal,
                         onSetSubLocationForStation = viewModel::setSubLocationForStation,
+                        onAddCustomSubLocationRule = viewModel::addCustomSubLocationRule,
+                        onRemoveCustomSubLocationRule = viewModel::removeCustomSubLocationRule,
+                        onUpdateStationCustomBusinessHours = { stationNum, hours ->
+                            viewModel.setStationCustomBusinessHours(context, stationNum, hours)
+                        },
                         onResetStationRules = viewModel::resetStationRules,
                         onAddExcludedCodeToken = viewModel::addExcludedCodeToken,
                         onRemoveExcludedCodeToken = viewModel::removeExcludedCodeToken,
@@ -1644,12 +1686,29 @@ fun PickupMainApp(
                     NotificationsSettingsScreen(
                         settings = settings,
                         canPostPromotedNotifications = canPostPromotedNotifications,
-                        isLiveUpdateActive = isLiveUpdateActive,
                         onToggleOverdueAlertEnabled = { enabled ->
                             viewModel.setOverdueAlertEnabled(context, enabled)
                         },
                         onSelectOverdueAlertDays = { days ->
                             viewModel.setOverdueAlertDays(context, days)
+                        },
+                        onToggleClosingReminderEnabled = { enabled ->
+                            viewModel.setClosingReminderEnabled(context, enabled)
+                            if (enabled && !hasPostNotificationsPermission) {
+                                requestPostNotificationsPermission()
+                            }
+                        },
+                        onSelectClosingReminderLeadMinutes = { minutes ->
+                            viewModel.setClosingReminderLeadMinutes(context, minutes)
+                        },
+                        onUpdateGlobalBusinessHours = { hours ->
+                            viewModel.setGlobalBusinessHours(context, hours)
+                        },
+                        onTogglePerStationBusinessHoursEnabled = { enabled ->
+                            viewModel.setPerStationBusinessHoursEnabled(context, enabled)
+                        },
+                        onUpdateStationCustomBusinessHours = { stationNum, hours ->
+                            viewModel.setStationCustomBusinessHours(context, stationNum, hours)
                         },
                         onToggleLiveUpdateEnabled = { enabled ->
                             viewModel.setLiveUpdateEnabled(context, enabled)
@@ -1666,19 +1725,6 @@ fun PickupMainApp(
                         onToggleLiveUpdateLockscreenPersistent = { enabled ->
                             viewModel.setLiveUpdateLockscreenPersistent(context, enabled)
                         },
-                        onToggleLiveUpdateManualPreview = {
-                            if (!isLiveUpdateActive && !hasPostNotificationsPermission) {
-                                requestPostNotificationsPermission()
-                            } else {
-                                viewModel.toggleLiveUpdateManualPreview(
-                                    context = context,
-                                    currentlyActive = isLiveUpdateActive,
-                                    onCompleted = { activeNow ->
-                                        isLiveUpdateActive = activeNow
-                                    }
-                                )
-                            }
-                        },
                         onOpenPromotedNotificationSettings = {
                             PickupLiveUpdateManager.openPromotedNotificationSettings(context)
                         },
@@ -1691,12 +1737,16 @@ fun PickupMainApp(
                         hasSmsPermission = hasSmsPermission,
                         hasNotificationAccess = hasNotificationAccess,
                         hasPostNotificationsPermission = hasPostNotificationsPermission,
+                        isLockscreenDetailsAlwaysShown = isLockscreenDetailsAlwaysShown,
                         canScheduleExactAlarms = canScheduleExactAlarms,
                         isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
                         onRequestSmsPermission = requestSmsPermissions,
                         onRequestNotificationAccess = requestNotificationAccess,
                         onToggleIncludeSmsAppNotifications = viewModel::setIncludeSmsAppNotifications,
                         onRequestPostNotificationsPermission = requestPostNotificationsPermission,
+                        onOpenLockscreenDetailSettings = {
+                            PickupLiveUpdateManager.openLockscreenNotificationDetailSettings(context)
+                        },
                         onOpenExactAlarmSettings = {
                             PickupLiveUpdateManager.openExactAlarmSettings(context)
                         },
@@ -1778,12 +1828,15 @@ fun PickupMainApp(
                 dailyRandomEnabled = settings.dailyRandomAppIcon,
                 onToggleDailyRandom = viewModel::setDailyRandomAppIcon,
                 onApplyStyle = { targetStyle ->
-                    val switched = AppIconManager.switchAppIcon(context, targetStyle)
-                    activeAppIconStyle = targetStyle
-                    viewModel.markDailyIconRotatedToday()
-                    if (switched) {
-                        PickupLiveUpdateManager.syncLiveUpdateAsync(context)
-                        viewModel.showToast("已切换为「${targetStyle.displayName}」图标，返回桌面稍候生效")
+                    val currentEffective = AppIconManager.getPendingIconSwitch()?.target
+                        ?: AppIconManager.getActiveIconStyle(context)
+                    if (targetStyle != currentEffective) {
+                        AppIconManager.schedulePendingIconSwitch(
+                            target = targetStyle,
+                            dailyRotateDateKey = AppIconManager.currentLocalDateKey()
+                        )
+                        activeAppIconStyle = targetStyle
+                        viewModel.showToast("已切换为「${targetStyle.displayName}」图标，返回桌面后自动生效")
                     }
                 },
                 onBack = { showAppIconPickerScreen = false }
@@ -1822,6 +1875,67 @@ fun PickupMainApp(
             }
         }
 
+        // 层级 2.6：首页左滑核销 / 长辈模式右侧大号「已取」按钮的底部 3 秒撤销条（与 PinnedHomeSelectionBar 同源动效）
+        AnimatedVisibility(
+            visible = quickUndoItem != null && activeSettingsSubPage == null && !showAppIconPickerScreen,
+            enter = fadeIn(
+                animationSpec = tween(durationMillis = 180, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
+            ) + slideInVertically(
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                initialOffsetY = { it / 3 }
+            ),
+            exit = fadeOut(
+                animationSpec = tween(durationMillis = 130, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+            ) + slideOutVertically(
+                animationSpec = tween(durationMillis = 150, easing = androidx.compose.animation.core.FastOutLinearInEasing),
+                targetOffsetY = { it / 3 }
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 92.dp)
+        ) {
+            val undoTarget = quickUndoItem
+            if (undoTarget != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .liquidGlass(cornerRadius = AppleCorners.Pill)
+                        .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                ) {
+                    Text(
+                        text = "已标为已取 ${undoTarget.code}",
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    LiquidGlassCapsuleButton(
+                        onClick = {
+                            quickUndoJob?.cancel()
+                            quickUndoItem = null
+                            viewModel.undoSinglePickedUpSilent(undoTarget)
+                        },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        borderColor = Color.Transparent,
+                        height = 36.dp,
+                        horizontalPadding = 16.dp
+                    ) {
+                        Text(
+                            text = "撤销",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
         // 层级 3：同窗口 120Hz 弹窗覆盖层（借鉴 Miuix OverlayDialog，零独立窗口黑幕闪烁）
         DialogOverlayHost(hostState = dialogOverlayHost)
     }
@@ -1847,8 +1961,9 @@ fun PickupMainApp(
         RawMessageDetailDialog(
             item = latestItem,
             stationRules = settings.stationRules,
+            isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
             onDismiss = { activeDetailItem = null },
-            onSaveChanges = { newCode, codeChanged, newStation, stationChanged, newRemark, remarkChanged ->
+            onSaveChanges = { newCode, codeChanged, newStation, stationChanged, newRemark, remarkChanged, newSubLoc, subLocChanged ->
                 viewModel.saveItemDetailChanges(
                     itemId = latestItem.id,
                     code = newCode,
@@ -1856,7 +1971,9 @@ fun PickupMainApp(
                     stationNumber = newStation,
                     stationChanged = stationChanged,
                     productRemark = newRemark,
-                    remarkChanged = remarkChanged
+                    remarkChanged = remarkChanged,
+                    subLocation = newSubLoc,
+                    subLocationChanged = subLocChanged
                 )
             },
             onCopyCode = { item ->
@@ -1914,6 +2031,7 @@ fun PickupMainApp(
         AddOrPastePickupDialog(
             stationRules = settings.stationRules,
             initialStationNumber = quickAddTargetStation,
+            isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
             supportsScreenshotOcr = ScreenshotOcrHelper.isSupported,
             isRecognizingScreenshot = isRecognizingScreenshot,
             onDismiss = {
@@ -1936,8 +2054,8 @@ fun PickupMainApp(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
             },
-            onManualAdd = { code, stationNumber, productName ->
-                viewModel.addManualPickupCode(code, stationNumber, productName)
+            onManualAdd = { code, stationNumber, productName, subLocation ->
+                viewModel.addManualPickupCode(code, stationNumber, productName, subLocation)
                 if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
             }
         )
@@ -2067,7 +2185,8 @@ fun PickupMainApp(
                         includeRemarks = includeRemarks,
                         sortMode = settings.pickupSortMode,
                         christmasThemeEnabled = settings.christmasThemeEnabled,
-                        isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation
+                        isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
+                        customSubLocationRules = settings.customSubLocationRules
                     )
                     isGeneratingShareImage = false
                     shareDialogShouldDismiss = true

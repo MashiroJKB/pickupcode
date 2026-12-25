@@ -106,13 +106,21 @@ enum class IdentityCodeType(
         secondaryColor = TaobaoOrangeEnd,
         isIdentityCodeEntry = false
     ),
-    PINDUODUO(
-        title = "拼多多取件码",
-        subtitle = "直达拼多多驿站取件码",
+    PINDUODUO_ID_CODE(
+        title = "拼多多身份码",
+        subtitle = "直达拼多多驿站身份码",
         badgeLabel = "扫码出库",
         primaryColor = PinduoduoRedStart,
         secondaryColor = PinduoduoRedEnd,
         isIdentityCodeEntry = true
+    ),
+    PINDUODUO(
+        title = "拼多多待取件",
+        subtitle = "直达拼多多驿站待取件",
+        badgeLabel = "待取包裹",
+        primaryColor = PinduoduoRedStart,
+        secondaryColor = PinduoduoRedEnd,
+        isIdentityCodeEntry = false
     ),
     PINDUODUO_ORDER(
         title = "拼多多待收货",
@@ -225,11 +233,15 @@ object TaobaoDeepLinkLauncher {
     const val TAOBAO_ORDER_LIST_FALLBACK_DEEPLINK =
         "taobao://m.taobao.com/awp/mtb/olist.htm"
 
-    // 拼多多取件码 & 待收货订单 DeepLink
+    // 拼多多身份码、待取件 & 待收货订单 DeepLink
+    const val PINDUODUO_ID_CODE_DEEPLINK =
+        "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE"
     const val PINDUODUO_IDENTITY_DEEPLINK =
         "pinduoduo://com.xunmeng.pinduoduo/mdkd/package"
     const val PINDUODUO_ORDER_DEEPLINK =
         "pinduoduo://com.xunmeng.pinduoduo/orders.html?type=3"
+    const val PINDUODUO_ORDER_FALLBACK_DEEPLINK =
+        "pinduoduo://com.xunmeng.pinduoduo/orders.html"
 
     // 京东身份码 & 订单 DeepLink
     const val JD_IDENTITY_DEEPLINK =
@@ -257,10 +269,83 @@ object TaobaoDeepLinkLauncher {
         uriString: String,
         targetPackage: String?
     ): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {
+        addCategory(Intent.CATEGORY_DEFAULT)
         if (!targetPackage.isNullOrBlank()) {
             setPackage(targetPackage)
         }
         addFlags(DEEPLINK_INTENT_FLAGS)
+    }
+
+    /**
+     * 供单元测试与小组件核验的显式多级降级路由计划
+     */
+    internal fun resolveDeepLinkCandidates(type: IdentityCodeType): List<Pair<String, String?>> = when (type) {
+        IdentityCodeType.CAINIAO_APP -> emptyList()
+        IdentityCodeType.CAINIAO -> listOf(
+            CAINIAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE,
+            TAOBAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE
+        )
+        IdentityCodeType.TAOBAO -> listOf(
+            TAOBAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE,
+            CAINIAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE
+        )
+        IdentityCodeType.TAOBAO_ORDER -> listOf(
+            TAOBAO_ORDER_DEEPLINK to TAOBAO_PACKAGE,
+            TAOBAO_ORDER_LIST_FALLBACK_DEEPLINK to TAOBAO_PACKAGE
+        )
+        IdentityCodeType.PINDUODUO_ID_CODE -> listOf(
+            PINDUODUO_ID_CODE_DEEPLINK to PINDUODUO_PACKAGE,
+            PINDUODUO_ID_CODE_DEEPLINK to null
+        )
+        IdentityCodeType.PINDUODUO -> listOf(
+            PINDUODUO_IDENTITY_DEEPLINK to PINDUODUO_PACKAGE,
+            PINDUODUO_IDENTITY_DEEPLINK to null
+        )
+        IdentityCodeType.PINDUODUO_ORDER -> listOf(
+            PINDUODUO_ORDER_DEEPLINK to PINDUODUO_PACKAGE,
+            PINDUODUO_ORDER_FALLBACK_DEEPLINK to PINDUODUO_PACKAGE,
+            PINDUODUO_ORDER_DEEPLINK to null
+        )
+        IdentityCodeType.JD -> listOf(
+            JD_IDENTITY_DEEPLINK to JD_PACKAGE,
+            JD_IDENTITY_DEEPLINK to null
+        )
+        IdentityCodeType.JD_ORDER -> listOf(
+            JD_ORDER_DEEPLINK to JD_PACKAGE,
+            JD_ORDER_DEEPLINK to null
+        )
+        IdentityCodeType.DOUYIN -> listOf(
+            DOUYIN_ORDER_DEEPLINK to DOUYIN_PACKAGE,
+            DOUYIN_LITE_ORDER_DEEPLINK to DOUYIN_LITE_PACKAGE,
+            DOUYIN_ORDER_DEEPLINK to DOUYIN_LITE_PACKAGE,
+            DOUYIN_ORDER_DEEPLINK to null
+        )
+        IdentityCodeType.XIAOHONGSHU -> listOf(
+            XIAOHONGSHU_ORDER_DEEPLINK to XIAOHONGSHU_PACKAGE,
+            "xhsdiscover://home" to XIAOHONGSHU_PACKAGE
+        )
+        IdentityCodeType.DEWU -> listOf(
+            DEWU_ORDER_DEEPLINK to DEWU_PACKAGE,
+            "dewu://" to DEWU_PACKAGE
+        )
+        IdentityCodeType.VIPSHOP -> listOf(
+            VIPSHOP_ORDER_DEEPLINK to VIPSHOP_PACKAGE,
+            "vipshop://" to VIPSHOP_PACKAGE
+        )
+        IdentityCodeType.BILIBILI -> listOf(
+            BILIBILI_MALL_ORDER_DEEPLINK to BILIBILI_PACKAGE,
+            BILIBILI_MALL_HOME_DEEPLINK to BILIBILI_PACKAGE
+        )
+        IdentityCodeType.KUAISHOU -> listOf(
+            KUAISHOU_ORDER_DEEPLINK to KUAISHOU_PACKAGE,
+            KUAISHOU_ORDER_DEEPLINK to KUAISHOU_NEBULA_PACKAGE,
+            "kwai://" to KUAISHOU_PACKAGE,
+            "kwai://" to KUAISHOU_NEBULA_PACKAGE
+        )
+        IdentityCodeType.MEITUAN -> listOf(
+            MEITUAN_ORDER_DEEPLINK to MEITUAN_PACKAGE,
+            MEITUAN_ORDER_DEEPLINK to null
+        )
     }
 
     /**
@@ -337,6 +422,18 @@ object TaobaoDeepLinkLauncher {
                 onFeedbackMessage = onFeedbackMessage
             )
 
+            IdentityCodeType.PINDUODUO_ID_CODE -> launchThreeTier(
+                context = context,
+                deepLinks = listOf(
+                    PINDUODUO_ID_CODE_DEEPLINK to PINDUODUO_PACKAGE,
+                    PINDUODUO_ID_CODE_DEEPLINK to null
+                ),
+                hostPackages = listOf(PINDUODUO_PACKAGE),
+                webFallbackUrl = null,
+                missingMessage = "未检测到拼多多客户端，请先安装后再试",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
             IdentityCodeType.PINDUODUO -> launchThreeTier(
                 context = context,
                 deepLinks = listOf(
@@ -351,10 +448,7 @@ object TaobaoDeepLinkLauncher {
 
             IdentityCodeType.PINDUODUO_ORDER -> launchThreeTier(
                 context = context,
-                deepLinks = listOf(
-                    PINDUODUO_ORDER_DEEPLINK to PINDUODUO_PACKAGE,
-                    PINDUODUO_ORDER_DEEPLINK to null
-                ),
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.PINDUODUO_ORDER),
                 hostPackages = listOf(PINDUODUO_PACKAGE),
                 webFallbackUrl = "https://mobile.yangkeduo.com/orders.html?type=3",
                 missingMessage = "未检测到拼多多客户端，请先安装后再试",
@@ -616,18 +710,8 @@ fun CompactIdentityCodeBar(
             .animateContentSize(
                 animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Text(
-            text = "身份码/取件码",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            softWrap = false,
-            maxLines = 1
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()

@@ -59,6 +59,7 @@ fun SettingsScreen(
     val orangeAccent = if (isDark) AppleOrangeDark else AppleOrangeLight
     val purpleAccent = if (isDark) Color(0xFFBF5AF2) else Color(0xFFAF52DE)
     val indigoAccent = if (isDark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
+    val tealAccent = if (isDark) Color(0xFF64D2FF) else Color(0xFF32ADE6)
 
     LazyColumn(
         state = listState,
@@ -69,7 +70,7 @@ fun SettingsScreen(
             top = statusBarTop + 14.dp,
             bottom = 116.dp + navBarBottom
         ),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "settings_header") {
             Column(
@@ -95,7 +96,8 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "settings_directory_card") {
+        // 组 1：核心外观、快捷组件与识别规则
+        item(key = "settings_group_core") {
             Column(
                 modifier = Modifier
                     .animateItem()
@@ -116,18 +118,42 @@ fun SettingsScreen(
                     }
                 )
                 SettingsActionRow(
-                    icon = AppIcons.Rule,
-                    iconColor = blueAccent,
-                    title = SettingsSubPage.RULES.title,
+                    icon = AppIcons.Widgets,
+                    iconColor = tealAccent,
+                    title = SettingsSubPage.SHORTCUTS_WIDGETS.title,
                     subtitle = null,
                     trailingText = null,
                     isExternalLink = false,
                     showDivider = true,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenSubPage(SettingsSubPage.SHORTCUTS_WIDGETS)
+                    }
+                )
+                SettingsActionRow(
+                    icon = AppIcons.Rule,
+                    iconColor = blueAccent,
+                    title = SettingsSubPage.RULES.title,
+                    subtitle = null,
+                    trailingText = null,
+                    isExternalLink = false,
+                    showDivider = false,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onOpenSubPage(SettingsSubPage.RULES)
                     }
                 )
+            }
+        }
+
+        // 组 2：提醒通知与系统权限
+        item(key = "settings_group_system") {
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+            ) {
                 SettingsActionRow(
                     icon = AppIcons.NotificationsActive,
                     iconColor = greenAccent,
@@ -148,12 +174,23 @@ fun SettingsScreen(
                     subtitle = null,
                     trailingText = null,
                     isExternalLink = false,
-                    showDivider = true,
+                    showDivider = false,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onOpenSubPage(SettingsSubPage.PERMISSIONS)
                     }
                 )
+            }
+        }
+
+        // 组 3：数据维护与关于更新
+        item(key = "settings_group_about") {
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+            ) {
                 SettingsActionRow(
                     icon = AppIcons.Storage,
                     iconColor = purpleAccent,

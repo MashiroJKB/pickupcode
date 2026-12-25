@@ -38,6 +38,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableIntStateOf
+import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -128,13 +133,7 @@ import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
-import io.github.mashirojkb.pickupcode.ui.components.REORDER_DISPLACE_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.REORDER_SETTLE_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.ReorderItemInterval
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
-import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
-import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
-import io.github.mashirojkb.pickupcode.ui.components.computeReorderSettleTarget
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
@@ -159,6 +158,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private data class SupportChannelSpec(
+    val tabLabel: String,
+    val drawableRes: Int,
+    val contentDesc: String,
+    val aspectRatio: Float,
+    val accentColor: Color,
+    val filePrefix: String,
+    val appDisplayName: String
+)
+
 @Composable
 fun SupportPosterDialog(
     onDismiss: () -> Unit,
@@ -171,11 +180,45 @@ fun SupportPosterDialog(
     val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
     val closeBtnBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
     val configuration = LocalConfiguration.current
-    val maxPosterHeight = remember(configuration.screenHeightDp) {
-        (configuration.screenHeightDp * 0.56f).dp.coerceIn(280.dp, 460.dp)
+    val posterBoxHeight = remember(configuration.screenHeightDp) {
+        (configuration.screenHeightDp * 0.46f).dp.coerceIn(270.dp, 400.dp)
     }
+    val channels = remember {
+        listOf(
+            SupportChannelSpec(
+                tabLabel = "微信",
+                drawableRes = R.drawable.img_support_wechat,
+                contentDesc = "微信支付赞赏码",
+                aspectRatio = 793f / 1080f,
+                accentColor = Color(0xFF07C160),
+                filePrefix = "pickupcode_support_wechat",
+                appDisplayName = "微信"
+            ),
+            SupportChannelSpec(
+                tabLabel = "支付宝",
+                drawableRes = R.drawable.img_support_alipay_pay,
+                contentDesc = "支付宝收款码",
+                aspectRatio = 720f / 1080f,
+                accentColor = Color(0xFF1677FF),
+                filePrefix = "pickupcode_support_alipay",
+                appDisplayName = "支付宝"
+            ),
+            SupportChannelSpec(
+                tabLabel = "支付宝红包",
+                drawableRes = R.drawable.img_support_alipay,
+                contentDesc = "支付宝扫码领红包",
+                aspectRatio = 705f / 1024f,
+                accentColor = Color(0xFFFF4D4F),
+                filePrefix = "pickupcode_support_redpacket",
+                appDisplayName = "支付宝"
+            )
+        )
+    }
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
     var isSaving by remember { mutableStateOf(false) }
-    var saveSucceeded by remember { mutableStateOf(false) }
+    var savedChannelIndex by remember { mutableIntStateOf(-1) }
+    val activeChannel = channels[selectedTabIndex]
+    val saveSucceeded = savedChannelIndex == selectedTabIndex
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(
@@ -214,22 +257,54 @@ fun SupportPosterDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            Box(
-                contentAlignment = Alignment.Center,
+            // 严格按顺序：先微信、后支付宝、最后支付宝红包（与项目原有分段切换动效完全一致）
+            LiquidSegmentedControl(
+                options = channels.map { it.tabLabel },
+                selectedIndex = selectedTabIndex,
+                onSelectIndex = { idx ->
+                    selectedTabIndex = idx
+                },
+                accentColor = activeChannel.accentColor,
+                height = 38.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            AnimatedContent(
+                targetState = selectedTabIndex,
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    (slideInHorizontally(
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                        initialOffsetX = { fullWidth -> if (forward) fullWidth / 8 else -fullWidth / 8 }
+                    ) + fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> if (forward) -fullWidth / 8 else fullWidth / 8 }
+                        ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)))
+                },
+                label = "support_qr_tab_transition",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxPosterHeight)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_support_alipay),
-                    contentDescription = "支付宝扫码领红包",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .aspectRatio(705f / 1024f)
-                        .clipAppleContinuous(AppleCorners.InnerCard)
-                )
+                    .height(posterBoxHeight)
+            ) { idx ->
+                val spec = channels[idx]
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Image(
+                        painter = painterResource(id = spec.drawableRes),
+                        contentDescription = spec.contentDesc,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .aspectRatio(spec.aspectRatio)
+                            .clipAppleContinuous(AppleCorners.InnerCard)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -238,7 +313,7 @@ fun SupportPosterDialog(
                 targetValue = if (saveSucceeded) {
                     statusGreen.copy(alpha = if (isDark) 0.20f else 0.14f)
                 } else {
-                    MaterialTheme.colorScheme.primary
+                    activeChannel.accentColor
                 },
                 animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                 label = "support_save_btn_bg"
@@ -260,12 +335,22 @@ fun SupportPosterDialog(
                     .appleBounceClick(enabled = !isSaving, pressedScale = 0.97f) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         isSaving = true
+                        val targetIdx = selectedTabIndex
+                        val targetSpec = channels[targetIdx]
                         scope.launch {
-                            val saved = saveSupportPosterToGallery(context)
+                            val saved = saveSupportPosterToGallery(
+                                context = context,
+                                drawableRes = targetSpec.drawableRes,
+                                filePrefix = targetSpec.filePrefix
+                            )
                             isSaving = false
-                            saveSucceeded = saved
+                            if (saved) savedChannelIndex = targetIdx
                             onFeedbackMessage(
-                                if (saved) "已保存到相册，可打开支付宝扫一扫" else "保存失败，请截图后在支付宝扫码"
+                                if (saved) {
+                                    "已保存到相册，可打开${targetSpec.appDisplayName}扫一扫"
+                                } else {
+                                    "保存失败，请截图后在${targetSpec.appDisplayName}扫码"
+                                }
                             )
                         }
                     }
@@ -306,7 +391,7 @@ fun SupportPosterDialog(
                         Text(
                             text = when (state) {
                                 1 -> "正在保存..."
-                                2 -> "已保存 · 可打开支付宝扫码"
+                                2 -> "已保存 · 可打开${activeChannel.appDisplayName}扫码"
                                 else -> "保存图片到相册"
                             },
                             style = MaterialTheme.typography.titleSmall,
@@ -322,10 +407,14 @@ fun SupportPosterDialog(
     }
 }
 
-private suspend fun saveSupportPosterToGallery(context: Context): Boolean =
+private suspend fun saveSupportPosterToGallery(
+    context: Context,
+    drawableRes: Int,
+    filePrefix: String
+): Boolean =
     withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        val fileName = "pickupcode_support_${System.currentTimeMillis()}.jpg"
+        val fileName = "${filePrefix}_${System.currentTimeMillis()}.jpg"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -337,7 +426,7 @@ private suspend fun saveSupportPosterToGallery(context: Context): Boolean =
         var committed = false
         try {
             val wrote = resolver.openOutputStream(uri)?.use { out ->
-                val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.img_support_alipay)
+                val bitmap = BitmapFactory.decodeResource(context.resources, drawableRes)
                     ?: return@use false
                 try {
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 98, out)

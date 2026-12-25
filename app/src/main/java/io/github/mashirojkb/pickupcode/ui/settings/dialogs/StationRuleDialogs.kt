@@ -126,13 +126,7 @@ import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
-import io.github.mashirojkb.pickupcode.ui.components.REORDER_DISPLACE_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.REORDER_SETTLE_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.ReorderItemInterval
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
-import io.github.mashirojkb.pickupcode.ui.components.clampReorderDragOffset
-import io.github.mashirojkb.pickupcode.ui.components.computeReorderNeighborTargetOffsets
-import io.github.mashirojkb.pickupcode.ui.components.computeReorderSettleTarget
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
@@ -165,7 +159,9 @@ fun EditStationRuleDialog(
     onAddKeyword: (String) -> Unit,
     onRemoveKeyword: (String) -> Unit,
     onSaveRuleInfo: (newName: String, badgeNumber: Int?, keywords: List<String>, pendingNewKeyword: String) -> Unit,
-    onOpenSplitRule: (() -> Unit)? = null
+    onOpenSplitRule: (() -> Unit)? = null,
+    onOpenBusinessHours: (() -> Unit)? = null,
+    onOpenSmsTokenPicker: (() -> Unit)? = null
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
@@ -352,6 +348,79 @@ fun EditStationRuleDialog(
                 }
             }
 
+            if (onOpenBusinessHours != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(groupedSurface, AppleCorners.InnerCardShape)
+                        .clip(AppleCorners.InnerCardShape)
+                        .appleBounceClick(pressedScale = 0.97f) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            dismiss { onOpenBusinessHours() }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = AppIcons.AccessTime,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "独立营业时间段",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Text(
+                        text = if (rule.customBusinessHours?.enabled == true) "已自定义" else "跟随全局",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            if (onOpenSmsTokenPicker != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(groupedSurface, AppleCorners.InnerCardShape)
+                        .clip(AppleCorners.InnerCardShape)
+                        .appleBounceClick(pressedScale = 0.97f) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            dismiss { onOpenSmsTokenPicker() }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.TouchApp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "从短信点选词块",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
             if (onOpenSplitRule != null) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -431,7 +500,8 @@ fun EditStationRuleDialog(
 @Composable
 fun AddNewStationDialog(
     onDismiss: () -> Unit,
-    onConfirm: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit
+    onConfirm: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
+    onOpenSmsTokenPicker: (() -> Unit)? = null
 ) {
     val isDark = isSystemInDarkTheme()
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
@@ -469,6 +539,37 @@ fun AddNewStationDialog(
                 shape = RoundedCornerShape(AppleCorners.InnerCard),
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (onOpenSmsTokenPicker != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(groupedSurface, AppleCorners.InnerCardShape)
+                        .clip(AppleCorners.InnerCardShape)
+                        .appleBounceClick(pressedScale = 0.97f) {
+                            dismiss { onOpenSmsTokenPicker() }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.TouchApp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "从短信点选词块",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -921,7 +1022,8 @@ fun RuleMatchTestDialog(
     stationRules: List<StationRule>,
     excludedCodeTokens: List<String> = emptyList(),
     onDismiss: () -> Unit,
-    onFeedbackMessage: (String) -> Unit
+    onFeedbackMessage: (String) -> Unit,
+    onOpenSmsTokenPicker: ((initialSmsText: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
@@ -1236,6 +1338,38 @@ fun RuleMatchTestDialog(
                             }
                         }
                     }
+                }
+            }
+
+            if (onOpenSmsTokenPicker != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(groupedSurface, AppleCorners.InnerCardShape)
+                        .clip(AppleCorners.InnerCardShape)
+                        .appleBounceClick(pressedScale = 0.97f) {
+                            val currentText = sampleText
+                            dismiss { onOpenSmsTokenPicker(currentText) }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.TouchApp,
+                        contentDescription = null,
+                        tint = primaryColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "从短信点选词块",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = primaryColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
 

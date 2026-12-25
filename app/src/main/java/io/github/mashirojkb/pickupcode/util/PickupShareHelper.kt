@@ -92,7 +92,8 @@ object PickupShareHelper {
         items: List<PickupItemEntity>,
         stationRules: List<StationRule>,
         sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
-        isSubLocationEnabledForStation: (Int) -> Boolean = { false }
+        isSubLocationEnabledForStation: (Int) -> Boolean = { false },
+        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList()
     ): List<ShareStationGroup> {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
@@ -119,14 +120,17 @@ object PickupShareHelper {
                     sortMode = sortMode,
                     showSubLocation = showSubLoc,
                     stationDisplayName = displayName,
-                    stationKeywords = keywords
+                    stationKeywords = keywords,
+                    customRules = customSubLocationRules
                 )
                 val subLocMap = if (showSubLoc) {
                     sortedItems.associate { item ->
                         item.id to io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.extract(
                             item = item,
                             stationDisplayName = displayName,
-                            stationKeywords = keywords
+                            stationKeywords = keywords,
+                            enabled = true,
+                            customRules = customSubLocationRules
                         )
                     }.filterValues { it.isNotEmpty() }
                 } else {
@@ -159,9 +163,16 @@ object PickupShareHelper {
         includeRemarks: Boolean,
         sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
         christmasThemeEnabled: Boolean = false,
-        isSubLocationEnabledForStation: (Int) -> Boolean = { false }
+        isSubLocationEnabledForStation: (Int) -> Boolean = { false },
+        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList()
     ): Boolean = withContext(Dispatchers.IO) {
-        val groups = groupItemsForShare(items, stationRules, sortMode, isSubLocationEnabledForStation)
+        val groups = groupItemsForShare(
+            items = items,
+            stationRules = stationRules,
+            sortMode = sortMode,
+            isSubLocationEnabledForStation = isSubLocationEnabledForStation,
+            customSubLocationRules = customSubLocationRules
+        )
         if (groups.isEmpty()) return@withContext false
 
         val metrics = context.resources.displayMetrics

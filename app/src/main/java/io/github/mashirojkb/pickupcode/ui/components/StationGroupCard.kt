@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -42,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -61,6 +63,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import me.saket.swipe.SwipeAction
+import me.saket.swipe.SwipeableActionsBox
+import me.saket.swipe.rememberSwipeableActionsState
+import kotlin.math.abs
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -73,8 +81,11 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
+import io.github.mashirojkb.pickupcode.ui.theme.LocalElderMode
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
@@ -138,115 +149,6 @@ internal val STATION_EXPAND_SPRING = folmeSpringSpec(damping = 0.66f, response =
 internal val STATION_COLLAPSE_SPRING = folmeSpringSpec(damping = 0.72f, response = 0.34f)
 internal val STATION_TRIANGLE_SPRING = folmeSpringSpec(damping = 0.62f, response = 0.38f, visibilityThreshold = 0.1f)
 internal val ROW_PRESS_SPRING = folmeSpringSpec(damping = 0.76f, response = 0.26f)
-internal val REORDER_DISPLACE_SPRING = spring<Float>(
-    dampingRatio = 0.84f,
-    stiffness = Spring.StiffnessMediumLow
-)
-internal val REORDER_SETTLE_SPRING = spring<Float>(
-    dampingRatio = 0.86f,
-    stiffness = Spring.StiffnessMediumLow
-)
-
-/**
- * 源自 Calvin-LL/Reorderable（ReorderableList.kt）的垂直列表区间模型：
- * 记录每张卡片在父 Column 内的真实像素区间，支持不等高卡片（含/不含商品备注）精准计算让位与落槽偏移。
- */
-internal data class ReorderItemInterval(
-    val start: Float,
-    val size: Float
-) {
-    val center: Float get() = start + size * 0.5f
-    val end: Float get() = start + size
-}
-
-/**
- * 计算拖拽项越界柔和橡皮筋阻尼位移：
- * 在列表首尾边界内保持 1:1 绝对跟手；越过首/尾边界时通过 tanh 平滑衰减，防止卡片拖出外层玻璃框被裁切。
- */
-internal fun clampReorderDragOffset(
-    rawOffset: Float,
-    minOffset: Float,
-    maxOffset: Float,
-    overdragLimitPx: Float
-): Float {
-    val safeLimit = overdragLimitPx.coerceAtLeast(0f)
-    return when {
-        rawOffset < minOffset -> {
-            if (safeLimit <= 0f) minOffset
-            else minOffset - safeLimit * tanh(((minOffset - rawOffset) / (safeLimit * 2.2f)).toDouble()).toFloat()
-        }
-        rawOffset > maxOffset -> {
-            if (safeLimit <= 0f) maxOffset
-            else maxOffset + safeLimit * tanh(((rawOffset - maxOffset) / (safeLimit * 2.2f)).toDouble()).toFloat()
-        }
-        else -> rawOffset
-    }
-}
-
-/**
- * 根据当前拖拽项的位置计算所有非拖拽项的目标让位偏移（像素），与 Calvin-LL/Reorderable 中线判定一致。
- */
-internal fun computeReorderNeighborTargetOffsets(
-    intervals: List<ReorderItemInterval>,
-    draggingIndex: Int,
-    draggingOffset: Float,
-    spacingPx: Float
-): List<Float> {
-    if (draggingIndex !in intervals.indices) return List(intervals.size) { 0f }
-    val dragged = intervals[draggingIndex]
-    val currentStart = dragged.start + draggingOffset
-    val currentEnd = currentStart + dragged.size
-    val shiftAmount = dragged.size + spacingPx
-
-    return List(intervals.size) { j ->
-        if (j == draggingIndex) {
-            draggingOffset
-        } else {
-            val interval = intervals[j]
-            when {
-                currentStart < dragged.start && interval.center in currentStart..dragged.start -> shiftAmount
-                currentStart > dragged.start && interval.center in dragged.end..currentEnd -> -shiftAmount
-                else -> 0f
-            }
-        }
-    }
-}
-
-/**
- * 根据松手瞬间的位置计算目标落槽下标与精确落槽位移（适配不等高卡片）。
- */
-internal fun computeReorderSettleTarget(
-    intervals: List<ReorderItemInterval>,
-    draggingIndex: Int,
-    draggingOffset: Float
-): Pair<Int, Float> {
-    if (draggingIndex !in intervals.indices) return draggingIndex to 0f
-    val dragged = intervals[draggingIndex]
-    val currentStart = dragged.start + draggingOffset
-    val currentEnd = currentStart + dragged.size
-
-    val targetIndex = when {
-        currentStart < dragged.start -> {
-            intervals.indices.firstOrNull { j ->
-                j != draggingIndex && intervals[j].center >= currentStart && intervals[j].center < dragged.start
-            }
-        }
-        currentStart > dragged.start -> {
-            intervals.indices.lastOrNull { j ->
-                j != draggingIndex && intervals[j].center > dragged.end && intervals[j].center <= currentEnd
-            }
-        }
-        else -> null
-    } ?: return draggingIndex to 0f
-
-    val delta = intervals[targetIndex].start - dragged.start
-    val settleOffset = if (delta > 0f) {
-        intervals[targetIndex].end - dragged.end
-    } else {
-        delta
-    }
-    return targetIndex to settleOffset
-}
 
 /**
  * 快递房分组卡片（支持 120Hz 平滑高度过渡）
@@ -263,6 +165,8 @@ fun StationGroupCard(
     isExpanded: Boolean = true,
     collapseEnabled: Boolean = true,
     showMarkAllAction: Boolean = true,
+    swipeToMarkPickedUpEnabled: Boolean = true,
+    isParentListScrolling: Boolean = false,
     overdueAlertEnabled: Boolean = true,
     overdueAlertDays: Int = 3,
     onToggleExpand: () -> Unit = {},
@@ -270,6 +174,7 @@ fun StationGroupCard(
     onLongPressItem: (PickupItemEntity) -> Unit,
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
+    onQuickMarkSinglePickedUp: (PickupItemEntity) -> Unit = {},
     onQuickAddToStation: () -> Unit,
     onMarkStationAllPickedUp: () -> Unit = {},
     onMoveUnclassifiedItem: (PickupItemEntity) -> Unit = {},
@@ -279,6 +184,7 @@ fun StationGroupCard(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
+    val elder = LocalElderMode.current
     val accentColor = stationAccentColor(stationNumber, isDark)
     // 优先使用 HomeScreen 顶层托管的按快递房隔离 Animatable 状态，彻底免疫 LazyColumn 离屏回收与槽位复用导致的动画丢失
     val triangleRotationState = externalTriangleRotationState ?: animateFloatAsState(
@@ -297,7 +203,8 @@ fun StationGroupCard(
         derivedStateOf { latestIsExpanded || expandProgressState.value > 0.002f }
     }
 
-    val headerIconBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF1C1C1E).copy(alpha = 0.055f)
+    val headerControlSize = if (elder.enabled) 32.dp else 28.dp
+    val headerIconBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF1C1C1E).copy(alpha = 0.068f)
     val headerIconTint = MaterialTheme.colorScheme.onSurfaceVariant
     val countPillBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     val countPillFg = if (isDark) Color(0xFFD1D1D6) else Color(0xFF48484A)
@@ -336,7 +243,7 @@ fun StationGroupCard(
                 )
                 .padding(
                     start = 14.dp,
-                    end = 12.dp,
+                    end = 14.dp,
                     top = 13.dp,
                     bottom = lerp(13.dp, 4.dp, expandProgressState.value.coerceIn(0f, 1f))
                 )
@@ -356,7 +263,7 @@ fun StationGroupCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stationDisplayName,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = elder.stationTitleSp),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -369,10 +276,12 @@ fun StationGroupCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .height(headerControlSize)
                         .background(countPillBg, AppleCorners.PillShape)
                         .clip(AppleCorners.PillShape)
-                        .padding(horizontal = 7.dp, vertical = 3.5.dp)
+                        .padding(horizontal = 9.dp)
                 ) {
                     RollingCounterText(
                         count = items.size,
@@ -422,24 +331,24 @@ fun StationGroupCard(
                             )
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(modifier = Modifier.width(5.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .height(26.dp)
+                                        .height(headerControlSize)
                                         .background(headerIconBg, AppleCorners.PillShape)
                                         .clip(AppleCorners.PillShape)
                                         .appleBounceClick(pressedScale = 0.92f, role = Role.Button) {
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                             onMarkStationAllPickedUp()
                                         }
-                                        .padding(horizontal = 8.dp)
+                                        .padding(horizontal = 10.dp)
                                 ) {
                                     Text(
                                         text = "一键已取",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = FontWeight.SemiBold,
-                                            fontSize = 11.sp
+                                            fontSize = 11.5.sp
                                         ),
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.90f else 0.82f),
                                         softWrap = false,
@@ -448,11 +357,11 @@ fun StationGroupCard(
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(headerControlSize)
                                 .background(headerIconBg, CircleShape)
                                 .clip(CircleShape)
                                 .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
@@ -488,13 +397,13 @@ fun StationGroupCard(
                     )
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(modifier = Modifier.width(5.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
 
                         // 右上角展开/收起小三角：展开时倒三角（▼），收起时顺时针转至左三角（◀）
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(headerControlSize)
                                 .background(headerIconBg, CircleShape)
                                 .clip(CircleShape)
                                 .semantics {
@@ -585,10 +494,13 @@ fun StationGroupCard(
                                 isShareSelectionMode = isShareSelectionMode,
                                 accentColor = accentColor,
                                 overdueDays = overdueDays,
+                                swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled && !elder.enabled && !isShareSelectionMode,
+                                isParentListScrolling = isParentListScrolling,
                                 onToggleSelect = { onToggleSelectItem(item) },
                                 onLongPress = { onLongPressItem(item) },
                                 onClickMoreActions = { onClickMoreActions(item) },
                                 onClickProductRemark = { onClickProductRemark(item) },
+                                onQuickMarkPickedUp = { onQuickMarkSinglePickedUp(item) },
                                 onMoveToStation = { onMoveUnclassifiedItem(item) }
                             )
                         }
@@ -612,19 +524,23 @@ fun PickupItemCard(
     isShareSelectionMode: Boolean = false,
     accentColor: Color,
     overdueDays: Int = 0,
+    swipeToMarkPickedUpEnabled: Boolean = false,
+    isParentListScrolling: Boolean = false,
     onToggleSelect: () -> Unit,
     onLongPress: () -> Unit,
     onClickMoreActions: () -> Unit,
     onClickProductRemark: () -> Unit,
+    onQuickMarkPickedUp: () -> Unit = {},
     onMoveToStation: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
+    val elder = LocalElderMode.current
+    val doneGreen = if (isDark) AppleGreenButtonDark else AppleGreenLight
     val rowInteractionSource = remember { MutableInteractionSource() }
     val isRowPressed by rowInteractionSource.collectIsPressedAsState()
 
-    // 勾选圆圈与内嵌同心圆角高亮严格与所属快递房色标保持一致
     val activeCheckColor = accentColor
 
     val rowPressScale by animateFloatAsState(
@@ -654,223 +570,326 @@ fun PickupItemCard(
     )
 
     val combinedLength = item.code.length + if (subLocationPrefix.isNotEmpty()) subLocationPrefix.length + 2 else 0
-    val codeFontSize = when {
-        combinedLength >= 15 -> 18.sp
-        combinedLength >= 12 -> 20.sp
-        else -> 23.sp
+    val baseCodeSp = when {
+        combinedLength >= 15 -> 18f
+        combinedLength >= 12 -> 20f
+        else -> 23f
     }
+    val codeFontSize = elder.scaleCode(baseCodeSp)
+    val remarkFontSize = elder.scaleBody(13f)
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = rowPressScale
-                scaleY = rowPressScale
-            }
-            .background(color = rowSelectionBg, shape = AppleCorners.InnerCardShape)
-            .border(
-                width = 0.8.dp,
-                color = rowSelectionBorder,
-                shape = AppleCorners.InnerCardShape
-            )
-            .clip(AppleCorners.InnerCardShape)
-            .combinedClickable(
-                interactionSource = rowInteractionSource,
-                indication = null,
-                onClick = {
-                    haptic.performHapticFeedback(
-                        if (isShareSelectionMode) HapticFeedbackType.TextHandleMove
-                        else HapticFeedbackType.LongPress
-                    )
-                    onToggleSelect()
-                },
-                onLongClick = {
-                    if (isShareSelectionMode) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleSelect()
-                    } else {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongPress()
-                    }
+    val rowContent: @Composable (Color) -> Unit = { swipeOverlayBg ->
+        val effectiveRowBg = if (isSelected) rowSelectionBg else swipeOverlayBg
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = elder.minRowHeight)
+                .graphicsLayer {
+                    scaleX = rowPressScale
+                    scaleY = rowPressScale
                 }
-            )
-            .padding(
-                start = 10.dp,
-                end = 4.dp,
-                top = 9.dp,
-                bottom = 9.dp
-            )
-    ) {
-        // 左侧 Apple Cupertino / Reminders 风格动态笔触勾选圆圈（全应用统一动效，颜色跟随所属快递房）
-        AppleAnimatedCheckCircle(
-            isSelected = isSelected,
-            activeColor = activeCheckColor,
-            unselectedBorderColor = accentColor.copy(alpha = if (isDark) 0.85f else 0.78f),
-            contentDescriptionText = "${if (isSelected) "取消勾选" else "勾选"}取件码 ${item.code}",
-            onToggle = {
-                haptic.performHapticFeedback(
-                    if (isShareSelectionMode) HapticFeedbackType.TextHandleMove
-                    else HapticFeedbackType.LongPress
+                .background(color = effectiveRowBg, shape = AppleCorners.InnerCardShape)
+                .border(
+                    width = 0.8.dp,
+                    color = rowSelectionBorder,
+                    shape = AppleCorners.InnerCardShape
                 )
-                onToggleSelect()
-            }
-        )
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        // 中部：高对比特粗取件码与克制商品备注
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (subLocationPrefix.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                color = accentColor.copy(alpha = if (isDark) 0.20f else 0.12f),
-                                shape = RoundedCornerShape(7.dp)
-                            )
-                            .clip(RoundedCornerShape(7.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = subLocationPrefix,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = accentColor,
-                            softWrap = false,
-                            maxLines = 1
+                .clip(AppleCorners.InnerCardShape)
+                .combinedClickable(
+                    interactionSource = rowInteractionSource,
+                    indication = null,
+                    onClick = {
+                        haptic.performHapticFeedback(
+                            if (isShareSelectionMode) HapticFeedbackType.TextHandleMove
+                            else HapticFeedbackType.LongPress
                         )
+                        onToggleSelect()
+                    },
+                    onLongClick = {
+                        if (isShareSelectionMode) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSelect()
+                        } else {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongPress()
+                        }
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-                Text(
-                    text = item.code,
-                    style = PickupCodeMonospaceStyle.copy(fontSize = codeFontSize),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    softWrap = false,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
                 )
-                if (overdueDays > 0) {
-                    val overdueColor = if (isDark) AppleRedDark else AppleRedLight
-                    Spacer(modifier = Modifier.width(6.dp))
+                .padding(
+                    start = 10.dp,
+                    end = if (elder.enabled) 8.dp else 4.dp,
+                    top = if (elder.enabled) 12.dp else 9.dp,
+                    bottom = if (elder.enabled) 12.dp else 9.dp
+                )
+        ) {
+            if (!elder.enabled || isShareSelectionMode) {
+                AppleAnimatedCheckCircle(
+                    isSelected = isSelected,
+                    activeColor = activeCheckColor,
+                    unselectedBorderColor = accentColor.copy(alpha = if (isDark) 0.85f else 0.78f),
+                    contentDescriptionText = "${if (isSelected) "取消勾选" else "勾选"}取件码 ${item.code}",
+                    onToggle = {
+                        haptic.performHapticFeedback(
+                            if (isShareSelectionMode) HapticFeedbackType.TextHandleMove
+                            else HapticFeedbackType.LongPress
+                        )
+                        onToggleSelect()
+                    }
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+            }
+
+            Column(
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (subLocationPrefix.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    color = accentColor.copy(alpha = if (isDark) 0.20f else 0.12f),
+                                    shape = RoundedCornerShape(7.dp)
+                                )
+                                .clip(RoundedCornerShape(7.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = subLocationPrefix,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = elder.scaleBody(12f),
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = accentColor,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = item.code,
+                        style = PickupCodeMonospaceStyle.copy(fontSize = codeFontSize),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        softWrap = false,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (overdueDays > 0) {
+                        val overdueColor = if (isDark) AppleRedDark else AppleRedLight
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    color = overdueColor.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                    shape = AppleCorners.PillShape
+                                )
+                                .clip(AppleCorners.PillShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "滞留${overdueDays}天",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = if (elder.enabled) 13.sp else 10.5.sp
+                                ),
+                                color = overdueColor,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(3.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(AppleCorners.MicroElementShape)
+                        .appleBounceClick(pressedScale = 0.95f, highlightAlpha = 0.05f) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClickProductRemark()
+                        }
+                        .padding(vertical = 2.dp, horizontal = 2.dp)
+                ) {
+                    val hasRemark = item.productName.isNotBlank()
+                    Text(
+                        text = if (hasRemark) item.productName else "添加商品备注",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = if (hasRemark) FontWeight.Medium else FontWeight.Normal,
+                            fontSize = remarkFontSize,
+                            lineHeight = (remarkFontSize.value + 5f).sp
+                        ),
+                        color = if (hasRemark) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+                        },
+                        maxLines = if (hasRemark) Int.MAX_VALUE else 1,
+                        overflow = if (hasRemark) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = AppIcons.EditNote,
+                        contentDescription = "编辑商品备注",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                        modifier = Modifier.size(if (elder.enabled) 18.dp else 15.dp)
+                    )
+                }
+
+                if (item.stationNumber == 0 && !isShareSelectionMode) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
                             .background(
-                                color = overdueColor.copy(alpha = if (isDark) 0.22f else 0.12f),
+                                color = accentColor.copy(alpha = if (isDark) 0.16f else 0.10f),
                                 shape = AppleCorners.PillShape
                             )
                             .clip(AppleCorners.PillShape)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .appleBounceClick(pressedScale = 0.95f, highlightAlpha = 0.08f, role = Role.Button) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onMoveToStation()
+                            }
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "滞留${overdueDays}天",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.5.sp
+                            text = "点击移动到指定快递房 ›",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = if (elder.enabled) 14.sp else 11.5.sp
                             ),
-                            color = overdueColor,
+                            color = accentColor,
                             softWrap = false,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(3.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(AppleCorners.MicroElementShape)
-                    .appleBounceClick(pressedScale = 0.95f, highlightAlpha = 0.05f) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onClickProductRemark()
-                    }
-                    .padding(vertical = 2.dp, horizontal = 2.dp)
-            ) {
-                val hasRemark = item.productName.isNotBlank()
-                Text(
-                    text = if (hasRemark) item.productName else "添加商品备注",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (hasRemark) FontWeight.Medium else FontWeight.Normal,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    ),
-                    color = if (hasRemark) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
-                    },
-                    maxLines = if (hasRemark) Int.MAX_VALUE else 1,
-                    overflow = if (hasRemark) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = AppIcons.EditNote,
-                    contentDescription = "编辑商品备注",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-
-            if (item.stationNumber == 0 && !isShareSelectionMode) {
-                Spacer(modifier = Modifier.height(6.dp))
+            if (elder.enabled && !isShareSelectionMode) {
+                Spacer(modifier = Modifier.width(8.dp))
                 Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .background(
-                            color = accentColor.copy(alpha = if (isDark) 0.16f else 0.10f),
-                            shape = AppleCorners.PillShape
-                        )
+                        .height(elder.elderDoneButtonHeight)
+                        .background(doneGreen, AppleCorners.PillShape)
                         .clip(AppleCorners.PillShape)
-                        .appleBounceClick(pressedScale = 0.95f, highlightAlpha = 0.08f, role = Role.Button) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onMoveToStation()
+                        .appleBounceClick(pressedScale = 0.92f, role = Role.Button) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onQuickMarkPickedUp()
                         }
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                        .padding(horizontal = 16.dp)
                 ) {
                     Text(
-                        text = "点击移动到指定快递房 ›",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.5.sp
+                        text = "已取",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp
                         ),
-                        color = accentColor,
+                        color = Color.White,
                         softWrap = false,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .appleBounceClick(pressedScale = 0.88f, highlightAlpha = 0.08f, role = Role.Button) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClickMoreActions()
+                        }
+                ) {
+                    Icon(
+                        imageVector = AppIcons.MoreVert,
+                        contentDescription = "更多操作",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
         }
+    }
 
-        // 右侧三个竖点按钮（⋮），采用 Apple HIG 44×44dp 标准触控热区 + GPU 弹性按压
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .appleBounceClick(pressedScale = 0.88f, highlightAlpha = 0.08f, role = Role.Button) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClickMoreActions()
+    if (swipeToMarkPickedUpEnabled) {
+        val latestOnQuickMark by rememberUpdatedState(onQuickMarkPickedUp)
+        val swipeState = rememberSwipeableActionsState()
+        val isSwipingLeft by remember(swipeState) {
+            derivedStateOf { abs(swipeState.offset.value) > 2f }
+        }
+        val swipeCardCoverBg = if (isSwipingLeft) {
+            if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+        } else {
+            Color.Transparent
+        }
+        val markPickedUpAction = SwipeAction(
+            icon = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Check,
+                        contentDescription = "已取",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "已取",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        softWrap = false,
+                        maxLines = 1
+                    )
                 }
-        ) {
-            Icon(
-                imageVector = AppIcons.MoreVert,
-                contentDescription = "更多操作",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                modifier = Modifier.size(20.dp)
-            )
+            },
+            background = doneGreen,
+            onSwipe = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                latestOnQuickMark()
+            }
+        )
+        // 防斜滑误触：适度拉高水平拖拽起手 touchSlop，让外层 LazyColumn 优先响应竖滑；
+        // 且外层列表处于滚动中时暂时置空 endActions，彻底杜绝惯性滚屏时顺手触发左滑。
+        val baseViewConfig = LocalViewConfiguration.current
+        val antiAccidentalViewConfig = remember(baseViewConfig) {
+            object : ViewConfiguration by baseViewConfig {
+                override val touchSlop: Float
+                    get() = baseViewConfig.touchSlop * 1.85f
+            }
+        }
+        CompositionLocalProvider(LocalViewConfiguration provides antiAccidentalViewConfig) {
+            SwipeableActionsBox(
+                state = swipeState,
+                startActions = emptyList(),
+                endActions = if (isParentListScrolling) emptyList() else listOf(markPickedUpAction),
+                swipeThreshold = 128.dp,
+                backgroundUntilSwipeThreshold = if (isSwipingLeft) {
+                    doneGreen.copy(alpha = if (isDark) 0.42f else 0.28f)
+                } else {
+                    Color.Transparent
+                },
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(AppleCorners.InnerCardShape)
+            ) {
+                rowContent(swipeCardCoverBg)
+            }
+        }
+    } else {
+        Box(modifier = modifier.fillMaxWidth()) {
+            rowContent(Color.Transparent)
         }
     }
 }

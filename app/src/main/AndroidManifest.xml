@@ -117,9 +117,17 @@
             android:noHistory="true"
             android:theme="@style/Theme.PickupCode.Translucent" />
 
+        <!-- 桌面小组件快捷入口透明无动画桥接页（合法前台态拉起外部 App，彻底解决拼多多等冷启动被 BAL 拦截） -->
+        <activity
+            android:name=".widget.WidgetLaunchBridgeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@style/Theme.PickupCode.Translucent" />
+
         <!-- 默认桌面图标入口：原研哉（M2 原生瓦楞牛皮） -->
         <activity-alias
-            android:name=".MainActivityHaraAlias"
+            android:name=".LauncherDefault"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -134,7 +142,7 @@
 
         <!-- 可选桌面图标入口：蒙德里安（D2-A 经典三原色构图） -->
         <activity-alias
-            android:name=".MainActivityMondrianAlias"
+            android:name=".IconSlot15"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_mondrian"
@@ -149,7 +157,7 @@
 
         <!-- #01 迪特·拉姆斯（博朗 ET66 工业极简） -->
         <activity-alias
-            android:name=".MainActivityRamsAlias"
+            android:name=".IconSlot01"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_rams"
@@ -164,7 +172,7 @@
 
         <!-- #02 保罗·兰德（IBM 负空间条纹） -->
         <activity-alias
-            android:name=".MainActivityRandAlias"
+            android:name=".IconSlot02"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_rand"
@@ -179,7 +187,7 @@
 
         <!-- #03 田中一光（日本舞踊几何平涂） -->
         <activity-alias
-            android:name=".MainActivityTanakaAlias"
+            android:name=".IconSlot03"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_tanaka"
@@ -194,7 +202,7 @@
 
         <!-- #04 福田繁雄（正负形反转错觉） -->
         <activity-alias
-            android:name=".MainActivityFukudaAlias"
+            android:name=".IconSlot04"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_fukuda"
@@ -209,7 +217,7 @@
 
         <!-- #05 佐藤可士和（红白极简模数格） -->
         <activity-alias
-            android:name=".MainActivitySatoAlias"
+            android:name=".IconSlot05"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_sato"
@@ -224,7 +232,7 @@
 
         <!-- #06 索尔·巴斯（迷魂记锐利剪纸） -->
         <activity-alias
-            android:name=".MainActivityBassAlias"
+            android:name=".IconSlot06"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_bass"
@@ -239,7 +247,7 @@
 
         <!-- #07 马西莫·维涅里（纽约地铁彩线网格） -->
         <activity-alias
-            android:name=".MainActivityVignelliAlias"
+            android:name=".IconSlot07"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_vignelli"
@@ -254,7 +262,7 @@
 
         <!-- #08 米勒-布罗克曼（瑞士网格等比阵列） -->
         <activity-alias
-            android:name=".MainActivityBrockmannAlias"
+            android:name=".IconSlot08"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_brockmann"
@@ -269,7 +277,7 @@
 
         <!-- #09 奥托·艾舍（慕尼黑奥运模数线） -->
         <activity-alias
-            android:name=".MainActivityAicherAlias"
+            android:name=".IconSlot09"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_aicher"
@@ -284,7 +292,7 @@
 
         <!-- #10 埃托雷·索特萨斯（孟菲斯撞色与颗粒） -->
         <activity-alias
-            android:name=".MainActivitySottsassAlias"
+            android:name=".IconSlot10"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_sottsass"
@@ -299,7 +307,7 @@
 
         <!-- #11 苏珊·凯尔（初代 Mac 1-bit 像素） -->
         <activity-alias
-            android:name=".MainActivityKareAlias"
+            android:name=".IconSlot11"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_kare"
@@ -314,7 +322,7 @@
 
         <!-- #12 米尔顿·格拉泽（彩虹波浪黑剪影） -->
         <activity-alias
-            android:name=".MainActivityGlaserAlias"
+            android:name=".IconSlot12"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_glaser"
@@ -329,7 +337,7 @@
 
         <!-- #14 查理·哈珀（复古硬边几何自然） -->
         <activity-alias
-            android:name=".MainActivityHarperAlias"
+            android:name=".IconSlot13"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_harper"
@@ -344,7 +352,7 @@
 
         <!-- #15 维姆·克劳威尔（新字母表网格切槽） -->
         <activity-alias
-            android:name=".MainActivityCrouwelAlias"
+            android:name=".IconSlot14"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_crouwel"
@@ -359,7 +367,7 @@
 
         <!-- #16 约瑟夫·阿尔伯斯（向正方形致敬嵌套） -->
         <activity-alias
-            android:name=".MainActivityAlbersAlias"
+            android:name=".IconSlot16"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_albers"
@@ -374,7 +382,7 @@
 
         <!-- #17 马列维奇（至上主义悬浮色块） -->
         <activity-alias
-            android:name=".MainActivityMalevichAlias"
+            android:name=".IconSlot17"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_malevich"
@@ -389,7 +397,7 @@
 
         <!-- #18 瓦西里·康定斯基（构图八号点线交响） -->
         <activity-alias
-            android:name=".MainActivityKandinskyAlias"
+            android:name=".IconSlot18"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_kandinsky"
@@ -404,7 +412,7 @@
 
         <!-- #19 埃尔·利西茨基（红楔子构成主义） -->
         <activity-alias
-            android:name=".MainActivityLissitzkyAlias"
+            android:name=".IconSlot19"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_lissitzky"
@@ -419,7 +427,7 @@
 
         <!-- #20 索尔·勒维特（不完整开放立方体） -->
         <activity-alias
-            android:name=".MainActivityLeWittAlias"
+            android:name=".IconSlot20"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_lewitt"
@@ -434,7 +442,7 @@
 
         <!-- #21 M. C. 埃舍尔（彭罗斯不可能立方） -->
         <activity-alias
-            android:name=".MainActivityEscherAlias"
+            android:name=".IconSlot21"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_escher"
@@ -449,7 +457,7 @@
 
         <!-- #22 维克多·瓦萨雷里（Vega-Nor 光学鼓包） -->
         <activity-alias
-            android:name=".MainActivityVasarelyAlias"
+            android:name=".IconSlot22"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_vasarely"
@@ -464,7 +472,7 @@
 
         <!-- #23 布里奇特·莱利（黑白压缩棋盘错视） -->
         <activity-alias
-            android:name=".MainActivityRileyAlias"
+            android:name=".IconSlot23"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_riley"
@@ -479,7 +487,7 @@
 
         <!-- #24 弗兰克·斯特拉（量角器荧光彩虹弧） -->
         <activity-alias
-            android:name=".MainActivityStellaAlias"
+            android:name=".IconSlot24"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_stella"
@@ -494,7 +502,7 @@
 
         <!-- #25 埃尔斯沃斯·凯利（红蓝绿无边纯平涂） -->
         <activity-alias
-            android:name=".MainActivityKellyAlias"
+            android:name=".IconSlot25"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_kelly"
@@ -509,7 +517,7 @@
 
         <!-- #26 丹尼尔·布伦（等宽黑白竖条纹） -->
         <activity-alias
-            android:name=".MainActivityBurenAlias"
+            android:name=".IconSlot26"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_buren"
@@ -524,7 +532,7 @@
 
         <!-- #27 保罗·克利（塞内西奥低饱拼布） -->
         <activity-alias
-            android:name=".MainActivityKleeAlias"
+            android:name=".IconSlot27"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_klee"
@@ -539,7 +547,7 @@
 
         <!-- #28 赫伯特·拜耶（包豪斯原色几何块） -->
         <activity-alias
-            android:name=".MainActivityBayerAlias"
+            android:name=".IconSlot28"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_bayer"
@@ -554,7 +562,7 @@
 
         <!-- #29 索尼娅·德劳内（电棱镜同心彩弧） -->
         <activity-alias
-            android:name=".MainActivityDelaunayAlias"
+            android:name=".IconSlot29"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_delaunay"
@@ -569,7 +577,7 @@
 
         <!-- #30 肯尼斯·诺兰（靶心与 V 形色带） -->
         <activity-alias
-            android:name=".MainActivityNolandAlias"
+            android:name=".IconSlot30"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_noland"
@@ -584,7 +592,7 @@
 
         <!-- #31 安迪·沃霍尔（布里洛商业盒子） -->
         <activity-alias
-            android:name=".MainActivityWarholAlias"
+            android:name=".IconSlot31"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_warhol"
@@ -599,7 +607,7 @@
 
         <!-- #32 罗伊·利希滕斯坦（本戴网点漫画冲击） -->
         <activity-alias
-            android:name=".MainActivityLichtensteinAlias"
+            android:name=".IconSlot32"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_lichtenstein"
@@ -614,7 +622,7 @@
 
         <!-- #33 基思·哈林（放射短线荧光波普） -->
         <activity-alias
-            android:name=".MainActivityHaringAlias"
+            android:name=".IconSlot33"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_haring"
@@ -629,7 +637,7 @@
 
         <!-- #34 巴斯奎特（涂鸦叠色三尖皇冠） -->
         <activity-alias
-            android:name=".MainActivityBasquiatAlias"
+            android:name=".IconSlot34"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_basquiat"
@@ -644,7 +652,7 @@
 
         <!-- #35 草间弥生（明黄透视黑波点） -->
         <activity-alias
-            android:name=".MainActivityKusamaAlias"
+            android:name=".IconSlot35"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_kusama"
@@ -659,7 +667,7 @@
 
         <!-- #36 村上隆（超扁平彩虹太阳花） -->
         <activity-alias
-            android:name=".MainActivityMurakamiAlias"
+            android:name=".IconSlot36"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_murakami"
@@ -674,7 +682,7 @@
 
         <!-- #37 朱利安·奥培（粗黑轮廓高明平涂） -->
         <activity-alias
-            android:name=".MainActivityOpieAlias"
+            android:name=".IconSlot37"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_opie"
@@ -689,7 +697,7 @@
 
         <!-- #38 谢泼德·费尔雷（Hope 四色硬边套印） -->
         <activity-alias
-            android:name=".MainActivityFaireyAlias"
+            android:name=".IconSlot38"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_fairey"
@@ -704,7 +712,7 @@
 
         <!-- #39 班克西（黑白模版与红气球） -->
         <activity-alias
-            android:name=".MainActivityBanksyAlias"
+            android:name=".IconSlot39"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_banksy"
@@ -719,7 +727,7 @@
 
         <!-- #40 大卫·霍克尼（加州泳池白色水花） -->
         <activity-alias
-            android:name=".MainActivityHockneyAlias"
+            android:name=".IconSlot40"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_hockney"
@@ -734,7 +742,7 @@
 
         <!-- #41 亨利·马蒂斯（蜗牛剪纸螺旋拼贴） -->
         <activity-alias
-            android:name=".MainActivityMatisseAlias"
+            android:name=".IconSlot41"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_matisse"
@@ -749,7 +757,7 @@
 
         <!-- #42 马克·罗斯科（橙红黄羽化色域） -->
         <activity-alias
-            android:name=".MainActivityRothkoAlias"
+            android:name=".IconSlot42"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_rothko"
@@ -764,7 +772,7 @@
 
         <!-- #43 伊夫·克莱因（纯正国际克莱因蓝） -->
         <activity-alias
-            android:name=".MainActivityKleinAlias"
+            android:name=".IconSlot43"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_klein"
@@ -779,7 +787,7 @@
 
         <!-- #44 乔治·莫兰迪（灰绿燕麦低饱静物） -->
         <activity-alias
-            android:name=".MainActivityMorandiAlias"
+            android:name=".IconSlot44"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_morandi"
@@ -794,7 +802,7 @@
 
         <!-- #45 巴勃罗·毕加索（三乐师立体主义拼贴） -->
         <activity-alias
-            android:name=".MainActivityPicassoAlias"
+            android:name=".IconSlot45"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_picasso"
@@ -809,7 +817,7 @@
 
         <!-- #46 勒内·马格里特（蓝天白云与青苹果） -->
         <activity-alias
-            android:name=".MainActivityMagritteAlias"
+            android:name=".IconSlot46"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_magritte"
@@ -824,7 +832,7 @@
 
         <!-- #47 爱德华·霍普（夜鹰冷暗暖光切角） -->
         <activity-alias
-            android:name=".MainActivityHopperAlias"
+            android:name=".IconSlot47"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_hopper"
@@ -839,7 +847,7 @@
 
         <!-- #48 胡安·米罗（极简蓝底诗意点线） -->
         <activity-alias
-            android:name=".MainActivityMiroAlias"
+            android:name=".IconSlot48"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_miro"
@@ -854,7 +862,7 @@
 
         <!-- #49 萨尔瓦多·达利（软化熔融垂坠箱体） -->
         <activity-alias
-            android:name=".MainActivityDaliAlias"
+            android:name=".IconSlot49"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_dali"
@@ -869,7 +877,7 @@
 
         <!-- #50 克里斯托夫妇（银蓝包裹红十字绳） -->
         <activity-alias
-            android:name=".MainActivityChristoAlias"
+            android:name=".IconSlot50"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_christo"
@@ -884,7 +892,7 @@
 
         <!-- #51 詹姆斯·特瑞尔（天空空间发光天窗） -->
         <activity-alias
-            android:name=".MainActivityTurrellAlias"
+            android:name=".IconSlot51"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_turrell"
@@ -899,7 +907,7 @@
 
         <!-- #52 杰夫·昆斯（气球狗电镀镜面） -->
         <activity-alias
-            android:name=".MainActivityKoonsAlias"
+            android:name=".IconSlot52"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_koons"
@@ -914,7 +922,7 @@
 
         <!-- #53 里卡多·波菲（红墙纪念碑谷阶梯） -->
         <activity-alias
-            android:name=".MainActivityBofillAlias"
+            android:name=".IconSlot53"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_bofill"
@@ -929,7 +937,7 @@
 
         <!-- #54 路易斯·巴拉甘（吉拉迪洋红暖黄影） -->
         <activity-alias
-            android:name=".MainActivityBarraganAlias"
+            android:name=".IconSlot54"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_barragan"
@@ -944,7 +952,7 @@
 
         <!-- #55 安藤忠雄（清水混凝土光十字） -->
         <activity-alias
-            android:name=".MainActivityAndoAlias"
+            android:name=".IconSlot55"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_ando"
@@ -959,7 +967,7 @@
 
         <!-- #56 勒·柯布西耶（萨伏伊白盒长条窗） -->
         <activity-alias
-            android:name=".MainActivityCorbusierAlias"
+            android:name=".IconSlot56"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_corbusier"
@@ -974,7 +982,7 @@
 
         <!-- #57 百水先生（波浪彩块金色圆顶） -->
         <activity-alias
-            android:name=".MainActivityHundertwasserAlias"
+            android:name=".IconSlot57"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_hundertwasser"
@@ -989,7 +997,7 @@
 
         <!-- #58 葛饰北斋（神奈川普鲁士蓝浪） -->
         <activity-alias
-            android:name=".MainActivityHokusaiAlias"
+            android:name=".IconSlot58"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_hokusai"
@@ -1004,7 +1012,7 @@
 
         <!-- #59 吴冠中（双燕留白水墨朱印） -->
         <activity-alias
-            android:name=".MainActivityWuGuanzhongAlias"
+            android:name=".IconSlot59"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_wuguanzhong"
@@ -1019,7 +1027,7 @@
 
         <!-- #60 古斯塔夫·克里姆特（黑金几何马赛克） -->
         <activity-alias
-            android:name=".MainActivityKlimtAlias"
+            android:name=".IconSlot60"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_klimt"
@@ -1034,7 +1042,7 @@
 
         <!-- #61 阿尔丰斯·穆夏（新艺术粉彩金光环） -->
         <activity-alias
-            android:name=".MainActivityMuchaAlias"
+            android:name=".IconSlot61"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_mucha"
@@ -1049,7 +1057,7 @@
 
         <!-- #62 文森特·梵高（星月夜钴蓝漩涡） -->
         <activity-alias
-            android:name=".MainActivityVanGoghAlias"
+            android:name=".IconSlot62"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_vangogh"
@@ -1173,6 +1181,15 @@
                 android:resource="@xml/pickup_widget_shortcut_3x1_info" />
         </receiver>
 
+        <!-- 覆盖升级图标槽位自愈广播接收器 -->
+        <receiver
+            android:name=".service.PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- 纯本地事件驱动实况通知（Android 16 Live Updates）与每日定时闹钟接收器 -->
         <receiver
             android:name=".service.LiveUpdateReceiver"
@@ -1184,6 +1201,8 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
                 <action android:name="io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_ALARM_START" />
                 <action android:name="io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_ALARM_END" />
+                <action android:name="io.github.mashirojkb.pickupcode.action.LIVE_UPDATE_NOTIFICATION_DELETED" />
+                <action android:name="io.github.mashirojkb.pickupcode.action.CLOSING_REMINDER_ALARM" />
             </intent-filter>
         </receiver>
 

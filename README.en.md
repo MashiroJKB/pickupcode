@@ -17,20 +17,18 @@
   <p><b>100% Offline · Zero Internet Permission · Open-Source Android Parcel Pickup Code Manager</b></p>
 
   <p>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/v/release/MashiroJKB/pickupcode?style=flat-square&color=007AFF&label=Release" alt="Latest Release" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/stargazers"><img src="https://img.shields.io/github/stars/MashiroJKB/pickupcode?style=flat-square&color=F59E0B&label=Stars" alt="GitHub Stars" /></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/v/release/MashiroJKB/pickupcode?style=flat-square&color=007AFF&label=Release" alt="Latest Release" /></a>
     <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/github/downloads/MashiroJKB/pickupcode/total?style=flat-square&color=34C759&label=Downloads" alt="Total Downloads" /></a>
-    <a href="app/src/main/AndroidManifest.xml"><img src="https://img.shields.io/badge/INTERNET%20Permission-None-0A84FF?style=flat-square" alt="Zero Internet Permission" /></a>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square" alt="Android 10+" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-D93E3E?style=flat-square" alt="MIT + NO CLAUDE License (MITNC-1.0)" /></a>
     <a href="https://www.coolapk.com/u/10380546"><img src="https://img.shields.io/badge/CoolApk-Yotsubato-11AB60?style=flat-square" alt="CoolApk Profile Yotsubato" /></a>
+    <a href="https://qm.qq.com/q/5JsbrEMlpu"><img src="https://img.shields.io/badge/QQ%20Group-PickupCode-12B7F5?style=flat-square" alt="Join QQ Group PickupCode" /></a>
   </p>
 
   <p>
-    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg?v=2" /><img src="docs/btn-github-light.svg?v=2" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-light.svg?v=2" /><img src="docs/btn-lanzou-light.svg?v=2" alt="Lanzou Cloud (Code: 43tf)" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-light.svg?v=2" /><img src="docs/btn-obtainium-light.svg?v=2" alt="Track with Obtainium" height="40" /></picture></a>
+    <a href="https://github.com/MashiroJKB/pickupcode/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-github-dark.svg?v=2" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-github-light.svg?v=2" /><img src="docs/btn-github-light.svg?v=2" alt="GitHub Release" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://mashirojk.lanzoub.com/b00ctlhpta"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-lanzou-en-dark.svg?v=3" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-lanzou-en-light.svg?v=3" /><img src="docs/btn-lanzou-en-light.svg?v=3" alt="Lanzou Cloud (Code: 43tf)" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/btn-obtainium-en-dark.svg?v=3" /><source media="(prefers-color-scheme: light)" srcset="docs/btn-obtainium-en-light.svg?v=3" /><img src="docs/btn-obtainium-en-light.svg?v=3" alt="Obtainium Updates" height="40" /></picture></a>&nbsp;&nbsp;<a href="https://xinquji.com"><img src="https://xinquji.com/badge?lang=en" alt="Featured on Xinquji.com" height="40" /></a>
   </p>
 
-  <p><b>Lanzou Passcode:</b> <code>43tf</code>&nbsp;&nbsp;·&nbsp;&nbsp;Standard (with offline OCR) &amp; <code>lite</code> editions available</p>
+  <p>Standard (with offline OCR) &amp; <code>lite</code> editions available&nbsp;&nbsp;·&nbsp;&nbsp;<b>Lanzou Passcode:</b> <code>43tf</code></p>
 
   <p>
     <a href="#why-pickupcode">Comparison</a> ·
@@ -147,12 +145,12 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 
 ### Editions & APK Naming
 
-Only the lightweight build carries the `-lite` suffix; the standard APK has no edition suffix:
+Only the lightweight build carries the `_lite` suffix; the standard APK has no edition suffix:
 
 | Edition | APK Filename | Size | Differences & Highlights |
 | :--- | :--- | :--- | :--- |
-| **Standard (Recommended)** | `pickupcode-v3.8.3.apk` | ~34.3 MB | **Includes embedded offline RapidOCR** (16 KB page-aligned), dual QS OCR tiles, 63 vector icons, 15 shortcuts, locker/shelf sub-location prefix, full trilingual UI, Winter Christmas Theme, local JSON backup & Android 16 Live Updates |
-| **Lite (`lite`)** | `pickupcode-v3.8.3-lite.apk` | ~3.95 MB | **Excludes offline OCR engine** for a minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, full trilingual UI, Winter Christmas Theme, JSON backup & Live Updates |
+| **Standard (Recommended)** | `pickupcode-v4.0.0.apk` | ~34.3 MB | **Includes embedded offline RapidOCR** (16 KB page-aligned), dual QS OCR tiles, 63 vector icons, 15 shortcuts, locker/shelf sub-location prefix, full trilingual UI, Winter Christmas Theme, local JSON backup & Android 16 Live Updates |
+| **Lite (`lite`)** | `pickupcode-v4.0.0_lite.apk` | ~3.96 MB | **Excludes offline OCR engine** for a minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, full trilingual UI, Winter Christmas Theme, JSON backup & Live Updates |
 
 ### Download Channels
 
@@ -168,7 +166,7 @@ Only the lightweight build carries the `-lite` suffix; the standard APK has no e
 ### Standard vs. `lite` — can I upgrade between them?
 
 - Choose **`lite` (~3.95 MB)** if you only rely on SMS/notifications, or **Standard (~34.3 MB)** if you also scan parcel screenshots offline.
-- Within the 3.x series, both editions share the same package ID and signing key and can be installed directly over each other without losing data. Upcoming **v4.0.0** will migrate to a formal release keystore — export a JSON backup under *Settings → Data & Backup* before upgrading to v4.0.0.
+- Within the `4.x.x` series, both editions share the same package ID and formal release keystore and can be installed directly over each other without losing data. **Starting with `v4.0.0`, the app uses a formal release signing key and cannot coexist with or directly overwrite `3.x.x`**: export a JSON backup under *Settings → Data & Backup*, uninstall 3.x, install 4.x, and import your backup to restore everything.
 
 ### Granted SMS permission but messages are still missed?
 
@@ -189,7 +187,7 @@ Only the lightweight build carries the `-lite` suffix; the standard APK has no e
 ./gradlew testDebugUnitTest
 ```
 
-See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, and PRs are welcome via [GitHub Issues](https://github.com/MashiroJKB/pickupcode/issues) or [CoolApk (Yotsubato)](https://www.coolapk.com/u/10380546).
+See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, and PRs are welcome via [GitHub Issues](https://github.com/MashiroJKB/pickupcode/issues), [CoolApk (Yotsubato)](https://www.coolapk.com/u/10380546), or our [QQ Group (PickupCode)](https://qm.qq.com/q/5JsbrEMlpu).
 
 ## Credits & Related Projects
 

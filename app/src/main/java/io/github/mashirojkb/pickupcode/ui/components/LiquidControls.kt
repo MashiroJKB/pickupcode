@@ -128,6 +128,47 @@ internal fun materialFadeThrough(
 }
 
 /**
+ * 设置页列表行专用原生按压反馈（零缩放、零下陷）：
+ * - 严格去除整行文字按压缩小/下陷动画，改为 iOS UITableViewCell / Material ListItem 风格的轻柔底色渐显高亮；
+ * - 基于标准 MutableInteractionSource，天然兼容 LazyColumn 滚动取消与长按拖拽手势。
+ */
+fun Modifier.settingsRowClick(
+    enabled: Boolean = true,
+    role: Role? = null,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val reducedMotion = rememberReducedMotionEnabled()
+    val highlightAlpha by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 1f else 0f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 1 else 100, easing = FastOutSlowInEasing),
+        label = "settings_row_press_highlight"
+    )
+    val overlayColor = if (isDark) {
+        Color.White.copy(alpha = 0.08f)
+    } else {
+        Color.Black.copy(alpha = 0.048f)
+    }
+
+    this
+        .drawWithContent {
+            drawContent()
+            if (highlightAlpha > 0.01f) {
+                drawRect(color = overlayColor.copy(alpha = overlayColor.alpha * highlightAlpha))
+            }
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onClick = onClick
+        )
+}
+
+/**
  * 源自 Kyant0/AndroidLiquidGlass（LiquidButton）与 Miuix 的弹性按压微交互：
  * - 基于标准 MutableInteractionSource，天然兼容 LazyColumn 滑动取消，绝不抢占滚动手势；
  * - 仅在 graphicsLayer / drawWithContent 阶段读取缩放与按压白光进度，120Hz 零重组且无硬件阴影白框。

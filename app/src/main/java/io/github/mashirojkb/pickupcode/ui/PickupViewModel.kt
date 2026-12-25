@@ -176,6 +176,25 @@ class PickupViewModel(
     }
 
     /**
+     * 首页左滑核销 / 长辈模式大按钮 / 到站大字模式：静默核销（配套底部 3 秒撤销条）
+     */
+    fun quickMarkSingleItemPickedUpSilent(item: PickupItemEntity) {
+        _selectedItemIds.value = _selectedItemIds.value - item.id
+        viewModelScope.launch {
+            repository.confirmPickedUpBatch(listOf(item.id))
+        }
+    }
+
+    /**
+     * 3 秒撤销条恢复单条包裹
+     */
+    fun undoSinglePickedUpSilent(item: PickupItemEntity) {
+        viewModelScope.launch {
+            repository.undoPickedUpBatch(listOf(item.id))
+        }
+    }
+
+    /**
      * 同快递房一键全部已取，并通过系统 Toast 提示
      */
     fun markStationItemsPickedUp(stationDisplayName: String, stationItems: List<PickupItemEntity>) {
@@ -246,11 +265,14 @@ class PickupViewModel(
         stationNumber: Int,
         stationChanged: Boolean,
         productRemark: String,
-        remarkChanged: Boolean
+        remarkChanged: Boolean,
+        subLocation: String = "",
+        subLocationChanged: Boolean = false
     ) {
         viewModelScope.launch {
             val cleanCode = code.trim().uppercase()
             val trimmedRemark = productRemark.trim()
+            val trimmedSubLocation = subLocation.trim()
             val outcome = repository.saveItemDetailChanges(
                 itemId = itemId,
                 code = cleanCode,
@@ -258,7 +280,9 @@ class PickupViewModel(
                 stationNumber = stationNumber,
                 stationChanged = stationChanged,
                 productRemark = trimmedRemark,
-                remarkChanged = remarkChanged
+                remarkChanged = remarkChanged,
+                subLocation = trimmedSubLocation,
+                subLocationChanged = subLocationChanged
             )
             if (outcome == PickupRepository.DetailUpdateOutcome.DUPLICATE_CONFLICT) {
                 showToast("该快递房已存在取件码 $cleanCode")
@@ -273,11 +297,19 @@ class PickupViewModel(
                 "待分类快递房"
             }
 
-            val changedCount = listOf(codeChanged && cleanCode.isNotEmpty(), stationChanged, remarkChanged).count { it }
+            val changedCount = listOf(
+                codeChanged && cleanCode.isNotEmpty(),
+                stationChanged,
+                remarkChanged,
+                subLocationChanged
+            ).count { it }
             when {
                 changedCount > 1 -> showToast("已保存修改")
                 codeChanged && cleanCode.isNotEmpty() -> showToast("已更新取件码：$cleanCode")
                 stationChanged -> showToast("已归入 $label")
+                subLocationChanged -> showToast(
+                    if (trimmedSubLocation.isEmpty()) "已清空二级位置" else "已保存二级位置：$trimmedSubLocation"
+                )
                 remarkChanged -> showToast(
                     if (trimmedRemark.isEmpty()) "已清空商品备注" else "已保存商品备注：$trimmedRemark"
                 )
@@ -428,14 +460,20 @@ class PickupViewModel(
         _pendingScreenshotAssign.value = null
     }
 
-    fun addManualPickupCode(code: String, stationNumber: Int, productName: String) {
+    fun addManualPickupCode(
+        code: String,
+        stationNumber: Int,
+        productName: String,
+        subLocation: String = ""
+    ) {
         val cleanCode = code.trim().uppercase()
         if (cleanCode.isEmpty()) return
         viewModelScope.launch {
             val added = repository.addManualPickupCode(
                 code = cleanCode,
                 stationNumber = stationNumber,
-                productName = productName
+                productName = productName,
+                subLocation = subLocation
             )
             showToast(
                 if (added) "已添加取件码 $cleanCode" else "取件码 $cleanCode 已在待取列表中"
@@ -497,7 +535,7 @@ class PickupViewModel(
         viewModelScope.launch {
             settingsDataStore.setShowPinduoduoIdentityBanner(enabled)
             showToast(
-                if (enabled) "已开启：拼多多取件码" else "已关闭：拼多多取件码"
+                if (enabled) "已开启：拼多多待取件" else "已关闭：拼多多待取件"
             )
         }
     }
@@ -569,7 +607,7 @@ class PickupViewModel(
     fun setEnableStationCollapse(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setEnableStationCollapse(enabled)
-            showToast(if (enabled) "已开启：快递房收起功能" else "已关闭：快递房收起功能")
+            showToast(if (enabled) "已开启：收起快递房" else "已关闭：收起快递房")
         }
     }
 
@@ -590,7 +628,7 @@ class PickupViewModel(
     fun setUseOriginalBrandIcons(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setUseOriginalBrandIcons(enabled)
-            showToast(if (enabled) "已开启：共用原图标" else "已关闭：共用原图标")
+            showToast(if (enabled) "已开启：使用原生图标" else "已关闭：使用原生图标")
         }
     }
 
@@ -663,6 +701,89 @@ class PickupViewModel(
     fun setSubLocationForStation(stationNumber: Int, enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setSubLocationForStation(stationNumber, enabled)
+        }
+    }
+
+    fun addCustomSubLocationRule(pattern: String, stationNumber: Int?, isRegex: Boolean) {
+        viewModelScope.launch {
+            val ok = settingsDataStore.addCustomSubLocationRule(pattern, stationNumber, isRegex)
+            showToast(
+                when {
+                    ok -> "已添加二级位置规则"
+                    isRegex && runCatching { Regex(pattern.trim()) }.isFailure -> "正则表达式格式有误"
+                    else -> "该规则已存在或为空"
+                }
+            )
+        }
+    }
+
+    fun removeCustomSubLocationRule(ruleId: String) {
+        viewModelScope.launch {
+            settingsDataStore.removeCustomSubLocationRule(ruleId)
+        }
+    }
+
+    fun setClosingReminderEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setClosingReminderEnabled(enabled)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+            showToast(if (enabled) "已开启打烊前提醒" else "已关闭打烊前提醒")
+        }
+    }
+
+    fun setClosingReminderLeadMinutes(context: Context, leadMinutes: Int) {
+        viewModelScope.launch {
+            settingsDataStore.setClosingReminderLeadMinutes(leadMinutes)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+        }
+    }
+
+    fun setGlobalBusinessHours(context: Context, hours: io.github.mashirojkb.pickupcode.data.local.StationBusinessHours) {
+        viewModelScope.launch {
+            settingsDataStore.setGlobalBusinessHours(hours)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+            showToast("已保存营业时间段")
+        }
+    }
+
+    fun setPerStationBusinessHoursEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setPerStationBusinessHoursEnabled(enabled)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+            showToast(if (enabled) "已开启按快递房单独设置" else "已切回统一使用全局营业时间")
+        }
+    }
+
+    fun setStationCustomBusinessHours(
+        context: Context,
+        stationNumber: Int,
+        hours: io.github.mashirojkb.pickupcode.data.local.StationBusinessHours?
+    ) {
+        viewModelScope.launch {
+            settingsDataStore.setStationCustomBusinessHours(stationNumber, hours)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+            showToast(if (hours != null && hours.enabled) "已保存独立营业时间段" else "已恢复跟随全局营业时间")
+        }
+    }
+
+    fun setLargeFontPickupModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setLargeFontPickupModeEnabled(enabled)
+            showToast(if (enabled) "已开启到站取件大字模式" else "已关闭到站取件大字模式")
+        }
+    }
+
+    fun setElderModeEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setElderModeEnabled(enabled)
+            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(context)
+            showToast(if (enabled) "已开启长辈模式" else "已关闭长辈模式")
+        }
+    }
+
+    fun setSwipeToMarkPickedUpEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setSwipeToMarkPickedUpEnabled(enabled)
         }
     }
 
@@ -744,14 +865,14 @@ class PickupViewModel(
     fun setAutoAddNewStation(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setAutoAddNewStation(enabled)
-            showToast(if (enabled) "已开启自动添加新驿站" else "已关闭自动添加新驿站")
+            showToast(if (enabled) "已开启自动添加新快递房" else "已关闭自动添加新快递房")
         }
     }
 
     fun setAutoMarkPickedUpOnDoneNotification(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setAutoMarkPickedUpOnDoneNotification(enabled)
-            showToast(if (enabled) "已开启已取通知自动核销" else "已关闭已取通知自动核销")
+            showToast(if (enabled) "已开启已取通知自动标记已取" else "已关闭已取通知自动标记已取")
         }
     }
 

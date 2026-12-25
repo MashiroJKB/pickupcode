@@ -155,6 +155,7 @@ import java.util.Locale
 fun RawMessageDetailDialog(
     item: PickupItemEntity,
     stationRules: List<StationRule>,
+    isSubLocationEnabledForStation: (Int) -> Boolean = { false },
     onDismiss: () -> Unit,
     onSaveChanges: (
         code: String,
@@ -162,7 +163,9 @@ fun RawMessageDetailDialog(
         stationNumber: Int,
         stationChanged: Boolean,
         productRemark: String,
-        remarkChanged: Boolean
+        remarkChanged: Boolean,
+        subLocation: String,
+        subLocationChanged: Boolean
     ) -> Unit,
     onCopyCode: (PickupItemEntity) -> Unit,
     onDelete: (PickupItemEntity) -> Unit
@@ -177,16 +180,28 @@ fun RawMessageDetailDialog(
     var codeInput by remember(item.id) { mutableStateOf(item.code) }
     var selectedStationNumber by remember(item.id) { mutableIntStateOf(item.stationNumber) }
     var productRemarkInput by remember(item.id) { mutableStateOf(item.productName) }
+    val initialManualSubLocation = remember(item.id, item.rawMessage) {
+        io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.extractManualSubLocation(item.rawMessage)
+    }
+    var subLocationInput by remember(item.id, initialManualSubLocation) {
+        mutableStateOf(initialManualSubLocation)
+    }
+    val displayRawMessage = remember(item.id, item.rawMessage) {
+        io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.stripManualSubLocationTag(item.rawMessage)
+    }
     val hasOriginalSms = remember(item.id, item.source, item.senderOrPackage, item.rawMessage) {
         hasOriginalSmsMessage(item)
     }
+    val showSubLocationField = isSubLocationEnabledForStation(selectedStationNumber)
 
     val cleanCode = codeInput.trim().uppercase()
     val codeChanged = cleanCode.isNotEmpty() && cleanCode != item.code
     val stationChanged = selectedStationNumber != item.stationNumber
     val trimmedRemark = productRemarkInput.trim()
     val remarkChanged = trimmedRemark != item.productName.trim()
-    val hasPendingChanges = codeChanged || stationChanged || remarkChanged
+    val trimmedSubLocation = subLocationInput.trim()
+    val subLocationChanged = showSubLocationField && trimmedSubLocation != initialManualSubLocation
+    val hasPendingChanges = codeChanged || stationChanged || remarkChanged || subLocationChanged
     val canConfirm = cleanCode.isNotEmpty()
 
     LaunchedEffect(item.id) {
@@ -303,7 +318,7 @@ fun RawMessageDetailDialog(
                             .padding(14.dp)
                     ) {
                         Text(
-                            text = item.rawMessage,
+                            text = displayRawMessage,
                             style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -370,6 +385,26 @@ fun RawMessageDetailDialog(
                             }
                         )
                     }
+                }
+
+                if (showSubLocationField) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "二级位置 / 柜号",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = false,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = subLocationInput,
+                        onValueChange = { subLocationInput = it.replace("\n", " ").replace("\r", "").take(24) },
+                        placeholder = { Text("如 2号柜、A区（选填）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(AppleCorners.InnerCard),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -473,7 +508,9 @@ fun RawMessageDetailDialog(
                                     selectedStationNumber,
                                     stationChanged,
                                     trimmedRemark,
-                                    remarkChanged
+                                    remarkChanged,
+                                    trimmedSubLocation,
+                                    subLocationChanged
                                 )
                             }
                         } else {

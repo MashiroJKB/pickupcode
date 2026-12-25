@@ -10,7 +10,9 @@ import io.github.mashirojkb.pickupcode.data.local.LiveUpdateMode
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
+import io.github.mashirojkb.pickupcode.data.local.StationBusinessHours
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.util.AppIconManager
@@ -49,6 +51,14 @@ data class LocalBackupPreferences(
     val includeSmsAppNotifications: Boolean = false,
     val showSubLocationGlobal: Boolean = false,
     val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
+    val customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
+    val closingReminderEnabled: Boolean = false,
+    val closingReminderLeadMinutes: Int = 60,
+    val globalBusinessHours: StationBusinessHours = StationBusinessHours.defaultGlobal(),
+    val perStationBusinessHoursEnabled: Boolean = false,
+    val largeFontPickupModeEnabled: Boolean = true,
+    val elderModeEnabled: Boolean = false,
+    val swipeToMarkPickedUpEnabled: Boolean = true,
     val appLanguage: AppLanguage = AppLanguage.ZH_CN,
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
@@ -110,6 +120,9 @@ object LocalBackupManager {
             val kwArr = JSONArray()
             rule.keywords.forEach { kwArr.put(it) }
             obj.put("keywords", kwArr)
+            if (rule.customBusinessHours != null) {
+                obj.put("customBusinessHours", rule.customBusinessHours.toJsonObject())
+            }
             rulesArr.put(obj)
         }
         root.put("stationRules", rulesArr)
@@ -145,6 +158,14 @@ object LocalBackupManager {
                 if (stationNum in 0..100) subLocObj.put(stationNum.toString(), enabled)
             }
             put("subLocationStationOverrides", subLocObj)
+            put("customSubLocationRules", JSONArray(SettingsDataStore.serializeCustomSubLocationRulesJson(settings.customSubLocationRules)))
+            put("closingReminderEnabled", settings.closingReminderEnabled)
+            put("closingReminderLeadMinutes", settings.closingReminderLeadMinutes)
+            put("globalBusinessHours", settings.globalBusinessHours.toJsonObject())
+            put("perStationBusinessHoursEnabled", settings.perStationBusinessHoursEnabled)
+            put("largeFontPickupModeEnabled", settings.largeFontPickupModeEnabled)
+            put("elderModeEnabled", settings.elderModeEnabled)
+            put("swipeToMarkPickedUpEnabled", settings.swipeToMarkPickedUpEnabled)
             put("appLanguage", settings.appLanguage.key)
             put("homeSectionOrder", HomeSectionType.serializeOrder(settings.homeSectionOrder))
             put("identityCodeOrder", SettingsDataStore.serializeIdentityCodeOrder(settings.identityCodeOrder))
@@ -216,7 +237,8 @@ object LocalBackupManager {
                                 if (kw.isNotEmpty()) kws.add(kw)
                             }
                         }
-                        rules.add(StationRule(num, name, kws.distinct(), badge))
+                        val customHours = StationBusinessHours.fromJsonObject(obj.optJSONObject("customBusinessHours"))
+                        rules.add(StationRule(num, name, kws.distinct(), badge, customHours))
                     }
                 }
             }
@@ -266,6 +288,12 @@ object LocalBackupManager {
                 }
             }
 
+            val customSubLocRules = SettingsDataStore.parseCustomSubLocationRulesJson(
+                prefsObj.optJSONArray("customSubLocationRules")?.toString()
+            )
+            val globalHours = StationBusinessHours.fromJsonObject(prefsObj.optJSONObject("globalBusinessHours"))
+                ?: StationBusinessHours.defaultGlobal()
+
             val prefs = LocalBackupPreferences(
                 activeIconKey = prefsObj.optString("activeIconKey", AppIconStyle.HARA.name),
                 dailyRandomAppIcon = prefsObj.optBoolean("dailyRandomAppIcon", false),
@@ -283,12 +311,26 @@ object LocalBackupManager {
                 liveUpdateLockscreenPersistent = prefsObj.optBoolean("liveUpdateLockscreenPersistent", true),
                 excludeFromRecents = prefsObj.optBoolean("excludeFromRecents", false),
                 overdueAlertEnabled = prefsObj.optBoolean("overdueAlertEnabled", true),
-                overdueAlertDays = prefsObj.optInt("overdueAlertDays", 3).coerceIn(1, 14),
+                overdueAlertDays = prefsObj.optInt("overdueAlertDays", 3).coerceIn(1, 7),
                 autoAddNewStation = prefsObj.optBoolean("autoAddNewStation", true),
                 autoMarkPickedUpOnDoneNotification = prefsObj.optBoolean("autoMarkPickedUpOnDoneNotification", false),
                 includeSmsAppNotifications = prefsObj.optBoolean("includeSmsAppNotifications", false),
                 showSubLocationGlobal = prefsObj.optBoolean("showSubLocationGlobal", false),
                 subLocationStationOverrides = subLocOverrides,
+                customSubLocationRules = customSubLocRules,
+                closingReminderEnabled = prefsObj.optBoolean("closingReminderEnabled", false),
+                closingReminderLeadMinutes = SettingsDataStore.normalizeClosingLeadMinutes(
+                    prefsObj.optInt("closingReminderLeadMinutes", 60)
+                ),
+                globalBusinessHours = globalHours,
+                perStationBusinessHoursEnabled = if (prefsObj.has("perStationBusinessHoursEnabled")) {
+                    prefsObj.optBoolean("perStationBusinessHoursEnabled", false)
+                } else {
+                    rules.any { it.customBusinessHours?.enabled == true }
+                },
+                largeFontPickupModeEnabled = prefsObj.optBoolean("largeFontPickupModeEnabled", true),
+                elderModeEnabled = prefsObj.optBoolean("elderModeEnabled", false),
+                swipeToMarkPickedUpEnabled = prefsObj.optBoolean("swipeToMarkPickedUpEnabled", true),
                 appLanguage = AppLanguage.fromKey(prefsObj.optString("appLanguage", "")),
                 homeSectionOrder = HomeSectionType.parseOrder(prefsObj.optString("homeSectionOrder", "")),
                 identityCodeOrder = SettingsDataStore.parseIdentityCodeOrder(prefsObj.optString("identityCodeOrder", "")),
@@ -379,7 +421,7 @@ object LocalBackupManager {
                 }
                 app.settingsDataStore.restoreFromBackup(payload)
 
-                val targetIcon = runCatching { AppIconStyle.valueOf(payload.preferences.activeIconKey) }.getOrNull()
+                val targetIcon = AppIconManager.resolveStyleByBackupKey(payload.preferences.activeIconKey)
                 if (targetIcon != null && targetIcon != AppIconManager.getActiveIconStyle(app)) {
                     AppIconManager.switchAppIcon(app, targetIcon)
                 }

@@ -118,8 +118,8 @@ fun DataBackupScreen(
                             badgeColor = redAccent,
                             title = "清空历史包裹",
                             subtitle = null,
-                            trailingText = if (pickedUpCount > 0) "清空" else null,
-                            trailingColor = redAccent,
+                            trailingText = if (pickedUpCount > 0) "${pickedUpCount} 条" else "暂无",
+                            trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             onClick = {
                                 if (pickedUpCount > 0) {
                                     showClearHistoryConfirm = true

@@ -72,6 +72,7 @@ class SmsReceiver : BroadcastReceiver() {
                 if (totalAffected > 0) {
                     PickupWidgetProvider.notifyWidgetDataChangedSync(context)
                     PickupLiveUpdateManager.syncLiveUpdateSync(context, newParcelArrived = true)
+                    StationClosingReminderManager.syncClosingReminderSync(context)
                 }
             } finally {
                 pendingResult.finish()
@@ -128,6 +129,7 @@ class SmsContentObserver(
             if (added > 0) {
                 PickupWidgetProvider.notifyWidgetDataChangedSync(context)
                 PickupLiveUpdateManager.syncLiveUpdateSync(context, newParcelArrived = true)
+                StationClosingReminderManager.syncClosingReminderSync(context)
             }
         }
     }

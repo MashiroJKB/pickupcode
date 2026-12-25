@@ -1,8 +1,25 @@
+import java.util.Properties
+import org.gradle.api.GradleException
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+val keystorePropertiesFile = listOfNotNull(
+    System.getenv("RELEASE_KEYSTORE_PROPERTIES")?.takeIf { it.isNotBlank() }?.let { file(it) },
+    rootProject.file("keystore.properties"),
+    file("${System.getProperty("user.home")}/.pickupcode-signing/keystore.properties")
+).firstOrNull { it.exists() }
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile != null) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+val requireReleaseSigning = project.findProperty("requireReleaseSigning")
+    ?.toString()
+    ?.equals("true", ignoreCase = true) == true
 
 android {
     namespace = "io.github.mashirojkb.pickupcode"
@@ -13,8 +30,8 @@ android {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 36
-        versionCode = 114
-        versionName = "3.8.5"
+        versionCode = 115
+        versionName = "4.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -32,7 +49,6 @@ android {
 
     androidResources {
         localeFilters += listOf("zh", "zh-rCN", "zh-rTW", "en")
-        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:!*cls_infer.onnx"
     }
 
     flavorDimensions += "edition"
@@ -45,10 +61,42 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val path = keystoreProperties.getProperty("storeFile")
+                ?: System.getenv("RELEASE_STORE_FILE")
+            val storePwd = keystoreProperties.getProperty("storePassword")
+                ?: System.getenv("RELEASE_STORE_PASSWORD")
+            val alias = keystoreProperties.getProperty("keyAlias")
+                ?: System.getenv("RELEASE_KEY_ALIAS")
+            val keyPwd = keystoreProperties.getProperty("keyPassword")
+                ?: System.getenv("RELEASE_KEY_PASSWORD")
+            if (!path.isNullOrBlank() && !storePwd.isNullOrBlank() && !alias.isNullOrBlank() && !keyPwd.isNullOrBlank()) {
+                storeFile = file(path)
+                storePassword = storePwd
+                keyAlias = alias
+                keyPassword = keyPwd
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // 使用一致的签名配置以便直接覆盖安装升级，同时开启 R8 编译优化实现满帧 120Hz 流畅度
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseConfig = signingConfigs.getByName("release")
+            val hasFormalKeystore = releaseConfig.storeFile?.exists() == true &&
+                !releaseConfig.storePassword.isNullOrBlank() &&
+                !releaseConfig.keyAlias.isNullOrBlank() &&
+                !releaseConfig.keyPassword.isNullOrBlank()
+            signingConfig = when {
+                hasFormalKeystore -> releaseConfig
+                requireReleaseSigning -> throw GradleException(
+                    "正式签名未配置或 keystore 文件不存在（需要 keystore.properties 或 RELEASE_STORE_* 环境变量），已中止构建以防误签 debug 证书。"
+                )
+                else -> {
+                    logger.warn("未检测到 keystore.properties / RELEASE_STORE_* 正式签名配置，已自动回退 debug 签名（仅适用于外部本地调试编译）。")
+                    signingConfigs.getByName("debug")
+                }
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             vcsInfo {
@@ -101,8 +149,8 @@ androidComponents {
             "禁止修改 applicationId 或为 flavor 添加 applicationIdSuffix！"
         }
         val edition = variant.flavorName.orEmpty().ifBlank { "full" }
-        val suffix = if (edition == "lite") "-lite" else ""
-        val verName = android.defaultConfig.versionName ?: "3.8.5"
+        val suffix = if (edition == "lite") "_lite" else ""
+        val verName = android.defaultConfig.versionName ?: "4.0.0"
         val isRelease = variant.buildType == "release"
         variant.outputs.forEach { output ->
             val impl = output as? com.android.build.api.variant.impl.VariantOutputImpl
@@ -142,6 +190,15 @@ dependencies {
 
     // 纯本地离线二维码生成与图片解码（零权限、零联网）
     implementation(libs.zxing.core)
+
+    // 成熟开源左滑核销手势库（saket/swipe：纯位移阈值防误触、无速度误滑、自带圆滑回弹）
+    implementation(libs.saket.swipe)
+
+    // 成熟开源滚轮选择器库（zj565061763/compose-wheel-picker：滞留阈值与打烊前提醒双滚轮）
+    implementation(libs.wheelpicker.compose)
+
+    // 成熟开源拖拽排序库（Calvin-LL/Reorderable：零边界裁剪 + 长列表边缘自动滚动 + 丝滑让位动画）
+    implementation(libs.reorderable.compose)
 
     // Offline On-Device OCR (仅 full 渠道打包 RapidOCR PP-OCRv4 / ONNX Runtime / OpenCV)
     "fullImplementation"(libs.rapidocr.android)

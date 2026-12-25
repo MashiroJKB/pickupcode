@@ -814,7 +814,9 @@ class PickupRepository(
         stationNumber: Int,
         stationChanged: Boolean,
         productRemark: String,
-        remarkChanged: Boolean
+        remarkChanged: Boolean,
+        subLocation: String = "",
+        subLocationChanged: Boolean = false
     ): DetailUpdateOutcome = withContext(Dispatchers.IO) {
         val cleanCode = code.trim().uppercase()
         val safeStation = stationNumber.coerceIn(0, 100)
@@ -841,12 +843,27 @@ class PickupRepository(
                 }
             }
 
+            val updatedRawMessage = if (subLocationChanged) {
+                val baseRaw = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
+                    .stripManualSubLocationTag(current.rawMessage)
+                val tag = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
+                    .encodeManualSubLocationTag(subLocation)
+                when {
+                    tag.isEmpty() -> baseRaw
+                    baseRaw.isEmpty() -> tag
+                    else -> "$tag\n$baseRaw"
+                }
+            } else {
+                current.rawMessage
+            }
+
             val updated = current.copy(
                 code = targetCode,
                 stationNumber = targetStation,
                 stationRawName = if (stationChanged) PickupItemEntity.STATION_MANUAL_LOCK_TAG else current.stationRawName,
                 productName = if (remarkChanged) cleanRemark else current.productName,
                 isCustomRemark = if (remarkChanged) true else current.isCustomRemark,
+                rawMessage = updatedRawMessage,
                 updatedAt = now
             )
             if (updated != current) {
@@ -862,12 +879,14 @@ class PickupRepository(
     suspend fun addManualPickupCode(
         code: String,
         stationNumber: Int,
-        productName: String
+        productName: String,
+        subLocation: String = ""
     ): Boolean = withContext(Dispatchers.IO) {
         val cleanCode = code.trim().uppercase()
         if (cleanCode.isEmpty()) return@withContext false
         val safeStation = stationNumber.coerceIn(0, 100)
         val cleanProduct = productName.trim()
+        val subLocTag = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.encodeManualSubLocationTag(subLocation)
         val now = System.currentTimeMillis()
         ingestMutex.withLock {
             val recentCandidates = pickupDao.findRecentByCode(
@@ -878,14 +897,19 @@ class PickupRepository(
                 !candidate.isPickedUp && candidate.stationNumber == safeStation
             }
             if (existingPending != null) {
-                if (cleanProduct.isNotEmpty() && existingPending.productName != cleanProduct) {
-                    pickupDao.update(
-                        existingPending.copy(
-                            productName = cleanProduct,
-                            isCustomRemark = true,
-                            updatedAt = now
-                        )
-                    )
+                var updated = existingPending
+                if (cleanProduct.isNotEmpty() && updated.productName != cleanProduct) {
+                    updated = updated.copy(productName = cleanProduct, isCustomRemark = true, updatedAt = now)
+                }
+                if (subLocTag.isNotEmpty()) {
+                    val baseRaw = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.stripManualSubLocationTag(updated.rawMessage)
+                    val mergedRaw = if (baseRaw.isEmpty()) subLocTag else "$subLocTag\n$baseRaw"
+                    if (mergedRaw != updated.rawMessage) {
+                        updated = updated.copy(rawMessage = mergedRaw, updatedAt = now)
+                    }
+                }
+                if (updated != existingPending) {
+                    pickupDao.update(updated)
                 }
                 return@withLock false
             }
@@ -898,7 +922,7 @@ class PickupRepository(
                     expressCompany = "",
                     productName = cleanProduct,
                     isCustomRemark = cleanProduct.isNotEmpty(),
-                    rawMessage = "",
+                    rawMessage = subLocTag,
                     source = PickupItemEntity.SOURCE_MANUAL,
                     senderOrPackage = "user",
                     isPickedUp = false,

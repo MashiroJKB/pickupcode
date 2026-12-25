@@ -50,7 +50,8 @@ internal data class WidgetDisplayRow(
     val groupCount: Int = 1,
     val position: WidgetRowPosition = WidgetRowPosition.SINGLE,
     val colorBucket: Int = 1,
-    val overdueDays: Int = 0
+    val overdueDays: Int = 0,
+    val elderMode: Boolean = false
 ) {
     val displayCodeText: String
         get() = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.formatDisplayCode(
@@ -59,7 +60,8 @@ internal data class WidgetDisplayRow(
         )
 
     val stableCollectionId: Long
-        get() = ((id shl 7) or
+        get() = ((id shl 8) or
+            ((if (elderMode) 1L else 0L) shl 7) or
             ((if (overdueDays > 0) 1L else 0L) shl 6) or
             ((if (productName.isNotBlank()) 1L else 0L) shl 5) or
             ((colorBucket and 0x7).toLong() shl 2) or
@@ -79,6 +81,7 @@ internal data class WidgetSnapshot(
     val showDouyin: Boolean = true,
     val enabledIdentityTypesOverride: List<IdentityCodeType>? = null,
     val useOriginalBrandIcons: Boolean = false,
+    val elderModeEnabled: Boolean = false,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val showOnboardingHint: Boolean = false
 ) {
@@ -137,6 +140,7 @@ internal fun buildGroupedWidgetRows(
     showProductRemark: Boolean = true,
     overdueAlertEnabled: Boolean = false,
     overdueAlertDays: Int = 3,
+    elderMode: Boolean = false,
     nowMillis: Long = System.currentTimeMillis(),
     colorKeyResolver: (PickupItemEntity) -> Int = { it.stationNumber },
     subLocationResolver: (PickupItemEntity) -> String = { "" }
@@ -179,7 +183,8 @@ internal fun buildGroupedWidgetRows(
                         enabled = overdueAlertEnabled,
                         thresholdDays = overdueAlertDays,
                         nowMillis = nowMillis
-                    )
+                    ),
+                    elderMode = elderMode
                 )
             )
         }
@@ -220,14 +225,17 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                         sortMode = settings.pickupSortMode,
                         showSubLocation = showSubLoc,
                         stationDisplayName = stationLabel,
-                        stationKeywords = keywords
+                        stationKeywords = keywords,
+                        customRules = settings.customSubLocationRules
                     )
                     if (showSubLoc) {
                         for (item in sortedItems) {
                             val sub = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.extract(
                                 item = item,
                                 stationDisplayName = stationLabel,
-                                stationKeywords = keywords
+                                stationKeywords = keywords,
+                                customRules = settings.customSubLocationRules,
+                                enabled = true
                             )
                             if (sub.isNotEmpty()) {
                                 subLocationByItemId[item.id] = sub
@@ -243,6 +251,7 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 showProductRemark = settings.showWidgetProductRemark,
                 overdueAlertEnabled = settings.overdueAlertEnabled,
                 overdueAlertDays = settings.overdueAlertDays,
+                elderMode = settings.elderModeEnabled,
                 colorKeyResolver = { item ->
                     if (item.stationNumber > 0) item.stationNumber else 0
                 },
@@ -269,6 +278,7 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                 showDouyin = settings.showDouyinIdentityBanner,
                 enabledIdentityTypesOverride = settings.enabledIdentityTypes(),
                 useOriginalBrandIcons = settings.useOriginalBrandIcons,
+                elderModeEnabled = settings.elderModeEnabled,
                 identityCodeOrder = settings.identityCodeOrder,
                 showOnboardingHint = showOnboardingHint
             )
@@ -416,13 +426,14 @@ private fun bindTwoColumnCardSlot(
     doneBtnId: Int
 ) {
     val lang = AppLocalizer.getCachedLanguage(context)
+    val elderBoost = if (row.elderMode) 3f else 0f
     views.setImageViewResource(stationBarId, widgetStationSpineDrawable(row.colorBucket))
     views.setTextViewText(stationTextId, boldWidgetText(AppLocalizer.translate(row.stationHeaderText, lang)))
-    views.setTextViewTextSize(stationTextId, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+    views.setTextViewTextSize(stationTextId, TypedValue.COMPLEX_UNIT_DIP, 11.5f + if (row.elderMode) 2f else 0f)
 
     val subtitleText = formatWidgetSubtitle(row.productName, row.overdueDays, lang)
     val hasRemark = subtitleText.isNotBlank()
-    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.displayCodeText)
+    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.displayCodeText) + elderBoost
     views.setTextViewText(codeTextId, formatWidgetDisplayCode(context, row.subLocation, row.code))
     views.setTextViewTextSize(codeTextId, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
     val opticalTopPx = dpToPx(
@@ -431,11 +442,11 @@ private fun bindTwoColumnCardSlot(
     )
     views.setViewPadding(codeTextId, 0, opticalTopPx, 0, 0)
     views.setTextViewText(doneBtnId, boldWidgetText(AppLocalizer.translate("已取", lang)))
-    views.setTextViewTextSize(doneBtnId, TypedValue.COMPLEX_UNIT_DIP, 10.5f)
+    views.setTextViewTextSize(doneBtnId, TypedValue.COMPLEX_UNIT_DIP, if (row.elderMode) 13f else 10.5f)
 
     if (hasRemark) {
         views.setTextViewText(productTextId, subtitleText)
-        views.setTextViewTextSize(productTextId, TypedValue.COMPLEX_UNIT_DIP, 11f)
+        views.setTextViewTextSize(productTextId, TypedValue.COMPLEX_UNIT_DIP, if (row.elderMode) 13f else 11f)
         views.setViewVisibility(productTextId, View.VISIBLE)
     } else {
         views.setViewVisibility(productTextId, View.GONE)
@@ -467,6 +478,7 @@ internal fun buildCompactWidgetItemRemoteViews(
     val views = RemoteViews(context.packageName, layoutRes)
 
     val lang = AppLocalizer.getCachedLanguage(context)
+    val elderBoost = if (row.elderMode) 3.5f else 0f
     // 3×2 / 3×3 单列同快递房合并卡片：仅在 SINGLE / GROUP_TOP 展示快递房抬头与件数，右侧统一圆形 ✓ 核销按钮
     if (row.position == WidgetRowPosition.SINGLE || row.position == WidgetRowPosition.GROUP_TOP) {
         views.setImageViewResource(R.id.widget_item_station_bar, widgetStationSpineDrawable(row.colorBucket))
@@ -474,17 +486,17 @@ internal fun buildCompactWidgetItemRemoteViews(
             R.id.widget_item_station,
             boldWidgetText(AppLocalizer.translate(row.stationHeaderText, lang))
         )
-        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+        views.setTextViewTextSize(R.id.widget_item_station, TypedValue.COMPLEX_UNIT_DIP, if (row.elderMode) 13.5f else 11.5f)
         views.setTextViewText(
             R.id.widget_item_group_count,
             boldWidgetText(AppLocalizer.translate("${row.groupCount} 件", lang))
         )
-        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, 11f)
+        views.setTextViewTextSize(R.id.widget_item_group_count, TypedValue.COMPLEX_UNIT_DIP, if (row.elderMode) 12.5f else 11f)
     }
 
     val subtitleText = formatWidgetSubtitle(row.productName, row.overdueDays, lang)
     val hasRemark = subtitleText.isNotBlank()
-    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.displayCodeText)
+    val codeFontSizeDp = resolveCompactWidgetCodeFontSizeDp(row.displayCodeText) + elderBoost
     views.setTextViewText(R.id.widget_item_code, formatWidgetDisplayCode(context, row.subLocation, row.code))
     views.setTextViewTextSize(R.id.widget_item_code, TypedValue.COMPLEX_UNIT_DIP, codeFontSizeDp)
     val opticalTopPx = dpToPx(
@@ -493,11 +505,11 @@ internal fun buildCompactWidgetItemRemoteViews(
     )
     views.setViewPadding(R.id.widget_item_code, 0, opticalTopPx, 0, 0)
     views.setTextViewText(R.id.widget_item_btn_done, boldWidgetText(AppLocalizer.translate("已取", lang)))
-    views.setTextViewTextSize(R.id.widget_item_btn_done, TypedValue.COMPLEX_UNIT_DIP, 11f)
+    views.setTextViewTextSize(R.id.widget_item_btn_done, TypedValue.COMPLEX_UNIT_DIP, if (row.elderMode) 13.5f else 11f)
 
     if (hasRemark) {
         views.setTextViewText(R.id.widget_item_product, subtitleText)
-        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, 11f)
+        views.setTextViewTextSize(R.id.widget_item_product, TypedValue.COMPLEX_UNIT_DIP, if (row.elderMode) 13f else 11f)
         views.setViewVisibility(R.id.widget_item_product, View.VISIBLE)
     } else {
         views.setViewVisibility(R.id.widget_item_product, View.GONE)

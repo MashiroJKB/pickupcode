@@ -1,11 +1,26 @@
 package io.github.mashirojkb.pickupcode
 
+import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
 import io.github.mashirojkb.pickupcode.data.local.PickupDatabase
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.SmsContentObserver
+import io.github.mashirojkb.pickupcode.util.AppIconManager
+import io.github.mashirojkb.pickupcode.widget.WidgetLaunchBridgeActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class PickupApplication : Application() {
 
@@ -25,9 +40,64 @@ class PickupApplication : Application() {
     }
 
     private var smsContentObserver: SmsContentObserver? = null
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var startedForegroundActivityCount = 0
+
+    @Volatile
+    var isAppInForeground: Boolean = false
+        private set
+
+    private val backgroundIconSwitchRunnable = Runnable {
+        if (startedForegroundActivityCount == 0) {
+            AppIconManager.consumeAndApplyPendingIfBackground(
+                context = applicationContext,
+                isAppInForeground = false
+            ) { req, _ ->
+                val dateKey = req.dailyRotateDateKey
+                appScope.launch {
+                    if (!dateKey.isNullOrBlank()) {
+                        runCatching { settingsDataStore.markDailyIconRotated(dateKey) }
+                    }
+                    PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext)
+                }
+            }
+        }
+    }
+
+    private fun isTrackedForegroundActivity(activity: Activity): Boolean {
+        return activity !is ScreenCaptureOcrActivity && activity !is WidgetLaunchBridgeActivity
+    }
 
     override fun onCreate() {
         super.onCreate()
+        // 启动兜底自愈：防止部分国产 ROM 拦截 MY_PACKAGE_REPLACED 静态广播导致无有效桌面入口
+        AppIconManager.ensureValidLauncherIconEnabled(applicationContext)
+        // Phase 6：注册全局前后台监听，确保每日自动换图标 / 手动换图标仅在应用完全退至后台后延迟 1.5s 无感执行
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) {
+                if (!isTrackedForegroundActivity(activity)) return
+                startedForegroundActivityCount++
+                isAppInForeground = true
+                mainHandler.removeCallbacks(backgroundIconSwitchRunnable)
+            }
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) {
+                if (!isTrackedForegroundActivity(activity)) return
+                startedForegroundActivityCount = (startedForegroundActivityCount - 1).coerceAtLeast(0)
+                if (startedForegroundActivityCount == 0) {
+                    isAppInForeground = false
+                    if (AppIconManager.getPendingIconSwitch() != null) {
+                        mainHandler.removeCallbacks(backgroundIconSwitchRunnable)
+                        mainHandler.postDelayed(backgroundIconSwitchRunnable, BACKGROUND_ICON_SWITCH_DELAY_MS)
+                    }
+                }
+            }
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
         // 注册短信数据库 ContentObserver，配合 SMS_RECEIVED 广播实现秒级入库
         val observer = SmsContentObserver(applicationContext, repository)
         observer.register()
@@ -35,6 +105,35 @@ class PickupApplication : Application() {
         // 创建实况通知渠道并确保每日定时闹钟就绪（零常驻后台服务）
         PickupLiveUpdateManager.ensureNotificationChannel(applicationContext)
         PickupLiveUpdateManager.syncLiveUpdateAsync(applicationContext)
+        io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.ensureNotificationChannel(applicationContext)
+        io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderAsync(applicationContext)
+        // Phase 7：动态监听息屏与解锁事件（零额外权限）：
+        // - 息屏时切为非 ongoing 公开版静音重投，绕开 OriginOS 等 ROM 的锁屏拦截；
+        // - 解锁回到亮屏时无缝恢复 ONGOING + FLAG_NO_CLEAR 常驻态，避免在亮屏通知栏被一键清除。
+        runCatching {
+            val screenStateReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    when (intent?.action) {
+                        Intent.ACTION_SCREEN_OFF -> {
+                            PickupLiveUpdateManager.repostForLockscreenOnScreenOffAsync(applicationContext)
+                        }
+                        Intent.ACTION_USER_PRESENT -> {
+                            PickupLiveUpdateManager.restoreOngoingOnUnlockAsync(applicationContext)
+                        }
+                    }
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            ContextCompat.registerReceiver(
+                applicationContext,
+                screenStateReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+        }
     }
 
     /**
@@ -45,5 +144,9 @@ class PickupApplication : Application() {
             smsContentObserver = it
         }
         observer.register()
+    }
+
+    companion object {
+        private const val BACKGROUND_ICON_SWITCH_DELAY_MS = 1500L
     }
 }

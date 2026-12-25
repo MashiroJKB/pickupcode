@@ -68,6 +68,7 @@ import io.github.mashirojkb.pickupcode.ui.components.CONTROL_POP_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
+import io.github.mashirojkb.pickupcode.ui.components.settingsRowClick
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleContinuousCornerShape
@@ -180,25 +181,6 @@ fun AppIconPickerScreen(
                     softWrap = false,
                     maxLines = 1
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .background(
-                            color = blueAccent.copy(alpha = if (isDark) 0.20f else 0.11f),
-                            shape = AppleContinuousCornerShape(AppleCorners.Pill)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "${AppIconStyle.entries.size} 款",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = blueAccent,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                }
             }
 
             // 手气随机按钮：随机抽取一位大师到顶部实时预览
@@ -444,7 +426,7 @@ fun AppIconPickerScreen(
                                 .background(color = cardBg, shape = cardShape)
                                 .border(width = 0.75.dp, color = cardBorder, shape = cardShape)
                                 .clip(cardShape)
-                                .appleBounceClick(pressedScale = 0.985f, highlightAlpha = 0.04f) {
+                                .settingsRowClick {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleDailyRandom(!dailyRandomEnabled)
                                 }
@@ -680,7 +662,7 @@ private fun AppIconLivePreviewCard(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "${l10n(previewStyle.category.title)} · ${l10n(previewStyle.subtitle)}",
+                    text = l10n(previewStyle.subtitle),
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -962,19 +944,6 @@ private fun AppIconGalleryTile(
                     fontSize = 12.5.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                softWrap = false,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = style.subtitle,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 softWrap = false,
                 maxLines = 1,

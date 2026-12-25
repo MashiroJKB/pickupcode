@@ -32,11 +32,18 @@ class LiveUpdateReceiver : BroadcastReceiver() {
                     PickupLiveUpdateManager.ACTION_ALARM_END -> {
                         PickupLiveUpdateManager.handleAlarmEnd(appContext)
                     }
+                    PickupLiveUpdateManager.ACTION_NOTIFICATION_DELETED -> {
+                        PickupLiveUpdateManager.handleNotificationDeleted(appContext)
+                    }
+                    StationClosingReminderManager.ACTION_CLOSING_REMINDER_ALARM -> {
+                        StationClosingReminderManager.handleClosingReminderAlarm(appContext)
+                    }
                     Intent.ACTION_BOOT_COMPLETED,
                     Intent.ACTION_TIME_CHANGED,
                     Intent.ACTION_TIMEZONE_CHANGED,
                     AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
                         PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
+                        StationClosingReminderManager.syncClosingReminderSync(appContext)
                     }
                 }
             } finally {

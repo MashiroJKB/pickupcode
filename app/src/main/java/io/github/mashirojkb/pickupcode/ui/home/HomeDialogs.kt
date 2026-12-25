@@ -528,7 +528,9 @@ internal fun DialogSquircleIconBadge(
  * 判断取件码记录是否存在真实原始短信（手动输入取件码及历史旧版手动占位文案均不展示原始短信栏）
  */
 internal fun hasOriginalSmsMessage(item: PickupItemEntity): Boolean {
-    val raw = item.rawMessage.trim()
+    val raw = io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
+        .stripManualSubLocationTag(item.rawMessage)
+        .trim()
     if (raw.isEmpty()) return false
     val isLegacyManualPlaceholder =
         item.source == PickupItemEntity.SOURCE_MANUAL &&

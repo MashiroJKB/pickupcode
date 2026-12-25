@@ -156,13 +156,14 @@ import java.util.Locale
 fun AddOrPastePickupDialog(
     stationRules: List<StationRule>,
     initialStationNumber: Int? = null,
+    isSubLocationEnabledForStation: (Int) -> Boolean = { false },
     supportsScreenshotOcr: Boolean = true,
     isRecognizingScreenshot: Boolean = false,
     onDismiss: () -> Unit,
     onPasteParse: (String, Int?) -> Unit,
     onEnterScreenshotTab: () -> Unit = {},
     onPickScreenshot: (Int?) -> Unit = {},
-    onManualAdd: (code: String, stationNumber: Int, productName: String) -> Unit
+    onManualAdd: (code: String, stationNumber: Int, productName: String, subLocation: String) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -173,6 +174,7 @@ fun AddOrPastePickupDialog(
     var manualStation by remember(initialStationNumber, stationRules) {
         mutableIntStateOf(initialStationNumber ?: stationRules.firstOrNull()?.stationNumber ?: 0)
     }
+    var manualSubLocation by remember { mutableStateOf("") }
     var manualProduct by remember { mutableStateOf("") }
     var rawSmsInput by remember { mutableStateOf("") }
 
@@ -352,6 +354,18 @@ fun AddOrPastePickupDialog(
                                     )
                                 }
                             }
+                            if (isSubLocationEnabledForStation(manualStation)) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = manualSubLocation,
+                                    onValueChange = { manualSubLocation = it.take(16) },
+                                    label = { Text("二级位置 / 柜号（选填）") },
+                                    placeholder = { Text("如 2号柜、A区") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
                                 value = manualProduct,
@@ -396,7 +410,14 @@ fun AddOrPastePickupDialog(
                                 )
                             }
                             LiquidGlassCapsuleButton(
-                                onClick = { dismiss { onManualAdd(manualCode, manualStation, manualProduct) } },
+                                onClick = {
+                                    val effectiveSubLoc = if (isSubLocationEnabledForStation(manualStation)) {
+                                        manualSubLocation.trim()
+                                    } else {
+                                        ""
+                                    }
+                                    dismiss { onManualAdd(manualCode, manualStation, manualProduct, effectiveSubLoc) }
+                                },
                                 enabled = canSaveManual,
                                 containerColor = saveManualBg,
                                 borderColor = Color.Transparent,

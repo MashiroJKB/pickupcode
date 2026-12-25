@@ -323,7 +323,7 @@ private fun RawMessageDetailDialogPreview() {
                 item = PreviewFixtures.items[2],
                 stationRules = PreviewFixtures.settings.stationRules,
                 onDismiss = {},
-                onSaveChanges = { _, _, _, _, _, _ -> },
+                onSaveChanges = { _, _, _, _, _, _, _, _ -> },
                 onCopyCode = {},
                 onDelete = {}
             )
