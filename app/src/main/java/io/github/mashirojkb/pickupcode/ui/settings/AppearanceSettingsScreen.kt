@@ -425,47 +425,6 @@ fun AppearanceSettingsScreen(
                                 }
                             )
                         }
-
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsRowClick {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleSwipeToMarkPickedUp(!settings.swipeToMarkPickedUpEnabled)
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                AppleSettingsIconBadge(
-                                    icon = AppIcons.CheckCircle,
-                                    containerColor = statusGreen
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "左滑标记已取",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            LiquidSwitch(
-                                checked = settings.swipeToMarkPickedUpEnabled,
-                                onCheckedChange = { enabled ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleSwipeToMarkPickedUp(enabled)
-                                }
-                            )
-                        }
                     }
                 }
             }

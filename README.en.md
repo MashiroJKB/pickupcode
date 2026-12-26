@@ -157,8 +157,8 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 
 | Edition | APK Filename | Size | Differences & Highlights |
 | :--- | :--- | :--- | :--- |
-| **Standard (Recommended)** | `pickupcode-v4.0.3.apk` | ~35.2 MB | **Includes embedded offline RapidOCR** (16 KB page-aligned), dual QS OCR tiles, 63 vector icons, 16 shortcuts, locker/shelf sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, Winter Christmas Theme, local JSON backup & Android 16 Live Updates |
-| **Lite (`lite`)** | `pickupcode-v4.0.3_lite.apk` | ~4.4 MB | **Excludes offline OCR engine** for a minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, Winter Christmas Theme, JSON backup & Live Updates |
+| **Standard (Recommended)** | `pickupcode-v4.0.4.apk` | ~35.2 MB | **Includes embedded offline RapidOCR** (16 KB page-aligned), dual QS OCR tiles, 63 vector icons, 16 shortcuts, locker/shelf sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, Winter Christmas Theme, local JSON backup & Android 16 Live Updates |
+| **Lite (`lite`)** | `pickupcode-v4.0.4_lite.apk` | ~4.4 MB | **Excludes offline OCR engine** for a minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, Winter Christmas Theme, JSON backup & Live Updates |
 
 ### Download Channels
 

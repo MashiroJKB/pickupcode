@@ -43,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -63,12 +62,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.ViewConfiguration
-import me.saket.swipe.SwipeAction
-import me.saket.swipe.SwipeableActionsBox
-import me.saket.swipe.rememberSwipeableActionsState
-import kotlin.math.abs
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -76,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -166,7 +160,7 @@ fun StationGroupCard(
     isExpanded: Boolean = true,
     collapseEnabled: Boolean = true,
     showMarkAllAction: Boolean = true,
-    swipeToMarkPickedUpEnabled: Boolean = true,
+    swipeToMarkPickedUpEnabled: Boolean = false,
     isParentListScrolling: Boolean = false,
     overdueAlertEnabled: Boolean = true,
     overdueAlertDays: Int = 3,
@@ -500,8 +494,6 @@ fun StationGroupCard(
                                 isShareSelectionMode = isShareSelectionMode,
                                 accentColor = accentColor,
                                 overdueDays = overdueDays,
-                                swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled && !elder.enabled && !isShareSelectionMode,
-                                isParentListScrolling = isParentListScrolling,
                                 onToggleSelect = { onToggleSelectItem(item) },
                                 onLongPress = { onLongPressItem(item) },
                                 onClickMoreActions = { onClickMoreActions(item) },
@@ -530,8 +522,6 @@ fun PickupItemCard(
     isShareSelectionMode: Boolean = false,
     accentColor: Color,
     overdueDays: Int = 0,
-    swipeToMarkPickedUpEnabled: Boolean = false,
-    isParentListScrolling: Boolean = false,
     onToggleSelect: () -> Unit,
     onLongPress: () -> Unit,
     onClickMoreActions: () -> Unit,
@@ -590,14 +580,13 @@ fun PickupItemCard(
     val codeFontSize = elder.scaleCode(baseCodeSp)
     val remarkFontSize = elder.scaleBody(13f)
 
-    val rowContent: @Composable (Color) -> Unit = { swipeOverlayBg ->
-        val effectiveRowBg = if (isSelected) rowSelectionBg else swipeOverlayBg
+    val rowContent: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = elder.minRowHeight)
-                .background(color = effectiveRowBg, shape = AppleCorners.InnerCardShape)
+                .background(color = rowSelectionBg, shape = AppleCorners.InnerCardShape)
                 .background(color = pressOverlayColor, shape = AppleCorners.InnerCardShape)
                 .border(
                     width = 0.8.dp,
@@ -833,75 +822,7 @@ fun PickupItemCard(
         }
     }
 
-    if (swipeToMarkPickedUpEnabled) {
-        val latestOnQuickMark by rememberUpdatedState(onQuickMarkPickedUp)
-        val swipeState = rememberSwipeableActionsState()
-        val isSwipingLeft by remember(swipeState) {
-            derivedStateOf { abs(swipeState.offset.value) > 2f }
-        }
-        val swipeCardCoverBg = if (isSwipingLeft) {
-            if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-        } else {
-            Color.Transparent
-        }
-        val markPickedUpAction = SwipeAction(
-            icon = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Check,
-                        contentDescription = "已取",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "已取",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                }
-            },
-            background = doneGreen,
-            onSwipe = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                latestOnQuickMark()
-            }
-        )
-        // 防斜滑误触：适度拉高水平拖拽起手 touchSlop，让外层 LazyColumn 优先响应竖滑；
-        // 且外层列表处于滚动中时暂时置空 endActions，彻底杜绝惯性滚屏时顺手触发左滑。
-        val baseViewConfig = LocalViewConfiguration.current
-        val antiAccidentalViewConfig = remember(baseViewConfig) {
-            object : ViewConfiguration by baseViewConfig {
-                override val touchSlop: Float
-                    get() = baseViewConfig.touchSlop * 1.85f
-            }
-        }
-        CompositionLocalProvider(LocalViewConfiguration provides antiAccidentalViewConfig) {
-            SwipeableActionsBox(
-                state = swipeState,
-                startActions = emptyList(),
-                endActions = if (isParentListScrolling) emptyList() else listOf(markPickedUpAction),
-                swipeThreshold = 128.dp,
-                backgroundUntilSwipeThreshold = if (isSwipingLeft) {
-                    doneGreen.copy(alpha = if (isDark) 0.42f else 0.28f)
-                } else {
-                    Color.Transparent
-                },
-                modifier = modifier
-                    .fillMaxWidth()
-                    .clip(AppleCorners.InnerCardShape)
-            ) {
-                rowContent(swipeCardCoverBg)
-            }
-        }
-    } else {
-        Box(modifier = modifier.fillMaxWidth()) {
-            rowContent(Color.Transparent)
-        }
+    Box(modifier = modifier.fillMaxWidth()) {
+        rowContent()
     }
 }

@@ -147,21 +147,30 @@ class PickupViewModel(
     }
 
     /**
+     * 点击底部「确认已取」按钮：静默标记已取并返回本次核销条目列表（配套 Sonner 批量撤销浮窗）
+     */
+    fun confirmSelectedPickedUpSilent(): List<PickupItemEntity> {
+        val pendingById = itemsState.value.asSequence()
+            .filter { !it.isPickedUp }
+            .associateBy { it.id }
+        val itemsToConfirm = _selectedItemIds.value.mapNotNull { pendingById[it] }
+        _selectedItemIds.value = emptySet()
+        if (itemsToConfirm.isEmpty()) return emptyList()
+
+        val idsToConfirm = itemsToConfirm.map { it.id }
+        viewModelScope.launch {
+            repository.confirmPickedUpBatch(idsToConfirm)
+        }
+        return itemsToConfirm
+    }
+
+    /**
      * 点击底部「确认已取」按钮：标记已取并通过系统 Toast 提示（可在历史包裹中恢复）
      */
     fun confirmSelectedPickedUp() {
-        val pendingIds = itemsState.value.asSequence().filter { !it.isPickedUp }.map { it.id }.toSet()
-        val idsToConfirm = _selectedItemIds.value.filter { it in pendingIds }
-        if (idsToConfirm.isEmpty()) {
-            _selectedItemIds.value = emptySet()
-            return
-        }
-
-        _selectedItemIds.value = emptySet()
-        viewModelScope.launch {
-            repository.confirmPickedUpBatch(idsToConfirm)
-            showToast("已标为已取 ${idsToConfirm.size} 件，可在历史包裹中恢复")
-        }
+        val itemsToConfirm = confirmSelectedPickedUpSilent()
+        if (itemsToConfirm.isEmpty()) return
+        showToast("已标为已取 ${itemsToConfirm.size} 件，可在历史包裹中恢复")
     }
 
     /**
@@ -176,7 +185,7 @@ class PickupViewModel(
     }
 
     /**
-     * 首页左滑核销 / 长辈模式大按钮 / 到站大字模式：静默核销（配套底部 3 秒撤销条）
+     * 首页左滑核销 / 长辈模式大按钮 / 到站大字模式：静默核销（配套 Sonner 撤销浮窗）
      */
     fun quickMarkSingleItemPickedUpSilent(item: PickupItemEntity) {
         _selectedItemIds.value = _selectedItemIds.value - item.id
@@ -186,30 +195,44 @@ class PickupViewModel(
     }
 
     /**
-     * 3 秒撤销条恢复单条包裹
+     * 撤销条批量恢复单条或多条包裹至待取列表
+     */
+    fun undoPickedUpBatchSilent(itemIds: List<Long>) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.undoPickedUpBatch(itemIds)
+        }
+    }
+
+    /**
+     * 撤销条恢复单条包裹
      */
     fun undoSinglePickedUpSilent(item: PickupItemEntity) {
+        undoPickedUpBatchSilent(listOf(item.id))
+    }
+
+    /**
+     * 同快递房一键全部已取：静默核销并返回本次核销的条目列表（配套 Sonner 批量撤销浮窗）
+     */
+    fun markStationItemsPickedUpSilent(stationItems: List<PickupItemEntity>): List<PickupItemEntity> {
+        val itemsToConfirm = stationItems.filter { !it.isPickedUp }
+        if (itemsToConfirm.isEmpty()) return emptyList()
+
+        val idsToConfirm = itemsToConfirm.map { it.id }
+        _selectedItemIds.value = _selectedItemIds.value - idsToConfirm.toSet()
         viewModelScope.launch {
-            repository.undoPickedUpBatch(listOf(item.id))
+            repository.confirmPickedUpBatch(idsToConfirm)
         }
+        return itemsToConfirm
     }
 
     /**
      * 同快递房一键全部已取，并通过系统 Toast 提示
      */
     fun markStationItemsPickedUp(stationDisplayName: String, stationItems: List<PickupItemEntity>) {
-        val idsToConfirm = stationItems.asSequence()
-            .filter { !it.isPickedUp }
-            .map { it.id }
-            .toList()
-        if (idsToConfirm.isEmpty()) return
-
-        val idSet = idsToConfirm.toSet()
-        _selectedItemIds.value = _selectedItemIds.value - idSet
-        viewModelScope.launch {
-            repository.confirmPickedUpBatch(idsToConfirm)
-            showToast("已将「$stationDisplayName」全部 ${idsToConfirm.size} 件标为已取")
-        }
+        val itemsToConfirm = markStationItemsPickedUpSilent(stationItems)
+        if (itemsToConfirm.isEmpty()) return
+        showToast("已将「$stationDisplayName」全部 ${itemsToConfirm.size} 件标为已取")
     }
 
     /**

@@ -62,6 +62,8 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import io.github.mashirojkb.pickupcode.ui.components.PickupUndoToasterHost
+import io.github.mashirojkb.pickupcode.ui.components.rememberPickupUndoToasterState
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -537,17 +539,21 @@ fun PickupMainApp(
     var activeEditProductItem by remember { mutableStateOf<PickupItemEntity?>(null) }
     var activeLongPressItem by remember { mutableStateOf<PickupItemEntity?>(null) }
     var activeMoveUnclassifiedItems by remember { mutableStateOf<List<PickupItemEntity>?>(null) }
-    var quickUndoItem by remember { mutableStateOf<PickupItemEntity?>(null) }
-    var quickUndoJob by remember { mutableStateOf<Job?>(null) }
+    val undoToaster = rememberPickupUndoToasterState()
     val triggerQuickMarkWithUndo: (PickupItemEntity) -> Unit = { target ->
         viewModel.quickMarkSingleItemPickedUpSilent(target)
-        quickUndoItem = target
-        quickUndoJob?.cancel()
-        quickUndoJob = coroutineScope.launch {
-            delay(3200L)
-            if (quickUndoItem?.id == target.id) {
-                quickUndoItem = null
-            }
+        undoToaster.showPickupUndo(itemIds = listOf(target.id))
+    }
+    val triggerBatchConfirmWithUndo: () -> Unit = {
+        val confirmed = viewModel.confirmSelectedPickedUpSilent()
+        if (confirmed.isNotEmpty()) {
+            undoToaster.showPickupUndo(itemIds = confirmed.map { it.id })
+        }
+    }
+    val triggerStationMarkAllWithUndo: (String, List<PickupItemEntity>) -> Unit = { _, stationItems ->
+        val confirmed = viewModel.markStationItemsPickedUpSilent(stationItems)
+        if (confirmed.isNotEmpty()) {
+            undoToaster.showPickupUndo(itemIds = confirmed.map { it.id })
         }
     }
     var showAddOrPasteDialog by remember { mutableStateOf(false) }
@@ -1508,7 +1514,7 @@ fun PickupMainApp(
                                                 onClickMoreActions = { activeDetailItem = it },
                                                 onClickProductRemark = { activeEditProductItem = it },
                                                 onQuickMarkSinglePickedUp = triggerQuickMarkWithUndo,
-                                                onMarkStationAllPickedUp = viewModel::markStationItemsPickedUp,
+                                                onMarkStationAllPickedUp = triggerStationMarkAllWithUndo,
                                                 onMoveUnclassifiedItems = { activeMoveUnclassifiedItems = it },
                                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
                                                 onOpenSmsTroubleshoot = { showSmsTroubleshootDialog = true },
@@ -1555,7 +1561,7 @@ fun PickupMainApp(
                         quickAddTargetStation = null
                         showAddOrPasteDialog = true
                     },
-                    onConfirmPickedUp = viewModel::confirmSelectedPickedUp,
+                    onConfirmPickedUp = triggerBatchConfirmWithUndo,
                     onDeleteSelected = viewModel::deleteSelectedItems,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1875,66 +1881,12 @@ fun PickupMainApp(
             }
         }
 
-        // 层级 2.6：首页左滑核销 / 长辈模式右侧大号「已取」按钮的底部 3 秒撤销条（与 PinnedHomeSelectionBar 同源动效）
-        AnimatedVisibility(
-            visible = quickUndoItem != null && activeSettingsSubPage == null && !showAppIconPickerScreen,
-            enter = fadeIn(
-                animationSpec = tween(durationMillis = 180, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
-            ) + slideInVertically(
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                initialOffsetY = { it / 3 }
-            ),
-            exit = fadeOut(
-                animationSpec = tween(durationMillis = 130, easing = androidx.compose.animation.core.FastOutLinearInEasing)
-            ) + slideOutVertically(
-                animationSpec = tween(durationMillis = 150, easing = androidx.compose.animation.core.FastOutLinearInEasing),
-                targetOffsetY = { it / 3 }
-            ),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 92.dp)
-        ) {
-            val undoTarget = quickUndoItem
-            if (undoTarget != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .liquidGlass(cornerRadius = AppleCorners.Pill)
-                        .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
-                ) {
-                    Text(
-                        text = "已标为已取 ${undoTarget.code}",
-                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    LiquidGlassCapsuleButton(
-                        onClick = {
-                            quickUndoJob?.cancel()
-                            quickUndoItem = null
-                            viewModel.undoSinglePickedUpSilent(undoTarget)
-                        },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        borderColor = Color.Transparent,
-                        height = 36.dp,
-                        horizontalPadding = 16.dp
-                    ) {
-                        Text(
-                            text = "撤销",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
-                            softWrap = false,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
+        // 层级 2.6：首页统一 Sonner 液态玻璃撤销浮窗（覆盖勾选确认已取、快递房一键已取、长按已取与长辈模式大按钮）
+        PickupUndoToasterHost(
+            toaster = undoToaster,
+            visible = activeSettingsSubPage == null && !showAppIconPickerScreen,
+            onUndoItems = viewModel::undoPickedUpBatchSilent
+        )
 
         // 层级 3：同窗口 120Hz 弹窗覆盖层（借鉴 Miuix OverlayDialog，零独立窗口黑幕闪烁）
         DialogOverlayHost(hostState = dialogOverlayHost)
@@ -2015,7 +1967,7 @@ fun PickupMainApp(
         LongPressQuickActionDialog(
             item = latestItem,
             onDismiss = { activeLongPressItem = null },
-            onConfirmPickedUp = viewModel::markSingleItemPickedUp,
+            onConfirmPickedUp = triggerQuickMarkWithUndo,
             onCopyCode = { item ->
                 if (copyPickupCodeToClipboard(context, item.code)) {
                     viewModel.showToast("已复制取件码 ${item.code}")

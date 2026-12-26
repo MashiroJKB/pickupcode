@@ -30,8 +30,8 @@ android {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 36
-        versionCode = 118
-        versionName = "4.0.3"
+        versionCode = 119
+        versionName = "4.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -190,9 +190,6 @@ dependencies {
 
     // 纯本地离线二维码生成与图片解码（零权限、零联网）
     implementation(libs.zxing.core)
-
-    // 成熟开源左滑核销手势库（saket/swipe：纯位移阈值防误触、无速度误滑、自带圆滑回弹）
-    implementation(libs.saket.swipe)
 
     // 成熟开源滚轮选择器库（zj565061763/compose-wheel-picker：滞留阈值与打烊前提醒双滚轮）
     implementation(libs.wheelpicker.compose)

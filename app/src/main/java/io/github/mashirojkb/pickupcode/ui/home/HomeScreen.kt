@@ -72,11 +72,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -111,13 +113,16 @@ import io.github.mashirojkb.pickupcode.ui.components.StationGroupCard
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.LocalElderMode
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import io.github.mashirojkb.pickupcode.util.AppLanguage
 import io.github.mashirojkb.pickupcode.util.LocalAppLanguage
 import kotlinx.coroutines.Job
@@ -231,6 +236,18 @@ fun HomeScreen(
 
     var isSearchExpanded by remember { mutableStateOf(false) }
     var pendingSearchQuery by remember { mutableStateOf("") }
+    // 追踪是否刚刚在首页取完最后一件包裹，仅在该瞬间播放 Apple 极简完成弹簧与绘钩微动效
+    var hadPendingBefore by remember { mutableStateOf(false) }
+    var justClearedAllParcels by remember { mutableStateOf(false) }
+    LaunchedEffect(isDataReady, pendingItems.size) {
+        if (!isDataReady) return@LaunchedEffect
+        if (pendingItems.isNotEmpty()) {
+            hadPendingBefore = true
+            justClearedAllParcels = false
+        } else if (hadPendingBefore) {
+            justClearedAllParcels = true
+        }
+    }
     LaunchedEffect(isTabActive) {
         if (!isTabActive && isSearchExpanded) {
             isSearchExpanded = false
@@ -499,13 +516,17 @@ fun HomeScreen(
                                 AnimatedContent(
                                     targetState = isSearchEmpty,
                                     transitionSpec = {
-                                        materialFadeThrough(durationMillis = 200, initialScale = 0.96f)
+                                        materialFadeThrough(durationMillis = 220, initialScale = 0.95f)
                                     },
                                     label = "home_empty_state_transition",
                                     modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                        placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
-                                        fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                                        fadeInSpec = tween(
+                                            durationMillis = if (justClearedAllParcels) 260 else 180,
+                                            delayMillis = if (justClearedAllParcels) 60 else 0,
+                                            easing = LinearOutSlowInEasing
+                                        ),
+                                        placementSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
+                                        fadeOutSpec = tween(durationMillis = 150, easing = FastOutLinearInEasing)
                                     )
                                 ) { searchEmpty ->
                                     if (searchEmpty) {
@@ -518,6 +539,7 @@ fun HomeScreen(
                                             hasAnyRecognitionPermission = hasAnyRecognitionPermission,
                                             supportsScreenshotOcr = supportsScreenshotOcr,
                                             christmasThemeEnabled = christmasThemeEnabled,
+                                            justClearedAll = justClearedAllParcels,
                                             onOpenPermissionsSettings = onOpenPermissionsSettings,
                                             onQuickAddClick = onQuickAddClick,
                                             onOpenSmsTroubleshoot = onOpenSmsTroubleshoot
@@ -549,7 +571,7 @@ fun HomeScreen(
                                     isExpanded = isExpanded,
                                     collapseEnabled = effectiveCollapseEnabled,
                                     showMarkAllAction = enableStationMarkAll,
-                                    swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled,
+                                    swipeToMarkPickedUpEnabled = false,
                                     isParentListScrolling = listState.isScrollInProgress,
                                     overdueAlertEnabled = overdueAlertEnabled,
                                     overdueAlertDays = overdueAlertDays,
@@ -1508,61 +1530,232 @@ private fun EmptyPickupStateCard(
     hasAnyRecognitionPermission: Boolean,
     supportsScreenshotOcr: Boolean = true,
     christmasThemeEnabled: Boolean = false,
+    justClearedAll: Boolean = false,
     onOpenPermissionsSettings: () -> Unit,
     onQuickAddClick: () -> Unit,
     onOpenSmsTroubleshoot: () -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val reducedMotion = rememberReducedMotionEnabled()
+    val density = LocalDensity.current
     val secondaryBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
+    val doneGreen = if (isDark) AppleGreenButtonDark else AppleGreenTextLight
+
+    // 仅在「刚刚取完最后一个包裹」时播放一次克制的 Apple 弹簧上浮 + 动态绘钩 + 柔光涟漪
+    val cardReveal = remember(justClearedAll) { Animatable(if (justClearedAll && !reducedMotion) 0f else 1f) }
+    val badgePop = remember(justClearedAll) { Animatable(if (justClearedAll && !reducedMotion) 0.78f else 1f) }
+    val checkStroke = remember(justClearedAll) { Animatable(if (justClearedAll && !reducedMotion) 0f else 1f) }
+    val haloExpand = remember(justClearedAll) { Animatable(if (justClearedAll && !reducedMotion) 0f else 1f) }
+
+    LaunchedEffect(justClearedAll, reducedMotion) {
+        if (justClearedAll && !reducedMotion) {
+            launch {
+                cardReveal.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 360f)
+                )
+            }
+            launch {
+                kotlinx.coroutines.delay(55L)
+                badgePop.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f)
+                )
+            }
+            launch {
+                kotlinx.coroutines.delay(110L)
+                checkStroke.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
+                )
+            }
+            launch {
+                kotlinx.coroutines.delay(90L)
+                haloExpand.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 520, easing = LinearOutSlowInEasing)
+                )
+            }
+        }
+    }
+
+    val slideUpPx = with(density) { 14.dp.toPx() }
+    val checkFullPath = remember { Path() }
+    val checkSegmentPath = remember { Path() }
+    val checkPathMeasure = remember { PathMeasure() }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                val p = cardReveal.value.coerceIn(0f, 1.05f)
+                val clamped = p.coerceIn(0f, 1f)
+                alpha = clamped
+                translationY = (1f - p) * slideUpPx
+                val scale = 0.93f + 0.07f * p
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0.5f, 0.25f)
+            }
             .liquidGlass(cornerRadius = AppleCorners.OuterCard)
             .padding(horizontal = 24.dp, vertical = 28.dp)
     ) {
-        if (christmasThemeEnabled) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(72.dp)
-                    .background(
-                        color = if (isDark) {
-                            Color(0xFF52A668).copy(alpha = 0.14f)
-                        } else {
-                            Color(0xFF2E6F40).copy(alpha = 0.09f)
-                        },
-                        shape = CircleShape
-                    )
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_christmas_tree),
-                    contentDescription = null,
-                    modifier = Modifier.size(62.dp)
-                )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(if (christmasThemeEnabled) 76.dp else 62.dp)
+        ) {
+            if (justClearedAll && !reducedMotion) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val t = haloExpand.value.coerceIn(0f, 1f)
+                    if (t in 0.01f..0.99f) {
+                        val radius = size.minDimension * (0.42f + 0.28f * t)
+                        val haloAlpha = (1f - t) * (1f - t) * if (isDark) 0.32f else 0.26f
+                        drawCircle(
+                            color = doneGreen.copy(alpha = haloAlpha),
+                            radius = radius,
+                            style = Stroke(width = (2.2.dp.toPx() * (1f - t * 0.5f)))
+                        )
+                    }
+                }
             }
-        } else {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(54.dp)
-                    .clipAppleIconSquircle()
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-            ) {
-                Icon(
-                    imageVector = AppIcons.Security,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
+
+            if (christmasThemeEnabled) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .graphicsLayer {
+                            val s = badgePop.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .background(
+                                color = if (isDark) {
+                                    Color(0xFF52A668).copy(alpha = 0.14f)
+                                } else {
+                                    Color(0xFF2E6F40).copy(alpha = 0.09f)
+                                },
+                                shape = CircleShape
+                            )
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_christmas_tree),
+                            contentDescription = null,
+                            modifier = Modifier.size(62.dp)
+                        )
+                    }
+                    if (justClearedAll) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(24.dp)
+                                .background(doneGreen, CircleShape)
+                                .border(2.dp, if (isDark) Color(0xFF1C1C1E) else Color.White, CircleShape)
+                        ) {
+                            Canvas(modifier = Modifier.size(12.dp)) {
+                                val progress = checkStroke.value.coerceIn(0f, 1f)
+                                if (progress > 0.01f) {
+                                    checkFullPath.reset()
+                                    checkFullPath.moveTo(size.width * 0.14f, size.height * 0.54f)
+                                    checkFullPath.lineTo(size.width * 0.40f, size.height * 0.80f)
+                                    checkFullPath.lineTo(size.width * 0.86f, size.height * 0.24f)
+                                    checkPathMeasure.setPath(checkFullPath, false)
+                                    checkSegmentPath.reset()
+                                    checkPathMeasure.getSegment(
+                                        0f,
+                                        checkPathMeasure.length * progress,
+                                        checkSegmentPath,
+                                        true
+                                    )
+                                    drawPath(
+                                        path = checkSegmentPath,
+                                        color = Color.White,
+                                        style = Stroke(
+                                            width = 2.1.dp.toPx(),
+                                            cap = StrokeCap.Round,
+                                            join = StrokeJoin.Round
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (justClearedAll) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .graphicsLayer {
+                            val s = badgePop.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .background(doneGreen.copy(alpha = if (isDark) 0.20f else 0.13f), CircleShape)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .background(doneGreen, CircleShape)
+                    ) {
+                        Canvas(modifier = Modifier.size(20.dp)) {
+                            val progress = checkStroke.value.coerceIn(0f, 1f)
+                            if (progress > 0.01f) {
+                                checkFullPath.reset()
+                                checkFullPath.moveTo(size.width * 0.16f, size.height * 0.54f)
+                                checkFullPath.lineTo(size.width * 0.41f, size.height * 0.78f)
+                                checkFullPath.lineTo(size.width * 0.85f, size.height * 0.26f)
+                                checkPathMeasure.setPath(checkFullPath, false)
+                                checkSegmentPath.reset()
+                                checkPathMeasure.getSegment(
+                                    0f,
+                                    checkPathMeasure.length * progress,
+                                    checkSegmentPath,
+                                    true
+                                )
+                                drawPath(
+                                    path = checkSegmentPath,
+                                    color = Color.White,
+                                    style = Stroke(
+                                        width = 2.7.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clipAppleIconSquircle()
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Security,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = "暂无待取快递",
+            text = if (justClearedAll) "全部包裹已取完" else "暂无待取快递",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             softWrap = false,
@@ -1572,10 +1765,10 @@ private fun EmptyPickupStateCard(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = if (hasAnyRecognitionPermission) {
-                "打开应用自动扫描最近 7 天取件短信"
-            } else {
-                "按需开启短信或通知权限后可自动识别取件码"
+            text = when {
+                justClearedAll -> "可在下方历史包裹中随时查看记录"
+                hasAnyRecognitionPermission -> "打开应用自动扫描最近 7 天取件短信"
+                else -> "按需开启短信或通知权限后可自动识别取件码"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

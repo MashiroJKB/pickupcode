@@ -4,6 +4,8 @@ import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -535,7 +537,10 @@ fun HomeBottomFloatingBar(
     }
     val displayedSelectedCount = if (selectedCount > 0) selectedCount else lastSelectedCountHolder.count
 
-    // 主底栏全模式统一采用 MaterialFadeThrough 顺序淡换，所有模式锁定 DOCK_HEIGHT = 64.dp
+    // 主底栏全模式统一采用 MaterialFadeThrough 顺序淡换；
+    // 顶部预留 24.dp 透明离屏纹理安全区并关闭 SizeTransform 裁剪，
+    // 防止进入/退出勾选态 fadeOut 离屏合成时将高出 64dp 底栏顶边的圣诞帽帽尖裁切。
+    val dockTopOverflowPad = 24.dp
     Box(
         contentAlignment = Alignment.BottomCenter,
         modifier = modifier
@@ -546,15 +551,17 @@ fun HomeBottomFloatingBar(
                 materialFadeThrough(
                     durationMillis = 240,
                     initialScale = 0.92f,
-                    transformOrigin = TransformOrigin(0.5f, 0.7f)
-                )
+                    transformOrigin = TransformOrigin(0.5f, 0.78f)
+                ).using(SizeTransform(clip = false))
             },
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.BottomCenter,
             label = "bottom_dock_mode_transition"
         ) { mode ->
             Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.height(DOCK_HEIGHT)
+                contentAlignment = Alignment.BottomCenter,
+                modifier = Modifier
+                    .padding(top = dockTopOverflowPad)
+                    .height(DOCK_HEIGHT)
             ) {
                 when (mode) {
                     BottomDockMode.NAV_DOCK -> {
