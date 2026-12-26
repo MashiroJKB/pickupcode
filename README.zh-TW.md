@@ -211,11 +211,6 @@
 - [Obtainium](https://github.com/ImranR98/Obtainium) 提供便利的開源應用自動更新支援
 - [@beibianyang886](https://github.com/beibianyang886) 開發開源 iOS 版 [取件通 · PickupCodes](https://github.com/beibianyang886/pickup-codes)
 
-## 相關專案
-
-- **[取件碼助手（LSPosed 模組）](https://github.com/O-kai/Xiaomi-HyperOs-pickup-code-grabber)** by [@O-kai](https://github.com/O-kai)：面向已配置 LSPosed 框架的使用者，無需簡訊權限即可提取簡訊與 App 通知中的取件碼。
-- **[取件通 · PickupCodes（iOS 版）](https://github.com/beibianyang886/pickup-codes)** by [@beibianyang886](https://github.com/beibianyang886)：iOS 16+ 平台的開源取件碼應用，支援捷徑自動讀取簡訊、本機 Vision 截圖辨識、動態島即時活動與桌面小工具。
-
 ## Star History
 
 <a href="https://www.star-history.com/?repos=MashiroJKB%2Fpickupcode&type=date&legend=top-left">

@@ -197,12 +197,11 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 
 See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, and PRs are welcome via [GitHub Issues](https://github.com/MashiroJKB/pickupcode/issues), [CoolApk (Yotsubato)](https://www.coolapk.com/u/10380546), or our [QQ Group (PickupCode)](https://qm.qq.com/q/5JsbrEMlpu).
 
-## Credits & Related Projects
+## Credits
 
 - [RapidOCR](https://github.com/RapidAI/RapidOCR) / PaddleOCR (PP-OCRv4) for on-device OCR
 - [Obtainium](https://github.com/ImranR98/Obtainium) for open-source update tracking
-- **[PickupCodes (iOS)](https://github.com/beibianyang886/pickup-codes)** by [@beibianyang886](https://github.com/beibianyang886)
-- **[Xiaomi-HyperOs-pickup-code-grabber (LSPosed)](https://github.com/O-kai/Xiaomi-HyperOs-pickup-code-grabber)** by [@O-kai](https://github.com/O-kai)
+- [@beibianyang886](https://github.com/beibianyang886) for developing the open-source iOS app [PickupCodes](https://github.com/beibianyang886/pickup-codes)
 
 ## Star History
 
