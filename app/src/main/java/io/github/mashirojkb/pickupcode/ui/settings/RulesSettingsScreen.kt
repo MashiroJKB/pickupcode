@@ -138,12 +138,19 @@ fun RulesSettingsScreen(
     var expandSubLocationStations by remember { mutableStateOf(false) }
 
     var localRules by remember { mutableStateOf(settings.stationRules) }
+    var pendingRuleOrderIds by remember { mutableStateOf<List<Int>?>(null) }
     var isDraggingAnyStation by remember { mutableStateOf(false) }
     val latestOnReorderStations by rememberUpdatedState(onReorderStations)
     val latestPersistedRules by rememberUpdatedState(settings.stationRules)
 
-    LaunchedEffect(settings.stationRules, isDraggingAnyStation) {
-        if (!isDraggingAnyStation) {
+    LaunchedEffect(settings.stationRules) {
+        val pendingIds = pendingRuleOrderIds
+        if (pendingIds != null) {
+            if (settings.stationRules.map { it.stationNumber } == pendingIds) {
+                pendingRuleOrderIds = null
+                localRules = settings.stationRules
+            }
+        } else if (!isDraggingAnyStation) {
             localRules = settings.stationRules
         }
     }
@@ -641,7 +648,17 @@ fun RulesSettingsScreen(
                         }
                     }
 
-                    AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                    val rulesTopDividerAlpha by animateFloatAsState(
+                        targetValue = if (!isDraggingAnyStation) 1f else 0f,
+                        animationSpec = tween(
+                            durationMillis = if (isDraggingAnyStation) 90 else 180,
+                            easing = FastOutSlowInEasing
+                        ),
+                        label = "station_rules_top_divider_alpha"
+                    )
+                    Box(modifier = Modifier.graphicsLayer { alpha = rulesTopDividerAlpha }) {
+                        AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                    }
 
                     if (localRules.isEmpty()) {
                         Box(
@@ -674,10 +691,12 @@ fun RulesSettingsScreen(
                     key = itemKey
                 ) { isDragging ->
                     val accent = stationAccentColor(rule.stationNumber, isDark)
-                    val dragBorderColor = accent.copy(alpha = if (isDark) 0.50f else 0.36f)
                     val ruleDividerAlpha by animateFloatAsState(
-                        targetValue = if (index < localRules.lastIndex && !isDragging) 1f else 0f,
-                        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+                        targetValue = if (index < localRules.lastIndex && !isDragging && !isDraggingAnyStation) 1f else 0f,
+                        animationSpec = tween(
+                            durationMillis = if (isDragging || isDraggingAnyStation) 90 else 180,
+                            easing = FastOutSlowInEasing
+                        ),
                         label = "station_rule_divider_alpha"
                     )
 
@@ -687,8 +706,7 @@ fun RulesSettingsScreen(
                             .groupedReorderCardRow(
                                 isFirst = false,
                                 isLast = index == localRules.lastIndex,
-                                isDragging = isDragging,
-                                dragAccentBorder = dragBorderColor
+                                isDragging = isDragging
                             )
                     ) {
                         Row(
@@ -713,6 +731,7 @@ fun RulesSettingsScreen(
                                                 onDragStopped = {
                                                     isDraggingAnyStation = false
                                                     if (localRules != latestPersistedRules) {
+                                                        pendingRuleOrderIds = localRules.map { it.stationNumber }
                                                         latestOnReorderStations(localRules)
                                                     }
                                                 }

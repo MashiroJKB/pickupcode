@@ -32,7 +32,9 @@ internal data class OcrTextBlock(
 data class OcrRecognizedLine(
     val text: String,
     val centerYRatio: Float = -1f,
-    val heightRatio: Float = 0f
+    val heightRatio: Float = 0f,
+    val minLeftRatio: Float = -1f,
+    val maxRightRatio: Float = -1f
 )
 
 data class ScreenshotOcrResult(
@@ -177,32 +179,46 @@ object ScreenshotOcrHelper {
             val avgH = cleanedLine.map { it.height }.average().coerceAtLeast(12.0)
             val yRatio = if (effectiveHeight > 0.0) (avgY / effectiveHeight).toFloat().coerceIn(0f, 1f) else -1f
             val hRatio = if (effectiveHeight > 0.0) (avgH / effectiveHeight).toFloat().coerceIn(0f, 1f) else 0f
+            val minLeftRatio = if (imageWidth > 0) {
+                (cleanedLine.minOf { it.left } / imageWidth.toDouble()).toFloat().coerceIn(0f, 1f)
+            } else {
+                -1f
+            }
+            val maxRightRatio = if (imageWidth > 0) {
+                (cleanedLine.maxOf { max(it.right, it.left) } / imageWidth.toDouble()).toFloat().coerceIn(0f, 1f)
+            } else {
+                -1f
+            }
             OcrRecognizedLine(
                 text = mergedText,
                 centerYRatio = yRatio,
-                heightRatio = hRatio
+                heightRatio = hRatio,
+                minLeftRatio = minLeftRatio,
+                maxRightRatio = maxRightRatio
             )
         }
     }
 
     /**
-     * 过滤同一水平行左侧商品缩略图内的包装小字水印块（如电商订单页缩略图中的品牌/规格印刷字）：
-     * 仅当右侧存在主列正文块（leftRatio >= 0.28）且左侧块完全落在缩略图列（rightRatio <= 0.31）、
-     * 字号显著更小（height < mainBlock.height * 0.78）且不含取件码时剔除，避免拼入商品标题。
+     * 过滤同一水平行左侧商品缩略图内的包装小字水印块（如电商订单页/微信小店缩略图中的品牌/规格印刷字）：
+     * 仅当右侧存在主列正文块（leftRatio >= 0.25）且左侧块完全落在缩略图列（rightRatio <= 0.285）、
+     * 不含取件码且（字号偏小 或 为短包装印刷字 <= 8 字符）时剔除，避免拼入商品标题。
      */
     private fun filterLeftThumbnailWatermarkBlocks(
         sortedLine: List<OcrTextBlock>,
         imageWidth: Int
     ): List<OcrTextBlock> {
         if (imageWidth <= 0 || sortedLine.size < 2) return sortedLine
-        val mainColumnBlocks = sortedLine.filter { it.left / imageWidth.toDouble() >= 0.28 }
+        val mainColumnBlocks = sortedLine.filter { it.left / imageWidth.toDouble() >= 0.25 }
         if (mainColumnBlocks.isEmpty()) return sortedLine
         val mainMaxHeight = mainColumnBlocks.maxOf { it.height }
         val filtered = sortedLine.filterNot { block ->
             val effectiveRight = max(block.right, block.left)
             val rightRatio = effectiveRight / imageWidth.toDouble()
-            rightRatio <= 0.31 &&
-                block.height < mainMaxHeight * 0.78 &&
+            val textLen = block.text.trim().length
+            val inThumbnailZone = rightRatio <= 0.285 || (rightRatio <= 0.31 && block.height < mainMaxHeight * 0.78)
+            inThumbnailZone &&
+                (block.height < mainMaxHeight * 0.92 || textLen <= 8) &&
                 !BLOCK_CONTAINS_HYPHEN_CODE_REGEX.containsMatchIn(block.text)
         }
         return if (filtered.isNotEmpty()) filtered else sortedLine

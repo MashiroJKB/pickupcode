@@ -116,7 +116,16 @@ object PickupMessageParser {
     private val SERVICE_HOTLINE_95_REGEX = Regex(
         """(?:客服(?:电话|热线)?|热线|电话|致电|拨打|咨询|详询|投诉|联系|服务电话|官方电话)\s*[:：]?\s*95\d{3,5}(?![A-Za-z0-9-])"""
     )
-    private val TAIL_NUMBER_REGEX = Regex("""(?:单号尾号|手机尾号|尾号|后四位)\s*[:：为是]?\s*\d{4,6}(?!\d)""")
+    private val TAIL_NUMBER_REGEX = Regex(
+        """(?:(?:快递|运)?单号(?:的)?(?:后[四五六456]位|尾号)|手机尾号|尾号|后[四五六456]位)\s*[:：为是]?\s*[A-Za-z0-9]{4,6}(?![A-Za-z0-9])"""
+    )
+    // 凭快递单号/运单号/单号后4/5/6位查询取件信息（仅当短信无常规取件码时兜底，带「单号后X位」前缀展示）
+    private val WAYBILL_TAIL_QUERY_REGEX = Regex(
+        """(?:凭|请凭|持|出示|报|按|用)?\s*(?:快递单号|运单号|快递号|单号)(?:的)?(?:后|末尾|尾号)\s*([四五六456])?\s*位?\s*[:：为是]?\s*([A-Za-z0-9]{4,6})(?![A-Za-z0-9])"""
+    )
+    private val WAYBILL_TAIL_QUERY_CONTEXT_REGEX = Regex(
+        """(?:查询取件信息|查询取件|查取件|查件|取件信息|取件|取货|自提|包裹|快件|快递|驿站|代收点|服务点|服务站|已到达|已到站|已入库|待取)"""
+    )
     private val DURATION_DAYS_REGEX = Regex("""(?:已入站|已到站|已存放|入库|滞留|保管)\s*\d{1,3}\s*(?:天|小时)|(?<![A-Za-z0-9-])\d{1,3}\s*(?:天前|小时前|分钟前)""")
     private val QUANTITY_REGEX = Regex(
         """(?<![A-Za-z0-9-])\d+(?:\.\d+)?\s*(?:元|kg(?![A-Za-z])|克|件|个|袋|箱|小时|天|折|号快递房|号快递点|号快递站|号快递超市|号快递中心|号菜鸟驿站|号菜鸟|号代收点|号服务点|号服务站|号站点|号房|号驿站|号站|号柜|号格|号机|号货架|号窗口|号门|号店|号库|号楼|栋|层|室|单元)"""
@@ -293,13 +302,16 @@ object PickupMessageParser {
         "还剩", "自动确认", "小时自动", "仓库已发货", "卖家已发货", "承诺", "今天送达", "明日送达",
         "好评率", "小时退款", "实付价", "价格明细", "商品总价", "平台优惠", "红包已抵", "优惠解析",
         "订单信息", "订单保障", "交易快照", "旧物回收", "旧衣回收", "超时享", "服务已结束", "保障中", "实景找件",
-        "畅通", "周一至周日", "查看商品", "查看订单", "商品详情", "续费", "直播中", "送至", "地图", "管家", "去回收", "待领取"
+        "畅通", "周一至周日", "查看商品", "查看订单", "商品详情", "续费", "直播中", "送至", "送货至", "地图", "展开地图",
+        "联系物流客服", "包裹内商品", "已放入代收点", "你可能还喜欢", "你可能还会喜欢", "管家", "去回收", "待领取"
     )
 
     private val SCREENSHOT_INLINE_BADGE_REGEX = Regex(
         """【(?:自营|包邮|百亿补贴|官方|正品|旗舰|京东自营|天猫超市|小时达|次日达|新品|热销|爆款|秒杀|品牌|严选|精选|特惠|聚划算)】"""
     )
 
+    private val SCREENSHOT_PRODUCT_SECTION_ANCHORS = PickupRulesRegistry.SCREENSHOT_PRODUCT_SECTION_ANCHORS
+    private val SCREENSHOT_MAP_DETAIL_INDICATOR_REGEX = Regex("""(?:展开地图|联系物流客服|已放入代收点)""")
     private val SCREENSHOT_VIEW_PRODUCT_ANCHOR_REGEX = Regex("""(?:查看商品|查看订单|商品详情)""")
     private val SCREENSHOT_CAINIAO_DETAIL_INDICATOR_REGEX = Regex("""(?:查看商品|当前在代收点|实景找件|旧物回收)""")
     private val SCREENSHOT_CALL_PHONE_ANCHOR_REGEX = Regex("""(?:打电话|联系驿站)""")
@@ -600,17 +612,24 @@ object PickupMessageParser {
         val allFoundCodesUpper = codeLineIndices.flatMap { lineCodes[it] }.map { it.uppercase() }.toSet()
         val isSinglePackagePage = allFoundCodesUpper.size == 1
 
-        // 单包裹详情页：先走菜鸟详情页顶部浮层高优先级提取 -> 再走全页五重强锚点引擎
+        // 单包裹详情页：优先「包裹内商品」区段卡（微信小店等）-> 菜鸟详情页顶部浮层 -> 全页五重强锚点引擎
         val anchoredSinglePackageProduct = if (isSinglePackagePage) {
-            extractCainiaoDetailTopOverlayProduct(
+            extractProductSectionCardProduct(
                 activeOcrLines = activeOcrLines,
                 lineStations = lineStations,
                 allCodesUpper = allFoundCodesUpper
             ).ifBlank {
+                extractCainiaoDetailTopOverlayProduct(
+                    activeOcrLines = activeOcrLines,
+                    lineStations = lineStations,
+                    allCodesUpper = allFoundCodesUpper
+                )
+            }.ifBlank {
                 extractAnchoredOrderCardProduct(
                     activeLines = activeLines,
                     lineStations = lineStations,
-                    allCodesUpper = allFoundCodesUpper
+                    allCodesUpper = allFoundCodesUpper,
+                    activeOcrLines = activeOcrLines
                 )
             }
         } else {
@@ -754,9 +773,68 @@ object PickupMessageParser {
     }
 
     /**
+     * 微信小店 / 电商物流详情页下方「包裹内商品 / 订单商品 / 商品信息」独立商品卡片高优先级提取：
+     * - 精准定位「包裹内商品」等区段标题行下方窗口，遇到「你可能还喜欢」等推荐流立即截断；
+     * - 借助 OcrRecognizedLine.maxRightRatio 跳过完全落在左侧商品缩略图内的包装印刷字（如 PILOT/P500/单支装）；
+     * - 仅返回最干净的商品主标题（自动排除右侧价格、下方 SKU 规格行与 7天无理由等售后标签）。
+     */
+    private fun extractProductSectionCardProduct(
+        activeOcrLines: List<OcrRecognizedLine>,
+        lineStations: List<Pair<Int, String>>,
+        allCodesUpper: Set<String>
+    ): String {
+        val activeLines = activeOcrLines.map { it.text }
+        val sectionIdx = activeLines.indexOfFirst { SCREENSHOT_PRODUCT_SECTION_ANCHORS.matches(it.trim()) }
+        if (sectionIdx < 0) return ""
+
+        val dividerIdx = activeLines.indexOfFirst { idxLine ->
+            SCREENSHOT_RECOMMENDATION_DIVIDER_REGEX.matches(idxLine.trim())
+        }.takeIf { it > sectionIdx } ?: activeLines.size
+        val windowEnd = minOf(dividerIdx, sectionIdx + 8)
+
+        var fallbackCandidate = ""
+        for (i in (sectionIdx + 1) until windowEnd) {
+            val entry = activeOcrLines[i]
+            val rawLine = entry.text.trim()
+            if (rawLine.isEmpty()) continue
+            if (SCREENSHOT_RECOMMENDATION_DIVIDER_REGEX.matches(rawLine)) break
+            // 物理级跳过完全落在左侧商品缩略图框内的包装印刷小字（rightRatio <= 0.285）
+            if (entry.maxRightRatio > 0f && entry.maxRightRatio <= 0.285f) continue
+            if (lineStations[i].first > 0) continue
+            if (SCREENSHOT_SERVICE_TAG_REGEX.containsMatchIn(rawLine)) continue
+            if (isLikelyRecipientAddressLine(activeLines, i)) continue
+            if (isLikelyStationOrPickupPointLine(activeLines, i, lineStations)) continue
+
+            val hasPrice = SCREENSHOT_PRICE_MARKER_REGEX.containsMatchIn(rawLine)
+            val hasQty = SCREENSHOT_QUANTITY_MARKER_REGEX.containsMatchIn(rawLine)
+            val cleaned = extractCleanScreenshotProductLine(
+                rawLine = rawLine,
+                allCodesUpper = allCodesUpper,
+                isRecipientAddressLine = false,
+                allowInlineQuantityStrip = true
+            )
+            if (cleaned.isBlank()) continue
+
+            // 主标题行在微信小店等详情页通常直接位于最上方或同行右侧带 ¥ 价格；遇到明显 SKU 规格行（含 x1 数量）仅作兜底
+            if (hasPrice && !hasQty) {
+                return cleaned
+            }
+            if (!hasQty && !SCREENSHOT_PURE_SPEC_LINE_REGEX.containsMatchIn(rawLine)) {
+                return cleaned
+            }
+            if (fallbackCandidate.isBlank()) {
+                fallbackCandidate = cleaned
+            }
+        }
+        return fallbackCandidate
+    }
+
+    /**
      * 菜鸟包裹详情页顶部浮层商品标题高优先级提取：
      * 命中详情页特征（查看商品 / 当前在代收点 / 待取件+运单号 / 打电话）时，
      * 优先在顶部浮层区（y < 0.22 或查看商品锚点上方 1~3 行）提取并清洗商品标题。
+     * 注意：若页面为带地图（展开地图/联系物流客服）或含下方「包裹内商品」区的微信小店页且无「查看商品」锚点，
+     * 严禁扫描顶部 y < 0.20 地图区域以免把地图 POI 门店名误作商品备注。
      */
     private fun extractCainiaoDetailTopOverlayProduct(
         activeOcrLines: List<OcrRecognizedLine>,
@@ -765,6 +843,11 @@ object PickupMessageParser {
     ): String {
         val activeLines = activeOcrLines.map { it.text }
         val hasViewProduct = activeLines.any { SCREENSHOT_VIEW_PRODUCT_ANCHOR_REGEX.containsMatchIn(it) }
+        val hasMapOrProductSection = activeLines.any {
+            SCREENSHOT_PRODUCT_SECTION_ANCHORS.matches(it.trim()) ||
+                SCREENSHOT_MAP_DETAIL_INDICATOR_REGEX.containsMatchIn(it)
+        }
+        if (hasMapOrProductSection && !hasViewProduct) return ""
         val hasDetailFeature = hasViewProduct ||
             activeLines.any { SCREENSHOT_CAINIAO_DETAIL_INDICATOR_REGEX.containsMatchIn(it) } ||
             (activeLines.any { it.contains("待取件") } && activeLines.any { WAYBILL_NUMBER_REGEX.containsMatchIn(it) }) ||
@@ -1007,7 +1090,8 @@ object PickupMessageParser {
     private fun extractAnchoredOrderCardProduct(
         activeLines: List<String>,
         lineStations: List<Pair<Int, String>>,
-        allCodesUpper: Set<String>
+        allCodesUpper: Set<String>,
+        activeOcrLines: List<OcrRecognizedLine> = emptyList()
     ): String {
         val searchLimit = activeLines.indexOfFirst { SCREENSHOT_RECOMMENDATION_DIVIDER_REGEX.matches(it) }
             .takeIf { it >= 0 } ?: activeLines.size
@@ -1017,6 +1101,7 @@ object PickupMessageParser {
         for (i in 0 until searchLimit) {
             val line = activeLines[i]
             if (SCREENSHOT_STORE_HEADER_REGEX.matches(line) ||
+                SCREENSHOT_PRODUCT_SECTION_ANCHORS.matches(line.trim()) ||
                 SCREENSHOT_PRICE_MARKER_REGEX.containsMatchIn(line) ||
                 SCREENSHOT_QUANTITY_MARKER_REGEX.containsMatchIn(line) ||
                 SCREENSHOT_VIEW_PRODUCT_ANCHOR_REGEX.containsMatchIn(line)
@@ -1031,6 +1116,7 @@ object PickupMessageParser {
 
         val viewProductAnchorIndices = mutableSetOf<Int>()
         val storeHeaderIndices = mutableSetOf<Int>()
+        val productSectionIndices = mutableSetOf<Int>()
         val quantityLineIndices = mutableSetOf<Int>()
         val serviceTagIndices = mutableSetOf<Int>()
         val priceLineIndices = mutableSetOf<Int>()
@@ -1039,6 +1125,7 @@ object PickupMessageParser {
             val line = activeLines[i]
             if (SCREENSHOT_VIEW_PRODUCT_ANCHOR_REGEX.containsMatchIn(line)) viewProductAnchorIndices.add(i)
             if (SCREENSHOT_STORE_HEADER_REGEX.matches(line)) storeHeaderIndices.add(i)
+            if (SCREENSHOT_PRODUCT_SECTION_ANCHORS.matches(line.trim())) productSectionIndices.add(i)
             if (SCREENSHOT_QUANTITY_MARKER_REGEX.containsMatchIn(line)) quantityLineIndices.add(i)
             if (SCREENSHOT_SERVICE_TAG_REGEX.containsMatchIn(line)) serviceTagIndices.add(i)
             if (SCREENSHOT_PRICE_MARKER_REGEX.containsMatchIn(line)) priceLineIndices.add(i)
@@ -1046,6 +1133,7 @@ object PickupMessageParser {
 
         if (viewProductAnchorIndices.isEmpty() &&
             storeHeaderIndices.isEmpty() &&
+            productSectionIndices.isEmpty() &&
             quantityLineIndices.isEmpty() &&
             serviceTagIndices.isEmpty() &&
             priceLineIndices.isEmpty()
@@ -1059,7 +1147,9 @@ object PickupMessageParser {
 
         for (i in 0 until cardBottomLimit) {
             if (lineStations[i].first > 0) continue
-            if (i in storeHeaderIndices || i in serviceTagIndices || i in viewProductAnchorIndices) continue
+            if (i in storeHeaderIndices || i in productSectionIndices || i in serviceTagIndices || i in viewProductAnchorIndices) continue
+            val ocrLine = activeOcrLines.getOrNull(i)
+            if (ocrLine != null && ocrLine.maxRightRatio > 0f && ocrLine.maxRightRatio <= 0.285f) continue
             val rawLine = activeLines[i]
             if (isLikelyRecipientAddressLine(activeLines, i)) continue
             if (isLikelyStationOrPickupPointLine(activeLines, i, lineStations)) continue
@@ -1075,6 +1165,9 @@ object PickupMessageParser {
             var score = 0
             if ((i + 1) in viewProductAnchorIndices) score += 95
             else if ((i + 2) in viewProductAnchorIndices) score += 75
+
+            if ((i - 1) in productSectionIndices) score += 85
+            else if ((i - 2) in productSectionIndices) score += 65
 
             if ((i - 1) in storeHeaderIndices) score += 65
             else if ((i - 2) in storeHeaderIndices) score += 50
@@ -1105,19 +1198,31 @@ object PickupMessageParser {
             }
         }
 
-        if (bestIndex >= 0 && bestCandidate.length in 2..44) {
+        // 若最佳行已带省略号截断（如微信小店「日本PILOT百乐P500金标… ¥6.50」），视为单行主标题，不再拼接下方 SKU 规格行
+        val bestRawWithoutPrice = if (bestIndex >= 0) {
+            SCREENSHOT_PRICE_MARKER_REGEX.replace(activeLines[bestIndex], "").trim()
+        } else {
+            ""
+        }
+        val bestIsEllipsisTruncatedTitle = bestRawWithoutPrice.endsWith("…") || bestRawWithoutPrice.endsWith("...")
+        if (bestIndex >= 0 && !bestIsEllipsisTruncatedTitle && bestCandidate.length in 2..44) {
             for (offset in 1..2) {
                 val nextIdx = bestIndex + offset
                 if (nextIdx >= cardBottomLimit) break
+                val nextOcr = activeOcrLines.getOrNull(nextIdx)
+                if (nextOcr != null && nextOcr.maxRightRatio > 0f && nextOcr.maxRightRatio <= 0.285f) continue
                 val nextRaw = activeLines[nextIdx]
                 if (nextIdx in viewProductAnchorIndices ||
                     nextIdx in storeHeaderIndices ||
+                    nextIdx in productSectionIndices ||
                     nextIdx in quantityLineIndices ||
                     nextIdx in serviceTagIndices ||
                     nextIdx in priceLineIndices ||
                     lineStations[nextIdx].first > 0 ||
                     nextRaw.startsWith("【") ||
                     nextRaw.startsWith("[") ||
+                    nextRaw.contains('；') ||
+                    nextRaw.contains(';') ||
                     isLikelyRecipientAddressLine(activeLines, nextIdx) ||
                     isLikelyStationOrPickupPointLine(activeLines, nextIdx, lineStations)
                 ) {
@@ -1535,6 +1640,32 @@ object PickupMessageParser {
             if (extractedCodes.isNotEmpty()) {
                 stage = "弱语境形态层"
                 positiveRule = "拼多多亮灯取货尾号识别（语境分 $contextScore）"
+            }
+        }
+
+        // 兜底：「凭快递单号后四/五/六位 xxxxx 查询取件信息」类无传统货架码短信（仅无常规取件码时触发，带清晰前缀）
+        if (extractedCodes.isEmpty() && WAYBILL_TAIL_QUERY_CONTEXT_REGEX.containsMatchIn(rawText)) {
+            for (tailQuery in WAYBILL_TAIL_QUERY_REGEX.findAll(sanitizedBeforeTailMask)) {
+                val explicitDigitsWord = tailQuery.groupValues[1]
+                val rawTail = cleanCodeToken(tailQuery.groupValues[2])
+                val upperTail = rawTail.uppercase()
+                if (rawTail.length !in 4..6) continue
+                if (rawTail.count { it.isDigit() } < 2) continue
+                if (upperTail in exactExcludedUpper) continue
+                val digitCountLabel = when (explicitDigitsWord) {
+                    "四", "4" -> 4
+                    "五", "5" -> 5
+                    "六", "6" -> 6
+                    else -> rawTail.length
+                }
+                val formatted = "单号后${digitCountLabel}位 $upperTail"
+                if (formatted.uppercase() !in exactExcludedUpper) {
+                    extractedCodes.add(formatted)
+                }
+            }
+            if (extractedCodes.isNotEmpty()) {
+                stage = "显式标签层"
+                positiveRule = "快递单号后位查询取件兜底识别"
             }
         }
 

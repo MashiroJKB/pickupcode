@@ -1,7 +1,11 @@
 package io.github.mashirojkb.pickupcode.ui.settings
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -85,12 +90,18 @@ fun ShortcutsWidgetsSettingsScreen(
     var showAddWidgetDialog by remember { mutableStateOf(false) }
 
     var localIdentityOrder by remember { mutableStateOf(settings.identityCodeOrder) }
+    var pendingIdentityOrder by remember { mutableStateOf<List<IdentityCodeType>?>(null) }
     var isDraggingAnyIdentity by remember { mutableStateOf(false) }
     val latestOnReorderIdentityCodes by rememberUpdatedState(onReorderIdentityCodes)
     val latestPersistedIdentityOrder by rememberUpdatedState(settings.identityCodeOrder)
 
-    LaunchedEffect(settings.identityCodeOrder, isDraggingAnyIdentity) {
-        if (!isDraggingAnyIdentity) {
+    LaunchedEffect(settings.identityCodeOrder) {
+        val pending = pendingIdentityOrder
+        if (pending != null) {
+            if (settings.identityCodeOrder == pending) {
+                pendingIdentityOrder = null
+            }
+        } else if (!isDraggingAnyIdentity) {
             localIdentityOrder = settings.identityCodeOrder
         }
     }
@@ -275,7 +286,17 @@ fun ShortcutsWidgetsSettingsScreen(
                         )
                     }
                     if (localIdentityOrder.isNotEmpty()) {
-                        AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                        val headerDividerAlpha by animateFloatAsState(
+                            targetValue = if (!isDraggingAnyIdentity) 1f else 0f,
+                            animationSpec = tween(
+                                durationMillis = if (isDraggingAnyIdentity) 90 else 180,
+                                easing = FastOutSlowInEasing
+                            ),
+                            label = "identity_header_divider_alpha"
+                        )
+                        Box(modifier = Modifier.graphicsLayer { alpha = headerDividerAlpha }) {
+                            AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                        }
                     }
                 }
             }
@@ -291,13 +312,12 @@ fun ShortcutsWidgetsSettingsScreen(
                     key = itemKey
                 ) { isDragging ->
                     val checked = settings.isIdentityCodeEnabled(type)
-                    val dragBorderColor = type.primaryColor.copy(alpha = if (isDark) 0.50f else 0.36f)
 
                     IdentitySwitchRow(
                         type = type,
                         checked = checked,
                         useOriginalBrandIcons = settings.useOriginalBrandIcons,
-                        showDivider = index < localIdentityOrder.lastIndex && !isDragging,
+                        showDivider = index < localIdentityOrder.lastIndex && !isDragging && !isDraggingAnyIdentity,
                         longPressDragModifier = Modifier.longPressDraggableHandle(
                             onDragStarted = {
                                 isDraggingAnyIdentity = true
@@ -306,6 +326,7 @@ fun ShortcutsWidgetsSettingsScreen(
                             onDragStopped = {
                                 isDraggingAnyIdentity = false
                                 if (localIdentityOrder != latestPersistedIdentityOrder) {
+                                    pendingIdentityOrder = localIdentityOrder
                                     latestOnReorderIdentityCodes(localIdentityOrder)
                                 }
                             }
@@ -317,8 +338,7 @@ fun ShortcutsWidgetsSettingsScreen(
                         modifier = Modifier.groupedReorderCardRow(
                             isFirst = false,
                             isLast = index == localIdentityOrder.lastIndex,
-                            isDragging = isDragging,
-                            dragAccentBorder = dragBorderColor
+                            isDragging = isDragging
                         )
                     )
                 }

@@ -128,8 +128,8 @@ internal fun materialFadeThrough(
 }
 
 /**
- * 设置页列表行专用原生按压反馈（零缩放、零下陷）：
- * - 严格去除整行文字按压缩小/下陷动画，改为 iOS UITableViewCell / Material ListItem 风格的轻柔底色渐显高亮；
+ * 设置页列表行专用原生点击修饰符（零缩放、零下陷、零灰底遮罩）：
+ * - 去除整行按压缩小/下陷与灰色遮罩，保持纯静视觉与灵敏点击响应；
  * - 基于标准 MutableInteractionSource，天然兼容 LazyColumn 滚动取消与长按拖拽手势。
  */
 fun Modifier.settingsRowClick(
@@ -138,34 +138,13 @@ fun Modifier.settingsRowClick(
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val isDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val reducedMotion = rememberReducedMotionEnabled()
-    val highlightAlpha by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 1f else 0f,
-        animationSpec = tween(durationMillis = if (reducedMotion) 1 else 100, easing = FastOutSlowInEasing),
-        label = "settings_row_press_highlight"
+    this.clickable(
+        interactionSource = interactionSource,
+        indication = null,
+        enabled = enabled,
+        role = role,
+        onClick = onClick
     )
-    val overlayColor = if (isDark) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        Color.Black.copy(alpha = 0.048f)
-    }
-
-    this
-        .drawWithContent {
-            drawContent()
-            if (highlightAlpha > 0.01f) {
-                drawRect(color = overlayColor.copy(alpha = overlayColor.alpha * highlightAlpha))
-            }
-        }
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            role = role,
-            onClick = onClick
-        )
 }
 
 /**

@@ -590,7 +590,10 @@ internal fun IdentitySwitchRow(
 ) {
     val dividerAlpha by animateFloatAsState(
         targetValue = if (showDivider) 1f else 0f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            durationMillis = if (showDivider) 180 else 90,
+            easing = FastOutSlowInEasing
+        ),
         label = "identity_divider_alpha"
     )
 

@@ -6,6 +6,9 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader as AndroidShader
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -47,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -58,6 +62,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
+import androidx.compose.ui.zIndex
 
 /**
  * Apple 连续圆角（iOS CALayerCornerCurve.continuous / G2 曲率平滑超椭圆）通用形状：
@@ -320,9 +326,10 @@ fun Modifier.liquidGlass(
 }
 
 /**
- * LazyColumn 内无缝拼接的 Inset Grouped 可拖拽单行表面修饰符：
- * - 静止态按首/中/末位置绘制无缝衔接的顶圆角、中间直角、底圆角与外轮廓发丝描边，视觉上与整张 liquidGlass 卡片完全一致；
- * - 拖拽态立即切换为独立全圆角浮卡 + 柔和立体阴影 + 高亮描边，且不在任何父裁剪容器内，彻底杜绝边界裁切。
+ * LazyColumn / Column 内无缝拼接的 Inset Grouped 可拖拽单行表面修饰符（120Hz 零重组 iOS 极简浮卡）：
+ * - 动画进度仅在 graphicsLayer / drawBehind 绘制阶段读取 .value，浮起与落位全程 0 次重组、0 次 Modifier 树变更；
+ * - 交由 ReorderableItem 原生管理拖拽与归位期间 zIndex，彻底消除松手层级冲突与最后一帧闪烁；
+ * - 单一弹簧进度连续驱动 1.025x 微浮起、连续圆角变形（0/22dp -> 16dp）、柔和扩散投影与中性发丝描边。
  */
 @Composable
 fun Modifier.groupedReorderCardRow(
@@ -333,93 +340,149 @@ fun Modifier.groupedReorderCardRow(
     cornerRadius: Dp = AppleCorners.OuterCard
 ): Modifier {
     val isDark = isSystemInDarkTheme()
+    val reducedMotion = rememberReducedMotionEnabled()
+    val dragProgressState = animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.82f, stiffness = 420f)
+        },
+        label = "reorder_card_drag_progress"
+    )
+
     val normalFill = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-    val dragFill = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFFFFFF)
+    val dragFill = if (isDark) Color(0xFF2C2C2E).copy(alpha = 0.96f) else Color(0xFFFFFFFF).copy(alpha = 0.96f)
     val normalBorder = if (isDark) {
         Color.White.copy(alpha = 0.085f)
     } else {
         Color(0xFF1C1C1E).copy(alpha = 0.055f)
     }
-    val dragShadowColor = if (isDark) {
-        Color.Black.copy(alpha = 0.52f)
+    val dragHairlineBorder = if (isDark) {
+        Color.White.copy(alpha = 0.14f)
     } else {
-        Color(0xFF1C1C1E).copy(alpha = 0.16f)
+        Color(0xFF1C1C1E).copy(alpha = 0.065f)
+    }
+    val ambientShadow = if (isDark) {
+        Color.Black.copy(alpha = 0.55f)
+    } else {
+        Color(0xFF0F172A).copy(alpha = 0.14f)
+    }
+    val spotShadow = if (isDark) {
+        Color.Black.copy(alpha = 0.68f)
+    } else {
+        Color(0xFF0F172A).copy(alpha = 0.22f)
     }
 
-    if (isDragging) {
-        val dragShape = AppleCorners.InnerCardShape
-        val borderCol = if (dragAccentBorder != Color.Transparent) dragAccentBorder else normalBorder
-        return this
-            .shadow(
-                elevation = 10.dp,
-                shape = dragShape,
-                clip = false,
-                ambientColor = dragShadowColor,
-                spotColor = dragShadowColor
-            )
-            .background(color = dragFill, shape = dragShape)
-            .border(width = 1.dp, color = borderCol, shape = dragShape)
-    }
+    val restTopRadius = if (isFirst) cornerRadius else 0.dp
+    val restBottomRadius = if (isLast) cornerRadius else 0.dp
+    val dragCornerRadius = 16.dp
+    val targetElevation = if (isDark) 18.dp else 14.dp
+    val shadowShape = remember { RoundedCornerShape(16.dp) }
 
-    val topRadius = if (isFirst) cornerRadius else 0.dp
-    val bottomRadius = if (isLast) cornerRadius else 0.dp
-    val rowShape = RoundedCornerShape(
-        topStart = topRadius,
-        topEnd = topRadius,
-        bottomStart = bottomRadius,
-        bottomEnd = bottomRadius
-    )
     return this
-        .background(color = normalFill, shape = rowShape)
-        .drawWithCache {
+        .graphicsLayer {
+            val p = dragProgressState.value.coerceIn(0f, 1f)
+            val s = if (reducedMotion) 1f else 1f + 0.025f * p
+            scaleX = s
+            scaleY = s
+            shadowElevation = (targetElevation * p).toPx()
+            shape = shadowShape
+            clip = false
+            ambientShadowColor = ambientShadow
+            spotShadowColor = spotShadow
+        }
+        .drawBehind {
+            val p = dragProgressState.value.coerceIn(0f, 1f)
             val strokePx = 0.6.dp.toPx()
             val half = strokePx * 0.5f
             val w = size.width
             val h = size.height
-            val tr = topRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
-            val br = bottomRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
-            val outlinePath = Path().apply {
-                if (isFirst && isLast) {
+            val maxR = minOf(w, h) * 0.5f
+            val tr = lerpDp(restTopRadius, dragCornerRadius, p).toPx().coerceIn(0f, maxR)
+            val br = lerpDp(restBottomRadius, dragCornerRadius, p).toPx().coerceIn(0f, maxR)
+
+            val fillPath = Path().apply {
+                addRoundRect(
+                    RoundRect(
+                        left = 0f,
+                        top = 0f,
+                        right = w,
+                        bottom = h,
+                        topLeftCornerRadius = CornerRadius(tr, tr),
+                        topRightCornerRadius = CornerRadius(tr, tr),
+                        bottomRightCornerRadius = CornerRadius(br, br),
+                        bottomLeftCornerRadius = CornerRadius(br, br)
+                    )
+                )
+            }
+            drawPath(
+                path = fillPath,
+                color = lerpColor(normalFill, dragFill, p)
+            )
+
+            val restBorderAlpha = (1f - p).coerceIn(0f, 1f)
+            if (restBorderAlpha > 0.01f) {
+                val restOutlinePath = Path().apply {
+                    if (isFirst && isLast) {
+                        addRoundRect(
+                            RoundRect(
+                                left = half,
+                                top = half,
+                                right = w - half,
+                                bottom = h - half,
+                                topLeftCornerRadius = CornerRadius(tr, tr),
+                                topRightCornerRadius = CornerRadius(tr, tr),
+                                bottomRightCornerRadius = CornerRadius(br, br),
+                                bottomLeftCornerRadius = CornerRadius(br, br)
+                            )
+                        )
+                    } else if (isFirst) {
+                        moveTo(half, h)
+                        lineTo(half, half + tr)
+                        quadraticTo(half, half, half + tr, half)
+                        lineTo(w - half - tr, half)
+                        quadraticTo(w - half, half, w - half, half + tr)
+                        lineTo(w - half, h)
+                    } else if (isLast) {
+                        moveTo(half, 0f)
+                        lineTo(half, h - half - br)
+                        quadraticTo(half, h - half, half + br, h - half)
+                        lineTo(w - half - br, h - half)
+                        quadraticTo(w - half, h - half, w - half, h - half - br)
+                        lineTo(w - half, 0f)
+                    } else {
+                        moveTo(half, 0f)
+                        lineTo(half, h)
+                        moveTo(w - half, 0f)
+                        lineTo(w - half, h)
+                    }
+                }
+                drawPath(
+                    path = restOutlinePath,
+                    color = normalBorder.copy(alpha = normalBorder.alpha * restBorderAlpha),
+                    style = Stroke(width = strokePx)
+                )
+            }
+
+            if (p > 0.01f) {
+                val fullFloatPath = Path().apply {
                     addRoundRect(
-                        androidx.compose.ui.geometry.RoundRect(
+                        RoundRect(
                             left = half,
                             top = half,
                             right = w - half,
                             bottom = h - half,
-                            topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(tr, tr),
-                            topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(tr, tr),
-                            bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(br, br),
-                            bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(br, br)
+                            topLeftCornerRadius = CornerRadius(tr, tr),
+                            topRightCornerRadius = CornerRadius(tr, tr),
+                            bottomRightCornerRadius = CornerRadius(br, br),
+                            bottomLeftCornerRadius = CornerRadius(br, br)
                         )
                     )
-                } else if (isFirst) {
-                    // 仅绘制左、顶（含左上/右上圆角）、右三条边，底部开放无缝衔接下一行
-                    moveTo(half, h)
-                    lineTo(half, half + tr)
-                    quadraticTo(half, half, half + tr, half)
-                    lineTo(w - half - tr, half)
-                    quadraticTo(w - half, half, w - half, half + tr)
-                    lineTo(w - half, h)
-                } else if (isLast) {
-                    // 仅绘制左、底（含左下/右下圆角）、右三条边，顶部开放无缝衔接上一行
-                    moveTo(half, 0f)
-                    lineTo(half, h - half - br)
-                    quadraticTo(half, h - half, half + br, h - half)
-                    lineTo(w - half - br, h - half)
-                    quadraticTo(w - half, h - half, w - half, h - half - br)
-                    lineTo(w - half, 0f)
-                } else {
-                    // 中间行：仅左右两边发丝描边
-                    moveTo(half, 0f)
-                    lineTo(half, h)
-                    moveTo(w - half, 0f)
-                    lineTo(w - half, h)
                 }
-            }
-            onDrawBehind {
                 drawPath(
-                    path = outlinePath,
-                    color = normalBorder,
+                    path = fullFloatPath,
+                    color = dragHairlineBorder.copy(alpha = dragHairlineBorder.alpha * p),
                     style = Stroke(width = strokePx)
                 )
             }

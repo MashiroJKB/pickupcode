@@ -60,6 +60,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.groupedReorderCardRow
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.util.AppIconStyle
 import io.github.mashirojkb.pickupcode.util.AppLanguage
@@ -92,10 +93,18 @@ fun AppearanceSettingsScreen(
     var showLanguagePickerDialog by remember { mutableStateOf(false) }
 
     var localHomeSections by remember { mutableStateOf(settings.homeSectionOrder) }
+    var pendingHomeSections by remember { mutableStateOf<List<HomeSectionType>?>(null) }
     val latestOnReorderHomeSections by rememberUpdatedState(onReorderHomeSections)
 
     LaunchedEffect(settings.homeSectionOrder) {
-        localHomeSections = settings.homeSectionOrder
+        val pending = pendingHomeSections
+        if (pending != null) {
+            if (settings.homeSectionOrder == pending) {
+                pendingHomeSections = null
+            }
+        } else {
+            localHomeSections = settings.homeSectionOrder
+        }
     }
 
     SettingsSubPageScaffold(
@@ -472,9 +481,12 @@ fun AppearanceSettingsScreen(
                 ) {
                     SettingsSectionHeader(title = "首页布局排序")
 
+                    var isDraggingAnyHomeSection by remember { mutableStateOf(false) }
+
                     ReorderableColumn(
                         list = localHomeSections,
                         onSettle = { fromIndex, toIndex ->
+                            isDraggingAnyHomeSection = false
                             if (fromIndex != toIndex &&
                                 fromIndex in localHomeSections.indices &&
                                 toIndex in localHomeSections.indices
@@ -483,15 +495,14 @@ fun AppearanceSettingsScreen(
                                     add(toIndex, removeAt(fromIndex))
                                 }
                                 localHomeSections = reordered
+                                pendingHomeSections = reordered
                                 latestOnReorderHomeSections(reordered)
                             }
                         },
                         onMove = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard, clip = false)
+                        modifier = Modifier.fillMaxWidth()
                     ) { index, sectionType, isDragging ->
                         key(sectionType.key) {
                             ReorderableItem {
@@ -505,48 +516,30 @@ fun AppearanceSettingsScreen(
                                     HomeSectionType.PICKUP_LIST -> AppIcons.Inventory2
                                     HomeSectionType.HISTORY_PACKAGES -> AppIcons.History
                                 }
-                                val dragBgColor by animateColorAsState(
-                                    targetValue = if (isDragging) draggedRowBg else Color.Transparent,
-                                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
-                                    label = "home_section_drag_bg"
-                                )
-                                val dragBorderColor by animateColorAsState(
-                                    targetValue = if (isDragging) {
-                                        sectionAccent.copy(alpha = if (isDark) 0.50f else 0.36f)
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                    animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
-                                    label = "home_section_drag_border"
-                                )
                                 val sectionDividerAlpha by animateFloatAsState(
-                                    targetValue = if (index < localHomeSections.lastIndex && !isDragging) 1f else 0f,
-                                    animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+                                    targetValue = if (index < localHomeSections.lastIndex && !isDragging && !isDraggingAnyHomeSection) 1f else 0f,
+                                    animationSpec = tween(
+                                        durationMillis = if (isDragging || isDraggingAnyHomeSection) 90 else 180,
+                                        easing = FastOutSlowInEasing
+                                    ),
                                     label = "home_section_divider_alpha"
                                 )
 
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .then(
-                                            if (isDragging) {
-                                                Modifier
-                                                    .shadow(
-                                                        elevation = 10.dp,
-                                                        shape = AppleCorners.InnerCardShape,
-                                                        clip = false,
-                                                        ambientColor = dragShadowColor,
-                                                        spotColor = dragShadowColor
-                                                    )
-                                                    .background(dragBgColor, AppleCorners.InnerCardShape)
-                                                    .border(1.dp, dragBorderColor, AppleCorners.InnerCardShape)
-                                            } else {
-                                                Modifier
-                                            }
+                                        .groupedReorderCardRow(
+                                            isFirst = index == 0,
+                                            isLast = index == localHomeSections.lastIndex,
+                                            isDragging = isDragging
                                         )
                                         .longPressDraggableHandle(
                                             onDragStarted = {
+                                                isDraggingAnyHomeSection = true
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onDragStopped = {
+                                                isDraggingAnyHomeSection = false
                                             }
                                         )
                                 ) {

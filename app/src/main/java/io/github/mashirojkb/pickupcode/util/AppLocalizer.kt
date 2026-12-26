@@ -1538,6 +1538,7 @@ object AppLocalizer {
         Regex("""^应用「(.+)」$""") to { m -> "Apply \"${translateToEnglish(m.groupValues[1])}\"" },
         Regex("""^拆分「(.+)」$""") to { m -> "Split \"${translateToEnglish(m.groupValues[1])}\"" },
         Regex("""^取件码\s+(.+)$""") to { m -> "Code ${m.groupValues[1]}" },
+        Regex("""^单号后(\d)位\s+(.+)$""") to { m -> "Last ${m.groupValues[1]}: ${m.groupValues[2]}" },
         Regex("""^未找到「(.+)」相关待取快递$""") to { m -> "No pending parcels matching \"${m.groupValues[1]}\"" },
         Regex("""^当前系统：(.+)（(.+)）$""") to { m -> "System: ${m.groupValues[1]} (${m.groupValues[2]})" },
         Regex("""^开启「(.+)」前请先设置后台保活$""") to { m -> "Set up keep-alive before enabling ${translateToEnglish(m.groupValues[1])}" },
