@@ -1,0 +1,236 @@
+package io.github.mashirojkb.pickupcode.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.mashirojkb.pickupcode.data.backup.BackupRestorePreview
+import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
+import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
+import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
+import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
+
+/**
+ * 覆盖恢复备份前的数量对比与清空风险确认弹窗：
+ * 展示当前设备 vs 备份文件的待取、已取和规则数量，备份将清空数据时醒目警示。
+ */
+@Composable
+fun BackupRestoreConfirmDialog(
+    preview: BackupRestorePreview,
+    isRestoring: Boolean = false,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val panelBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val dangerRed = if (isDark) AppleRedDark else AppleRedLight
+    val willClearPending = preview.currentPendingCount > 0 && preview.backupPendingCount == 0
+    val willClearPickedUp = preview.currentPickedUpCount > 0 && preview.backupPickedUpCount == 0
+    val willClearRules = preview.currentRuleCount > 0 && preview.backupRuleCount == 0
+    val hasClearRisk = willClearPending || willClearPickedUp || willClearRules
+
+    SpringGlassDialog(onDismissRequest = { if (!isRestoring) onDismiss() }) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "确认覆盖恢复备份",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "恢复将用备份文件替换当前全部包裹记录、快递房规则与偏好设置。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(panelBg, AppleCorners.InnerCardShape)
+                    .clip(AppleCorners.InnerCardShape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompareHeaderRow()
+                CompareMetricRow(
+                    label = "待取包裹",
+                    currentCount = preview.currentPendingCount,
+                    backupCount = preview.backupPendingCount,
+                    highlightDanger = willClearPending,
+                    dangerColor = dangerRed
+                )
+                CompareMetricRow(
+                    label = "历史已取",
+                    currentCount = preview.currentPickedUpCount,
+                    backupCount = preview.backupPickedUpCount,
+                    highlightDanger = willClearPickedUp,
+                    dangerColor = dangerRed
+                )
+                CompareMetricRow(
+                    label = "快递房规则",
+                    currentCount = preview.currentRuleCount,
+                    backupCount = preview.backupRuleCount,
+                    highlightDanger = willClearRules,
+                    dangerColor = dangerRed
+                )
+            }
+
+            if (hasClearRisk) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = dangerRed.copy(alpha = if (isDark) 0.20f else 0.10f),
+                            shape = AppleCorners.InnerCardShape
+                        )
+                        .clip(AppleCorners.InnerCardShape)
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    val parts = buildList {
+                        if (willClearPending) add("${preview.currentPendingCount} 条待取")
+                        if (willClearPickedUp) add("${preview.currentPickedUpCount} 条历史")
+                        if (willClearRules) add("${preview.currentRuleCount} 条规则")
+                    }
+                    Text(
+                        text = "注意：此备份将清空当前 ${parts.joinToString("、")}，操作不可撤销。",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 18.sp
+                        ),
+                        color = dangerRed
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .background(panelBg, AppleCorners.PillShape)
+                        .clip(AppleCorners.PillShape)
+                        .appleBounceClick(enabled = !isRestoring, pressedScale = 0.96f) {
+                            onDismiss()
+                        }
+                ) {
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .background(
+                            color = if (hasClearRisk) dangerRed else MaterialTheme.colorScheme.primary,
+                            shape = AppleCorners.PillShape
+                        )
+                        .clip(AppleCorners.PillShape)
+                        .appleBounceClick(enabled = !isRestoring, pressedScale = 0.96f) {
+                            onConfirm()
+                        }
+                ) {
+                    Text(
+                        text = if (isRestoring) "恢复中…" else "确认覆盖恢复",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompareHeaderRow() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "数据类型",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "当前",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(56.dp)
+        )
+        Text(
+            text = "备份",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(56.dp)
+        )
+    }
+}
+
+@Composable
+private fun CompareMetricRow(
+    label: String,
+    currentCount: Int,
+    backupCount: Int,
+    highlightDanger: Boolean,
+    dangerColor: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "$currentCount",
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(56.dp)
+        )
+        Text(
+            text = "$backupCount",
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = if (highlightDanger) dangerColor else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.width(56.dp)
+        )
+    }
+}

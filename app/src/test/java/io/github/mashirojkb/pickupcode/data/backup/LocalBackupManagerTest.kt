@@ -6,6 +6,7 @@ import io.github.mashirojkb.pickupcode.data.local.LiveUpdateMode
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -29,7 +30,7 @@ class LocalBackupManagerTest {
     }
 
     @Test
-    fun serializeAndParseRoundTripPreservesAllData() {
+    fun serializeAndParseRoundTripPreservesAllDataAndNewColumns() {
         val settings = AppSettings(
             pickupSortMode = PickupSortMode.ARRIVAL_TIME,
             enableStationCollapse = false,
@@ -58,10 +59,13 @@ class LocalBackupManagerTest {
                 code = "12-3-4567",
                 stationNumber = 1,
                 stationRawName = "东门驿站",
+                subLocation = "A区",
                 productName = "数据线",
                 isCustomRemark = true,
                 rawMessage = "【测试驿站】取件码12-3-4567",
                 source = PickupItemEntity.SOURCE_SMS,
+                originalCode = "12-3-4567",
+                sourceFingerprint = "abcdef1234567890abcdef1234567890",
                 isPickedUp = false,
                 createdAt = 1_734_000_000_000L
             ),
@@ -86,9 +90,7 @@ class LocalBackupManagerTest {
             activeIconKey = "MONDRIAN",
             exportedAtMillis = 1_734_020_000_000L
         )
-        val parsed = LocalBackupManager.parse(json)
-        assertNotNull(parsed)
-        parsed!!
+        val parsed = LocalBackupManager.parseStrict(json).getOrThrow()
         assertEquals(LocalBackupManager.CURRENT_SCHEMA_VERSION, parsed.schemaVersion)
         assertEquals(2, parsed.stationRules.size)
         assertEquals("东门驿站", parsed.stationRules[0].displayName)
@@ -101,15 +103,108 @@ class LocalBackupManagerTest {
         assertTrue(parsed.preferences.excludeFromRecents)
         assertEquals(2, parsed.pickupItems.size)
         assertEquals("12-3-4567", parsed.pickupItems[0].code)
+        assertEquals("A区", parsed.pickupItems[0].subLocation)
+        assertEquals("abcdef1234567890abcdef1234567890", parsed.pickupItems[0].sourceFingerprint)
         assertEquals("数据线", parsed.pickupItems[0].productName)
         assertTrue(parsed.pickupItems[1].isPickedUp)
         assertEquals(1_734_010_000_000L, parsed.pickupItems[1].pickedUpAt)
     }
 
     @Test
-    fun parseRejectsInvalidJsonAndUnsupportedSchemaVersion() {
+    fun parseStrictRejectsIncompleteMissingArraysWrongTypesAndCorruptItems() {
         assertNull(LocalBackupManager.parse("not json"))
         assertNull(LocalBackupManager.parse("""{"schemaVersion": 999}"""))
         assertNull(LocalBackupManager.parse("""{"schemaVersion": 0}"""))
+
+        // 审查第 1 项核心复现：仅含 schemaVersion 必须被拒收，不能清空现有数据
+        val minimalOnlyVersion = LocalBackupManager.parseStrict("""{"schemaVersion": 1}""")
+        assertTrue(minimalOnlyVersion.isFailure)
+        assertTrue(minimalOnlyVersion.exceptionOrNull()?.message.orEmpty().contains("stationRules"))
+
+        // 数组类型错误必须拒收
+        val wrongType = LocalBackupManager.parseStrict(
+            """{"schemaVersion":1,"stationRules":"bad","excludedTokens":[],"preferences":{},"pickupItems":[]}"""
+        )
+        assertTrue(wrongType.isFailure)
+        assertTrue(wrongType.exceptionOrNull()?.message.orEmpty().contains("stationRules"))
+
+        // 含一条坏记录（空 code）必须整份拒收，不能静默跳过
+        val badItem = LocalBackupManager.parseStrict(
+            """{"schemaVersion":1,"stationRules":[],"excludedTokens":[],"preferences":{},"pickupItems":[{"code":"1-2-3045"},{"code":"   "}]}"""
+        )
+        assertTrue(badItem.isFailure)
+        assertTrue(badItem.exceptionOrNull()?.message.orEmpty().contains("pickupItems[1]"))
+
+        // 重复 stationNumber 必须拒收
+        val dupRule = LocalBackupManager.parseStrict(
+            """{"schemaVersion":1,"stationRules":[{"stationNumber":1,"displayName":"A","keywords":[]},{"stationNumber":1,"displayName":"B","keywords":[]}],"excludedTokens":[],"preferences":{},"pickupItems":[]}"""
+        )
+        assertTrue(dupRule.isFailure)
+        assertTrue(dupRule.exceptionOrNull()?.message.orEmpty().contains("stationRules[1]"))
+    }
+
+    @Test
+    fun parseStrictAcceptsValidEmptyBackupAndPreservesEmptyStationRules() {
+        val validEmpty = """{"schemaVersion":1,"stationRules":[],"excludedTokens":[],"preferences":{},"pickupItems":[]}"""
+        val parsed = LocalBackupManager.parseStrict(validEmpty).getOrThrow()
+        assertNotNull(parsed)
+        assertTrue("合法空规则列表必须保持为空，不能擅自恢复默认 8 个快递房", parsed.stationRules.isEmpty())
+        assertTrue(parsed.pickupItems.isEmpty())
+        assertTrue(parsed.excludedTokens.isEmpty())
+    }
+
+    @Test
+    fun parseStrictMigratesLegacySubLocationTagFromRawMessage() {
+        val legacyJson = """
+            {
+              "schemaVersion": 1,
+              "stationRules": [],
+              "excludedTokens": [],
+              "preferences": {},
+              "pickupItems": [
+                {
+                  "code": "1-2-3045",
+                  "stationNumber": 1,
+                  "rawMessage": "[SUB_LOC:2号柜]\n【驿站】取件码1-2-3045",
+                  "source": "SMS",
+                  "createdAt": 1734000000000
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = LocalBackupManager.parseStrict(legacyJson).getOrThrow()
+        assertEquals(1, parsed.pickupItems.size)
+        val item = parsed.pickupItems.first()
+        assertEquals("2号柜", item.subLocation)
+        assertEquals("【驿站】取件码1-2-3045", item.rawMessage)
+        assertTrue(item.sourceFingerprint.isNotEmpty())
+    }
+
+    @Test
+    fun restoreRollsBackDatabaseWhenSettingsWriteFails() = runBlocking {
+        val dbState = mutableListOf("old-parcel-1", "old-parcel-2")
+        val snapshot = dbState.toList()
+        var rolledBack = false
+
+        val result = runCatching {
+            LocalBackupManager.executeRestoreWithRollback(
+                writeDatabase = {
+                    dbState.clear()
+                    dbState.add("new-parcel-99")
+                },
+                writeSettings = {
+                    throw IllegalStateException("simulated datastore io failure")
+                },
+                rollbackDatabase = {
+                    rolledBack = true
+                    dbState.clear()
+                    dbState.addAll(snapshot)
+                }
+            )
+        }
+
+        assertTrue(result.isFailure)
+        assertTrue("DataStore 写失败时必须回滚 Room", rolledBack)
+        assertEquals(listOf("old-parcel-1", "old-parcel-2"), dbState)
     }
 }

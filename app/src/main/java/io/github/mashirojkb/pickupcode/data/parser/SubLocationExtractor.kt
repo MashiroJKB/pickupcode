@@ -85,6 +85,12 @@ object SubLocationExtractor {
         return m.groupValues[1].trim()
     }
 
+    fun resolveManualSubLocation(item: PickupItemEntity): String {
+        val columnValue = item.subLocation.trim()
+        if (columnValue.isNotEmpty()) return columnValue
+        return extractManualSubLocation(item.rawMessage)
+    }
+
     fun stripManualSubLocationTag(rawMessage: String): String {
         return MANUAL_SUB_LOC_REGEX.replace(rawMessage, "").trim()
     }
@@ -393,7 +399,7 @@ object SubLocationExtractor {
         enabled: Boolean = true
     ): String {
         if (!enabled) return ""
-        val manual = extractManualSubLocation(item.rawMessage)
+        val manual = resolveManualSubLocation(item)
         if (manual.isNotEmpty()) return manual
 
         val rawNorm = normalizeText(stripManualSubLocationTag(item.rawMessage))

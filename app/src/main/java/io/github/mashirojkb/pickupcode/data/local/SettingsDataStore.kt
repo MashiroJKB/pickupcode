@@ -710,7 +710,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_HOME_SECTION_ORDER] = HomeSectionType.serializeOrder(p.homeSectionOrder)
             prefs[KEY_IDENTITY_CODE_ORDER] = serializeIdentityCodeOrder(p.identityCodeOrder)
             prefs[KEY_APP_SHORTCUT_IDS] = serializeAppShortcutIds(p.appShortcutIds)
-            if (p.enabledIdentityCodes.isNotEmpty()) {
+            if (p.hasExplicitEnabledIdentityCodes || p.enabledIdentityCodes.isNotEmpty()) {
                 IdentityCodeType.entries.forEach { type ->
                     prefs[identityBannerPrefKey(type)] = type.name in p.enabledIdentityCodes
                 }
@@ -899,6 +899,63 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(orderedRules)
         }
+    }
+
+    /**
+     * 专供短信/通知/截图自动建站使用的原子查找或创建方法：
+     * 在同一次 DataStore 事务中基于最新规则列表复检候选名与关键词，
+     * 命中已有站点时直接复用编号，彻底杜绝批扫或并发消息为同一新驿站重复建站。
+     */
+    suspend fun findOrCreateStationForAutoLearn(
+        candidateName: String,
+        candidateKeywords: List<String>
+    ): Pair<StationRule, List<StationRule>> {
+        val trimmedName = candidateName.trim()
+        val cleanedKeywords = candidateKeywords
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        var resolvedRule: StationRule? = null
+        var latestRules: List<StationRule> = emptyList()
+
+        context.dataStore.edit { prefs ->
+            val currentRules = prefs[KEY_STATION_RULES_JSON]
+                ?.let { parseStationRulesJson(it) }
+                ?: defaultStationRules()
+
+            val existing = findMatchingRuleForAutoLearn(
+                currentRules = currentRules,
+                candidateName = trimmedName,
+                candidateKeywords = cleanedKeywords
+            )
+            if (existing != null) {
+                resolvedRule = existing
+                latestRules = currentRules
+                return@edit
+            }
+
+            val usedNumbers = currentRules.map { it.stationNumber }.toSet()
+            val assignedNum = (1..100).firstOrNull { it !in usedNumbers }
+                ?: ((usedNumbers.maxOrNull() ?: 20) + 1)
+            val finalName = trimmedName.ifEmpty { "${assignedNum}号快递房" }
+            val mergedKeywords = when {
+                cleanedKeywords.isNotEmpty() -> cleanedKeywords
+                trimmedName.isNotEmpty() -> listOf(finalName)
+                else -> defaultKeywordsForNumber(assignedNum)
+            }
+            val created = StationRule(
+                stationNumber = assignedNum,
+                displayName = finalName,
+                keywords = mergedKeywords,
+                badgeNumber = null
+            )
+            val updated = currentRules + created
+            prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(updated)
+            resolvedRule = created
+            latestRules = updated
+        }
+
+        return (resolvedRule ?: StationRule(1, trimmedName.ifEmpty { "1号快递房" }, cleanedKeywords, null)) to latestRules
     }
 
     /**
@@ -1505,6 +1562,41 @@ class SettingsDataStore(private val context: Context) {
             } catch (_: Exception) {
                 null
             }
+        }
+
+        internal fun findMatchingRuleForAutoLearn(
+            currentRules: List<StationRule>,
+            candidateName: String,
+            candidateKeywords: List<String>
+        ): StationRule? {
+            val cleanName = candidateName.trim()
+            if (cleanName.isNotEmpty()) {
+                val matched = io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
+                    .matchStation(cleanName, currentRules)
+                if (matched.first > 0) {
+                    currentRules.firstOrNull { it.stationNumber == matched.first }?.let { return it }
+                }
+                val normName = cleanName.lowercase().replace(Regex("""\s+"""), "")
+                currentRules.firstOrNull { rule ->
+                    rule.displayName.trim().lowercase().replace(Regex("""\s+"""), "") == normName
+                }?.let { return it }
+            }
+            val normCandidateKws = candidateKeywords
+                .map { it.trim().lowercase().replace(Regex("""\s+"""), "") }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            if (normCandidateKws.isNotEmpty()) {
+                currentRules.firstOrNull { rule ->
+                    val ruleTokens = buildSet {
+                        add(rule.displayName.trim().lowercase().replace(Regex("""\s+"""), ""))
+                        rule.keywords.forEach { kw ->
+                            add(kw.trim().lowercase().replace(Regex("""\s+"""), ""))
+                        }
+                    }
+                    normCandidateKws.any { it in ruleTokens }
+                }?.let { return it }
+            }
+            return null
         }
 
         private fun parseStationRulesJson(json: String): List<StationRule> {

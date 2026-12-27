@@ -35,30 +35,39 @@ interface PickupDao {
     )
     suspend fun getPendingItemsSnapshot(): List<PickupItemEntity>
 
+    @Query(
+        """
+        SELECT * FROM pickup_items
+        WHERE is_picked_up = 1
+        ORDER BY created_at DESC, id DESC
+        """
+    )
+    suspend fun getPickedUpItemsSnapshot(): List<PickupItemEntity>
+
     @Query("SELECT * FROM pickup_items WHERE id = :id LIMIT 1")
     suspend fun findById(id: Long): PickupItemEntity?
 
-    @Query(
-        """
-        SELECT * FROM pickup_items
-        WHERE raw_message = :rawMessage
-          AND created_at = :createdAt
-        """
-    )
-    suspend fun findByRawMessageAndCreatedAt(
-        rawMessage: String,
-        createdAt: Long
-    ): List<PickupItemEntity>
+    @Query("SELECT * FROM pickup_items WHERE id IN (:ids)")
+    suspend fun findByIds(ids: List<Long>): List<PickupItemEntity>
 
     @Query(
         """
         SELECT * FROM pickup_items
-        WHERE UPPER(code) = UPPER(:code)
+        WHERE source_fingerprint = :fingerprint
+        LIMIT 1
+        """
+    )
+    suspend fun findBySourceFingerprint(fingerprint: String): PickupItemEntity?
+
+    @Query(
+        """
+        SELECT * FROM pickup_items
+        WHERE normalized_code = :normalizedCode
           AND created_at >= :sinceTimestamp
         ORDER BY created_at DESC
         """
     )
-    suspend fun findRecentByCode(code: String, sinceTimestamp: Long): List<PickupItemEntity>
+    suspend fun findRecentByCode(normalizedCode: String, sinceTimestamp: Long): List<PickupItemEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: PickupItemEntity): Long
@@ -113,15 +122,23 @@ interface PickupDao {
     @Query("DELETE FROM pickup_items")
     suspend fun deleteAllItems(): Int
 
-    /**
-     * 清理旧版本遗留的演示示例数据
-     */
-    @Query(
-        """
-        DELETE FROM pickup_items
-        WHERE code IN ('3-2-1045', '3-2-1046', '5-1-2088', '1-4-3092', '2-1-8831', 'SF6-2019', '83920416', '7-3-5512')
-          AND sender_or_package IN ('106903290188', 'com.taobao.taobao', '106980009531', '95338', '1069012355', '1069200911')
-        """
-    )
-    suspend fun deleteLegacyDemoItems(): Int
+    // ─── 轻量化来源防回流与签收去重墓碑表 ───────────────────────────────────────
+
+    @Query("SELECT * FROM processed_sources WHERE fingerprint = :fingerprint LIMIT 1")
+    suspend fun findProcessedSource(fingerprint: String): ProcessedSourceEntity?
+
+    @Query("SELECT * FROM processed_sources")
+    suspend fun getAllProcessedSourcesSnapshot(): List<ProcessedSourceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProcessedSource(source: ProcessedSourceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProcessedSources(sources: List<ProcessedSourceEntity>)
+
+    @Query("DELETE FROM processed_sources WHERE expires_at <= :nowMillis")
+    suspend fun pruneExpiredProcessedSources(nowMillis: Long): Int
+
+    @Query("DELETE FROM processed_sources")
+    suspend fun deleteAllProcessedSources(): Int
 }

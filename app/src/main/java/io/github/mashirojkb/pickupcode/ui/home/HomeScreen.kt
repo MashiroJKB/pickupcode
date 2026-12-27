@@ -4,14 +4,17 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -22,6 +25,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -58,12 +62,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +87,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -104,12 +112,15 @@ import io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
+import io.github.mashirojkb.pickupcode.ui.components.LocalListRowResizing
 import io.github.mashirojkb.pickupcode.ui.components.RollingCounterText
 import io.github.mashirojkb.pickupcode.ui.components.SnowfallBackground
 import io.github.mashirojkb.pickupcode.ui.components.STATION_COLLAPSE_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_EXPAND_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_TRIANGLE_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.StationGroupCard
+import io.github.mashirojkb.pickupcode.ui.components.TrackListRowResizing
+import io.github.mashirojkb.pickupcode.ui.components.rememberListRowResizingState
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
@@ -126,7 +137,9 @@ import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import io.github.mashirojkb.pickupcode.util.AppLanguage
 import io.github.mashirojkb.pickupcode.util.LocalAppLanguage
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 data class StationGroupSection(
     val stationNumber: Int,
@@ -153,6 +166,7 @@ fun HomeScreen(
     homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     isDataReady: Boolean = true,
     selectedItemIds: Set<Long>,
+    exitingItemIds: Set<Long> = emptySet(),
     isShareSelectionMode: Boolean,
     shareSelectedIds: Set<Long>,
     showCainiaoAppIdentityBanner: Boolean,
@@ -185,6 +199,7 @@ fun HomeScreen(
     onClickMoreActions: (PickupItemEntity) -> Unit,
     onClickProductRemark: (PickupItemEntity) -> Unit,
     onQuickMarkSinglePickedUp: (PickupItemEntity) -> Unit = {},
+    consumeRestoredEntrance: (Long) -> Boolean = { false },
     onMarkStationAllPickedUp: (stationDisplayName: String, stationItems: List<PickupItemEntity>) -> Unit = { _, _ -> },
     onMoveUnclassifiedItems: (List<PickupItemEntity>) -> Unit = {},
     onOpenHistoryPackages: () -> Unit,
@@ -246,6 +261,12 @@ fun HomeScreen(
             justClearedAllParcels = false
         } else if (hadPendingBefore) {
             justClearedAllParcels = true
+        }
+    }
+    val swipeController = io.github.mashirojkb.pickupcode.ui.components.rememberSharedSwipeBoxController()
+    LaunchedEffect(isShareSelectionMode, isTabActive, isSearchExpanded, elder.enabled) {
+        if (isShareSelectionMode || !isTabActive || isSearchExpanded || elder.enabled) {
+            swipeController.collapse()
         }
     }
     LaunchedEffect(isTabActive) {
@@ -415,9 +436,23 @@ fun HomeScreen(
         }
     }
 
-    val pendingCount = pendingItems.size
-    val pendingIds = remember(pendingItems) {
-        pendingItems.asSequence().map { it.id }.toSet()
+    val visiblePendingItems = remember(pendingItems, exitingItemIds) {
+        if (exitingItemIds.isEmpty()) pendingItems else pendingItems.filter { it.id !in exitingItemIds }
+    }
+    val pendingCount = visiblePendingItems.size
+    val visibleActiveStationCount = remember(visiblePendingItems, groupedSections, exitingItemIds) {
+        if (exitingItemIds.isEmpty()) {
+            activeStationCount
+        } else {
+            groupedSections.count { section -> section.items.any { it.id !in exitingItemIds } }
+        }
+    }
+    val clearingAllHomeParcels = remember(groupedSections, pendingItems, exitingItemIds) {
+        groupedSections.size == 1 ||
+            (pendingItems.isNotEmpty() && pendingItems.all { it.id in exitingItemIds })
+    }
+    val pendingIds = remember(visiblePendingItems) {
+        visiblePendingItems.asSequence().map { it.id }.toSet()
     }
     val activePickupSelectedCount = remember(pendingIds, selectedItemIds) {
         selectedItemIds.count { it in pendingIds }
@@ -433,6 +468,12 @@ fun HomeScreen(
     }
     val allSelectedForPickup = pendingCount > 0 && activePickupSelectedCount == pendingCount
     val allSelectedForShare = pendingCount > 0 && activeShareSelectedCount == pendingCount
+    val listRowResizing = rememberListRowResizingState()
+    val sharedPlacementSpec = if (listRowResizing.isActive) {
+        null
+    } else {
+        spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.88f, stiffness = 420f)
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         if (christmasThemeEnabled) {
@@ -441,6 +482,7 @@ fun HomeScreen(
                 isActive = isTabActive
             )
         }
+        CompositionLocalProvider(LocalListRowResizing provides listRowResizing) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -455,7 +497,7 @@ fun HomeScreen(
             item(key = "home_header", contentType = "header") {
                 HomeTopHeader(
                     totalPending = pendingCount,
-                    activeStationCount = activeStationCount,
+                    activeStationCount = visibleActiveStationCount,
                     hasAnyRecognitionPermission = hasAnyRecognitionPermission,
                     hasStationGroups = isDataReady && pendingCount > 0,
                     enableStationCollapse = effectiveCollapseEnabled,
@@ -501,7 +543,7 @@ fun HomeScreen(
                                     onFeedbackMessage = onFeedbackMessage,
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                        placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                                        placementSpec = sharedPlacementSpec,
                                         fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                                     )
                                 )
@@ -510,106 +552,174 @@ fun HomeScreen(
                     }
 
                     HomeSectionType.PICKUP_LIST -> {
-                        if (groupedSections.isEmpty()) {
-                            item(key = "empty_state", contentType = "empty") {
-                                val isSearchEmpty = isSearchExpanded && pendingSearchQuery.isNotBlank() && pendingItems.isNotEmpty()
-                                AnimatedContent(
-                                    targetState = isSearchEmpty,
-                                    transitionSpec = {
-                                        materialFadeThrough(durationMillis = 220, initialScale = 0.95f)
-                                    },
-                                    label = "home_empty_state_transition",
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(
-                                            durationMillis = if (justClearedAllParcels) 260 else 180,
-                                            delayMillis = if (justClearedAllParcels) 60 else 0,
-                                            easing = LinearOutSlowInEasing
-                                        ),
-                                        placementSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
-                                        fadeOutSpec = tween(durationMillis = 150, easing = FastOutLinearInEasing)
-                                    )
-                                ) { searchEmpty ->
-                                    if (searchEmpty) {
-                                        EmptySearchResultCard(
-                                            query = pendingSearchQuery,
-                                            onClearSearch = { pendingSearchQuery = "" }
+                        // 使用单一 stage 容器 + updateTransition.AnimatedContent(严格先退后进 + SizeTransform(clip=true))
+                        // 承接「快递房列表 ⇄ 空状态卡片」切换：
+                        // 1. 缓存最近一次非空快递房列表，确保「列表 -> 空态」退场分支在 130ms 淡出期间持续渲染旧卡片（杜绝第 1 帧瞬变 1280px 大空白）；
+                        // 2. 过渡期间联动 TrackListRowResizing 锁定下方「历史包裹」1:1 紧贴真实底边零滞后随动，物理上杜绝压盖 2 号房穿模。
+                        item(key = "pickup_list_stage", contentType = "pickup_stage") {
+                            val lastNonEmptySectionsHolder = remember {
+                                object { var value: List<StationGroupSection> = emptyList() }
+                            }
+                            if (groupedSections.isNotEmpty()) {
+                                lastNonEmptySectionsHolder.value = groupedSections
+                            }
+                            val stageTransition = updateTransition(
+                                targetState = groupedSections.isEmpty(),
+                                label = "home_pickup_list_empty_stage_transition"
+                            )
+                            TrackListRowResizing(active = stageTransition.currentState != stageTransition.targetState)
+                            stageTransition.AnimatedContent(
+                                transitionSpec = {
+                                    if (targetState) {
+                                        // 列表 -> 空状态：旧卡片 130ms 柔和微缩淡净，同时 SizeTransform(clip=true) 从 20ms 同步顺滑收拢高度
+                                        // （历史包裹紧随上移不留大段空白、严密裁切零压边），135ms 空态卡片即刻无缝浮现（0 帧叠影）。
+                                        val enter = fadeIn(
+                                            animationSpec = tween(durationMillis = 180, delayMillis = 135, easing = LinearOutSlowInEasing)
+                                        )
+                                        val exit = fadeOut(
+                                            animationSpec = tween(durationMillis = 130, easing = FastOutLinearInEasing)
+                                        ) + scaleOut(
+                                            targetScale = 0.96f,
+                                            animationSpec = tween(durationMillis = 135, easing = FastOutSlowInEasing)
+                                        )
+                                        (enter togetherWith exit).using(
+                                            SizeTransform(clip = true) { _, _ ->
+                                                tween(durationMillis = 240, delayMillis = 20, easing = FastOutSlowInEasing)
+                                            }
                                         )
                                     } else {
-                                        EmptyPickupStateCard(
-                                            hasAnyRecognitionPermission = hasAnyRecognitionPermission,
-                                            supportsScreenshotOcr = supportsScreenshotOcr,
-                                            christmasThemeEnabled = christmasThemeEnabled,
-                                            justClearedAll = justClearedAllParcels,
-                                            onOpenPermissionsSettings = onOpenPermissionsSettings,
-                                            onQuickAddClick = onQuickAddClick,
-                                            onOpenSmsTroubleshoot = onOpenSmsTroubleshoot
+                                        // 空状态 -> 撤销恢复列表：空态 90ms 彻底淡净 -> 110ms 后完整卡片轻柔浮现（0 帧叠影），
+                                        // SizeTransform(clip=true) 从 30ms 同步顺滑展开高度让历史包裹平滑让位零压边。
+                                        val enter = fadeIn(
+                                            animationSpec = tween(durationMillis = 190, delayMillis = 110, easing = LinearOutSlowInEasing)
+                                        ) + scaleIn(
+                                            initialScale = 0.97f,
+                                            animationSpec = tween(durationMillis = 210, delayMillis = 110, easing = FastOutSlowInEasing)
+                                        )
+                                        val exit = fadeOut(
+                                            animationSpec = tween(durationMillis = 90, easing = FastOutLinearInEasing)
+                                        )
+                                        (enter togetherWith exit).using(
+                                            SizeTransform(clip = true) { _, _ ->
+                                                tween(durationMillis = 250, delayMillis = 30, easing = FastOutSlowInEasing)
+                                            }
                                         )
                                     }
                                 }
-                            }
-                        } else {
-                            items(
-                                items = groupedSections,
-                                key = { section -> "station_group_${section.stationNumber}" },
-                                contentType = { "station_group" }
-                            ) { section ->
-                                val isExpanded = !enableStationCollapse || isSearchingNow || section.stationNumber !in collapsedStationNumbers
-                                val expandAnim = remember(section.stationNumber) {
-                                    getOrCreateExpandAnim(section.stationNumber, isExpanded)
-                                }
-                                val triangleAnim = remember(section.stationNumber) {
-                                    getOrCreateTriangleAnim(section.stationNumber, isExpanded)
-                                }
-                                StationGroupCard(
-                                    stationNumber = section.stationNumber,
-                                    badgeNumber = section.badgeNumber,
-                                    stationDisplayName = section.displayName,
-                                    items = section.items,
-                                    subLocationsByItemId = section.subLocationsByItemId,
-                                    selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
-                                    isShareSelectionMode = isShareSelectionMode,
-                                    isExpanded = isExpanded,
-                                    collapseEnabled = effectiveCollapseEnabled,
-                                    showMarkAllAction = enableStationMarkAll,
-                                    swipeToMarkPickedUpEnabled = false,
-                                    isParentListScrolling = listState.isScrollInProgress,
-                                    overdueAlertEnabled = overdueAlertEnabled,
-                                    overdueAlertDays = overdueAlertDays,
-                                    onToggleExpand = {
-                                        if (effectiveCollapseEnabled) {
-                                            collapsedStationNumbers = if (isExpanded) {
-                                                collapsedStationNumbers + section.stationNumber
-                                            } else {
-                                                collapsedStationNumbers - section.stationNumber
+                            ) { isEmptyStage ->
+                                if (isEmptyStage) {
+                                    val isSearchEmpty = isSearchExpanded && pendingSearchQuery.isNotBlank() && pendingItems.isNotEmpty()
+                                    AnimatedContent(
+                                        targetState = isSearchEmpty,
+                                        transitionSpec = {
+                                            materialFadeThrough(durationMillis = 220, initialScale = 0.95f)
+                                        },
+                                        label = "home_empty_state_transition"
+                                    ) { searchEmpty ->
+                                        if (searchEmpty) {
+                                            EmptySearchResultCard(
+                                                query = pendingSearchQuery,
+                                                onClearSearch = { pendingSearchQuery = "" }
+                                            )
+                                        } else {
+                                            EmptyPickupStateCard(
+                                                hasAnyRecognitionPermission = hasAnyRecognitionPermission,
+                                                supportsScreenshotOcr = supportsScreenshotOcr,
+                                                christmasThemeEnabled = christmasThemeEnabled,
+                                                justClearedAll = justClearedAllParcels,
+                                                onOpenPermissionsSettings = onOpenPermissionsSettings,
+                                                onQuickAddClick = onQuickAddClick,
+                                                onOpenSmsTroubleshoot = onOpenSmsTroubleshoot
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val renderedSections = if (groupedSections.isNotEmpty()) {
+                                        groupedSections
+                                    } else {
+                                        lastNonEmptySectionsHolder.value
+                                    }
+                                    val isStageTransitioning = stageTransition.currentState != stageTransition.targetState
+                                    val stationGapPx = with(LocalDensity.current) { 16.dp.roundToPx() }
+                                    // 数学恒等式：每张卡片始终自带固定 16.dp 底间距并随整卡折叠，外层统一扣减末尾恒定 16.dp，
+                                    // 使「删顶部/中间/最底部任意快递房」与「撤销恢复单卡」在移出/插回前后对外高度误差精确为 0px，
+                                    // 彻底消除最底部快递房取完后「历史包裹」卡片向上硬跳 16dp 的问题。
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .layout { measurable, constraints ->
+                                                val placeable = measurable.measure(constraints)
+                                                val trimmedHeight = (placeable.height - stationGapPx).coerceAtLeast(0)
+                                                layout(placeable.width, trimmedHeight) {
+                                                    placeable.placeRelative(0, 0)
+                                                }
+                                            }
+                                    ) {
+                                        renderedSections.forEach { section ->
+                                            androidx.compose.runtime.key(section.stationNumber) {
+                                                val isExpanded = !enableStationCollapse || isSearchingNow || section.stationNumber !in collapsedStationNumbers
+                                                val expandAnim = remember(section.stationNumber) {
+                                                    getOrCreateExpandAnim(section.stationNumber, isExpanded)
+                                                }
+                                                val triangleAnim = remember(section.stationNumber) {
+                                                    getOrCreateTriangleAnim(section.stationNumber, isExpanded)
+                                                }
+                                                StationGroupCard(
+                                                    stationNumber = section.stationNumber,
+                                                    badgeNumber = section.badgeNumber,
+                                                    stationDisplayName = section.displayName,
+                                                    items = section.items,
+                                                    subLocationsByItemId = section.subLocationsByItemId,
+                                                    selectedItemIds = if (isShareSelectionMode) shareSelectedIds else selectedItemIds,
+                                                    exitingItemIds = exitingItemIds,
+                                                    isClearingAllHomeParcels = clearingAllHomeParcels,
+                                                    bottomSpacing = 16.dp,
+                                                    allowWholeCardRestoreAnim = !isStageTransitioning,
+                                                    isShareSelectionMode = isShareSelectionMode,
+                                                    isExpanded = isExpanded,
+                                                    collapseEnabled = effectiveCollapseEnabled,
+                                                    showMarkAllAction = enableStationMarkAll,
+                                                    swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled,
+                                                    parentScrollableState = listState,
+                                                    swipeController = swipeController,
+                                                    consumeRestoredEntrance = consumeRestoredEntrance,
+                                                    overdueAlertEnabled = overdueAlertEnabled,
+                                                    overdueAlertDays = overdueAlertDays,
+                                                    onToggleExpand = {
+                                                        if (effectiveCollapseEnabled) {
+                                                            collapsedStationNumbers = if (isExpanded) {
+                                                                collapsedStationNumbers + section.stationNumber
+                                                            } else {
+                                                                collapsedStationNumbers - section.stationNumber
+                                                            }
+                                                        }
+                                                    },
+                                                    onToggleSelectItem = if (isShareSelectionMode) onToggleShareItem else onToggleSelectItem,
+                                                    onLongPressItem = onLongPressItem,
+                                                    onClickMoreActions = onClickMoreActions,
+                                                    onClickProductRemark = onClickProductRemark,
+                                                    onQuickMarkSinglePickedUp = onQuickMarkSinglePickedUp,
+                                                    onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
+                                                    onMarkStationAllPickedUp = {
+                                                        onMarkStationAllPickedUp(section.displayName, section.items)
+                                                    },
+                                                    onMoveUnclassifiedItem = { targetItem ->
+                                                        onMoveUnclassifiedItems(listOf(targetItem))
+                                                    },
+                                                    externalExpandProgressState = expandAnim.asState(),
+                                                    externalTriangleRotationState = triangleAnim.asState()
+                                                )
                                             }
                                         }
-                                    },
-                                    onToggleSelectItem = if (isShareSelectionMode) onToggleShareItem else onToggleSelectItem,
-                                    onLongPressItem = onLongPressItem,
-                                    onClickMoreActions = onClickMoreActions,
-                                    onClickProductRemark = onClickProductRemark,
-                                    onQuickMarkSinglePickedUp = onQuickMarkSinglePickedUp,
-                                    onQuickAddToStation = { onQuickAddToStation(section.stationNumber) },
-                                    onMarkStationAllPickedUp = {
-                                        onMarkStationAllPickedUp(section.displayName, section.items)
-                                    },
-                                    onMoveUnclassifiedItem = { targetItem ->
-                                        onMoveUnclassifiedItems(listOf(targetItem))
-                                    },
-                                    externalExpandProgressState = expandAnim.asState(),
-                                    externalTriangleRotationState = triangleAnim.asState(),
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                        placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
-                                        fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-                                    )
-                                )
+                                    }
+                                }
                             }
                         }
                     }
 
                     HomeSectionType.HISTORY_PACKAGES -> {
-                        // 历史包裹入口卡片（永久保存取件记录，点击弹窗查看或恢复）
+                        // 历史包裹入口卡片：上方所有列表/空态容器均自带平滑高度动画，禁用二次 placementSpec 弹簧，
+                        // 使其 100% 零滞后紧贴上方真实底边随动，彻底杜绝展开/收缩期间横穿叠压上方卡片。
                         item(key = "history_packages_card", contentType = "history_banner") {
                             HistoryPackagesBannerCard(
                                 pickedUpCount = pickedUpCount,
@@ -617,7 +727,7 @@ fun HomeScreen(
                                 onClick = onOpenHistoryPackages,
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                    placementSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                                    placementSpec = null,
                                     fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                                 )
                             )
@@ -625,6 +735,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
         }
 
@@ -717,19 +828,20 @@ private fun PinnedHomeSelectionBar(
         lastShowShareHolder.value
     }
 
+    // 严格先退后进（70ms 退净 -> 40ms 安全空窗 -> 110ms 后新顶栏浮现，跨帧量化下也彻底 0 重叠）
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(
-            animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing)
+            animationSpec = tween(durationMillis = 145, delayMillis = 110, easing = LinearOutSlowInEasing)
         ) + slideInVertically(
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-            initialOffsetY = { -it / 6 }
+            animationSpec = tween(durationMillis = 160, delayMillis = 110, easing = FastOutSlowInEasing),
+            initialOffsetY = { -it / 10 }
         ),
         exit = fadeOut(
-            animationSpec = tween(durationMillis = 130, easing = FastOutLinearInEasing)
+            animationSpec = tween(durationMillis = 70, easing = FastOutLinearInEasing)
         ) + slideOutVertically(
-            animationSpec = tween(durationMillis = 150, easing = FastOutLinearInEasing),
-            targetOffsetY = { -it / 6 }
+            animationSpec = tween(durationMillis = 70, easing = FastOutLinearInEasing),
+            targetOffsetY = { -it / 10 }
         ),
         modifier = modifier.fillMaxWidth()
     ) {
@@ -963,7 +1075,7 @@ private fun HomeTopHeader(
             }
             val headerPillFg = MaterialTheme.colorScheme.onSurface
 
-            // 选择态时第一行由外层 PinnedHomeSelectionBar 固定悬浮接管，此处保持 42.dp 占位防止列表跳动
+            // 选择态时第一行由外层 PinnedHomeSelectionBar 固定悬浮接管，严格先退后进（70ms 退净 -> 40ms 空窗 -> 110ms 浮现）彻底消除文字叠影
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -972,8 +1084,8 @@ private fun HomeTopHeader(
             ) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isNormalMode,
-                    enter = fadeIn(animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing)),
-                    exit = fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutLinearInEasing)),
+                    enter = fadeIn(animationSpec = tween(durationMillis = 145, delayMillis = 110, easing = LinearOutSlowInEasing)),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 70, easing = FastOutLinearInEasing)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1042,19 +1154,21 @@ private fun HomeTopHeader(
                         Row(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // 去掉 expandHorizontally(clip=true) 防止撤销恢复时搜索放大镜半截残缺，改用纯净淡入轻缩
                             AnimatedVisibility(
                                 visible = hasStationGroups,
-                                enter = expandHorizontally(
-                                    expandFrom = Alignment.End,
-                                    clip = true,
-                                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                                ) + fadeIn(animationSpec = tween(durationMillis = 150, delayMillis = 50)),
-                                exit = fadeOut(animationSpec = tween(durationMillis = 80)) +
-                                    shrinkHorizontally(
-                                        shrinkTowards = Alignment.End,
-                                        clip = true,
-                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                                    )
+                                enter = fadeIn(
+                                    animationSpec = tween(durationMillis = 170, delayMillis = 50, easing = LinearOutSlowInEasing)
+                                ) + scaleIn(
+                                    initialScale = 0.88f,
+                                    animationSpec = tween(durationMillis = 170, delayMillis = 50, easing = FastOutSlowInEasing)
+                                ),
+                                exit = fadeOut(
+                                    animationSpec = tween(durationMillis = 90, easing = FastOutLinearInEasing)
+                                ) + scaleOut(
+                                    targetScale = 0.88f,
+                                    animationSpec = tween(durationMillis = 90, easing = FastOutLinearInEasing)
+                                )
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     val searchBg by animateColorAsState(
@@ -1249,81 +1363,213 @@ private fun HomeTopHeader(
             fontFeatureSettings = "tnum"
         )
         val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
+        val reducedMotion = rememberReducedMotionEnabled()
 
-        AnimatedVisibility(
-            visible = subtitleMode != HomeSubtitleMode.EMPTY,
-            enter = expandVertically(tween(180)) + fadeIn(tween(160)),
-            exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
-        ) {
-            AnimatedContent(
-                targetState = subtitleMode,
-                transitionSpec = { materialFadeThrough(durationMillis = 200) },
-                label = "home_header_subtitle_transition",
-                modifier = Modifier.padding(top = 4.dp)
-            ) { mode ->
-                when (mode) {
-                    HomeSubtitleMode.SHARE_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        RollingCounterText(
-                            count = shareSelectedCount,
-                            prefix = "已选 ",
-                            suffix = " / $totalPending 件",
-                            style = subtitleStyle,
-                            color = subtitleColor
+        // 两段式丝滑副标题收放控制器：
+        // 1. 缓存最近一次非空副标题快照，退场淡出期间稳住真实文案，彻底杜绝闪滚成「0 件」或瞬变 EMPTY；
+        // 2. 退场：先 115ms 柔和微上浮淡净，同时延迟 25ms 启动 220ms 高度平滑收拢（文字触底前早已透明，绝无半截裁切）；
+        // 3. 入场：先平滑撑开槽位至 >= 72% 再 160ms 柔和淡入，彻底杜绝撤销/新增时文字被裁半截；
+        // 4. 高度变化期间通过 TrackListRowResizing 锁定下方快捷图标栏 1:1 零滞后随动，彻底消灭 22dp(60px) 整屏硬跳。
+        val isSubtitleVisible = subtitleMode != HomeSubtitleMode.EMPTY
+        val lastSubtitleSnapshot = remember {
+            object {
+                var mode: HomeSubtitleMode = HomeSubtitleMode.PENDING_STATIONS
+                var totalPending: Int = 0
+                var activeStationCount: Int = 0
+                var pickupSelectedCount: Int = 0
+                var shareSelectedCount: Int = 0
+                var matchedPendingCount: Int = 0
+            }
+        }
+        if (isSubtitleVisible) {
+            lastSubtitleSnapshot.mode = subtitleMode
+            lastSubtitleSnapshot.totalPending = totalPending
+            lastSubtitleSnapshot.activeStationCount = activeStationCount
+            lastSubtitleSnapshot.pickupSelectedCount = pickupSelectedCount
+            lastSubtitleSnapshot.shareSelectedCount = shareSelectedCount
+            lastSubtitleSnapshot.matchedPendingCount = matchedPendingCount
+        }
+
+        val subtitleHeightProgress = remember { Animatable(if (isSubtitleVisible) 1f else 0f) }
+        val subtitleAlpha = remember { Animatable(if (isSubtitleVisible) 1f else 0f) }
+        var isSubtitleAnimatingHeight by remember { mutableStateOf(false) }
+        TrackListRowResizing(active = isSubtitleAnimatingHeight)
+
+        LaunchedEffect(isSubtitleVisible, reducedMotion) {
+            if (isSubtitleVisible) {
+                if (subtitleHeightProgress.value >= 0.999f && subtitleAlpha.value >= 0.999f) {
+                    isSubtitleAnimatingHeight = false
+                    return@LaunchedEffect
+                }
+                isSubtitleAnimatingHeight = true
+                try {
+                    if (reducedMotion) {
+                        subtitleHeightProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 85, easing = FastOutSlowInEasing)
                         )
+                        subtitleAlpha.snapTo(1f)
+                    } else {
+                        val heightJob = launch {
+                            subtitleHeightProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
+                            )
+                        }
+                        snapshotFlow { subtitleHeightProgress.value }.first { it >= 0.72f }
+                        val alphaJob = launch {
+                            subtitleAlpha.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing)
+                            )
+                        }
+                        heightJob.join()
+                        alphaJob.join()
                     }
-
-                    HomeSubtitleMode.PICKUP_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        RollingCounterText(
-                            count = pickupSelectedCount,
-                            prefix = "已选 ",
-                            suffix = " / $totalPending 件",
-                            style = subtitleStyle,
-                            color = subtitleColor
+                } finally {
+                    isSubtitleAnimatingHeight = false
+                }
+            } else {
+                if (subtitleHeightProgress.value <= 0.001f && subtitleAlpha.value <= 0.001f) {
+                    isSubtitleAnimatingHeight = false
+                    return@LaunchedEffect
+                }
+                isSubtitleAnimatingHeight = true
+                try {
+                    if (reducedMotion) {
+                        subtitleAlpha.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 70, easing = FastOutLinearInEasing)
                         )
+                        subtitleHeightProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 80, easing = FastOutSlowInEasing)
+                        )
+                    } else {
+                        val alphaJob = launch {
+                            subtitleAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 115, easing = FastOutLinearInEasing)
+                            )
+                        }
+                        val heightJob = launch {
+                            subtitleHeightProgress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 220, delayMillis = 25, easing = FastOutSlowInEasing)
+                            )
+                        }
+                        alphaJob.join()
+                        heightJob.join()
                     }
+                } finally {
+                    isSubtitleAnimatingHeight = false
+                }
+            }
+        }
 
-                    HomeSubtitleMode.SEARCH_FILTER -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        RollingCounterText(
-                            count = matchedPendingCount,
-                            prefix = "匹配 ",
-                            suffix = " / 共 $totalPending 件待取快递",
-                            style = subtitleStyle,
-                            color = subtitleColor
-                        )
+        val hasAnimatedSubtitlePixels by remember {
+            derivedStateOf { subtitleHeightProgress.value > 0.001f || subtitleAlpha.value > 0.001f }
+        }
+        if (isSubtitleVisible || hasAnimatedSubtitlePixels) {
+            val renderedMode = if (isSubtitleVisible) subtitleMode else lastSubtitleSnapshot.mode
+            val renderedTotal = if (isSubtitleVisible) totalPending else lastSubtitleSnapshot.totalPending
+            val renderedStations = if (isSubtitleVisible) activeStationCount else lastSubtitleSnapshot.activeStationCount
+            val renderedPickupSelected = if (isSubtitleVisible) pickupSelectedCount else lastSubtitleSnapshot.pickupSelectedCount
+            val renderedShareSelected = if (isSubtitleVisible) shareSelectedCount else lastSubtitleSnapshot.shareSelectedCount
+            val renderedMatched = if (isSubtitleVisible) matchedPendingCount else lastSubtitleSnapshot.matchedPendingCount
+            val shiftPx = with(LocalDensity.current) { 3.dp.toPx() }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        clip = subtitleHeightProgress.value < 0.999f
                     }
-
-                    HomeSubtitleMode.PENDING_STATIONS -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        val stationSuffix = if (
-                            io.github.mashirojkb.pickupcode.util.LocalAppLanguage.current ==
-                                io.github.mashirojkb.pickupcode.util.AppLanguage.EN &&
-                            activeStationCount == 1
-                        ) " station" else " 个快递房"
-                        RollingCounterText(
-                            count = totalPending,
-                            prefix = "当前 ",
-                            suffix = " 件待取 · 分布在 ",
-                            style = subtitleStyle,
-                            color = subtitleColor
-                        )
-                        RollingCounterText(
-                            count = activeStationCount,
-                            suffix = stationSuffix,
-                            style = subtitleStyle,
-                            color = subtitleColor
-                        )
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val progress = subtitleHeightProgress.value.coerceIn(0f, 1f)
+                        val animatedHeight = (placeable.height * progress).roundToInt().coerceAtLeast(0)
+                        layout(placeable.width, animatedHeight) {
+                            placeable.placeRelative(0, 0)
+                        }
                     }
+            ) {
+                AnimatedContent(
+                    targetState = renderedMode,
+                    transitionSpec = { materialFadeThrough(durationMillis = 200) },
+                    label = "home_header_subtitle_transition",
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .graphicsLayer {
+                            val a = subtitleAlpha.value.coerceIn(0f, 1f)
+                            alpha = a
+                            translationY = (1f - a) * -shiftPx
+                        }
+                ) { mode ->
+                    when (mode) {
+                        HomeSubtitleMode.SHARE_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            RollingCounterText(
+                                count = renderedShareSelected,
+                                prefix = "已选 ",
+                                suffix = " / $renderedTotal 件",
+                                style = subtitleStyle,
+                                color = subtitleColor
+                            )
+                        }
 
-                    HomeSubtitleMode.PENDING_UNCLASSIFIED -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        RollingCounterText(
-                            count = totalPending,
-                            prefix = "当前 ",
-                            suffix = " 件待取 · 待分类快递房",
-                            style = subtitleStyle,
-                            color = subtitleColor
-                        )
+                        HomeSubtitleMode.PICKUP_SELECT -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            RollingCounterText(
+                                count = renderedPickupSelected,
+                                prefix = "已选 ",
+                                suffix = " / $renderedTotal 件",
+                                style = subtitleStyle,
+                                color = subtitleColor
+                            )
+                        }
+
+                        HomeSubtitleMode.SEARCH_FILTER -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            RollingCounterText(
+                                count = renderedMatched,
+                                prefix = "匹配 ",
+                                suffix = " / 共 $renderedTotal 件待取快递",
+                                style = subtitleStyle,
+                                color = subtitleColor
+                            )
+                        }
+
+                        HomeSubtitleMode.PENDING_STATIONS -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            val stationSuffix = if (
+                                io.github.mashirojkb.pickupcode.util.LocalAppLanguage.current ==
+                                    io.github.mashirojkb.pickupcode.util.AppLanguage.EN &&
+                                renderedStations == 1
+                            ) " station" else " 个快递房"
+                            RollingCounterText(
+                                count = renderedTotal,
+                                prefix = "当前 ",
+                                suffix = " 件待取 · 分布在 ",
+                                style = subtitleStyle,
+                                color = subtitleColor
+                            )
+                            RollingCounterText(
+                                count = renderedStations,
+                                suffix = stationSuffix,
+                                style = subtitleStyle,
+                                color = subtitleColor
+                            )
+                        }
+
+                        HomeSubtitleMode.PENDING_UNCLASSIFIED -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            RollingCounterText(
+                                count = renderedTotal,
+                                prefix = "当前 ",
+                                suffix = " 件待取 · 待分类快递房",
+                                style = subtitleStyle,
+                                color = subtitleColor
+                            )
+                        }
+
+                        HomeSubtitleMode.EMPTY -> Unit
                     }
-
-                    HomeSubtitleMode.EMPTY -> Unit
                 }
             }
         }
@@ -1549,31 +1795,33 @@ private fun EmptyPickupStateCard(
 
     LaunchedEffect(justClearedAll, reducedMotion) {
         if (justClearedAll && !reducedMotion) {
+            // 全程使用 Compose 动画时钟 delayMillis（替代挂钟 delay），与外层 AnimatedContent 135ms 进场点严丝合缝对齐
             launch {
                 cardReveal.animateTo(
                     targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 360f)
+                    animationSpec = tween(durationMillis = 230, delayMillis = 135, easing = LinearOutSlowInEasing)
                 )
             }
             launch {
-                kotlinx.coroutines.delay(55L)
+                badgePop.animateTo(
+                    targetValue = 0.78f,
+                    animationSpec = snap(delayMillis = 175)
+                )
                 badgePop.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f)
                 )
             }
             launch {
-                kotlinx.coroutines.delay(110L)
                 checkStroke.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 320, delayMillis = 215, easing = FastOutSlowInEasing)
                 )
             }
             launch {
-                kotlinx.coroutines.delay(90L)
                 haloExpand.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 520, easing = LinearOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 460, delayMillis = 195, easing = LinearOutSlowInEasing)
                 )
             }
         }

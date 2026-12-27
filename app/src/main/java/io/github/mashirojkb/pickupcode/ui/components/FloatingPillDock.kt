@@ -127,6 +127,7 @@ enum class AppTab {
 private enum class BottomDockMode {
     NAV_DOCK,
     BATCH_PICKUP,
+    UNDO_TOAST,
     HIDDEN
 }
 
@@ -508,12 +509,15 @@ fun HomeBottomFloatingBar(
     currentTab: AppTab,
     selectedCount: Int,
     isShareSelectionMode: Boolean,
+    undoEntry: PickupUndoToastEntry? = null,
     christmasThemeEnabled: Boolean = false,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
     onQuickAddClick: () -> Unit,
     onConfirmPickedUp: () -> Unit,
     onDeleteSelected: () -> Unit,
+    onUndoPickedUp: (List<Long>) -> Unit = {},
+    onDismissUndo: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
@@ -524,6 +528,7 @@ fun HomeBottomFloatingBar(
     val dockMode = when {
         currentTab == AppTab.HOME && isShareSelectionMode -> BottomDockMode.HIDDEN
         currentTab == AppTab.HOME && selectedCount > 0 -> BottomDockMode.BATCH_PICKUP
+        currentTab == AppTab.HOME && undoEntry != null -> BottomDockMode.UNDO_TOAST
         else -> BottomDockMode.NAV_DOCK
     }
 
@@ -537,9 +542,19 @@ fun HomeBottomFloatingBar(
     }
     val displayedSelectedCount = if (selectedCount > 0) selectedCount else lastSelectedCountHolder.count
 
+    val lastUndoEntryHolder = remember {
+        object {
+            var entry: PickupUndoToastEntry? = null
+        }
+    }
+    if (undoEntry != null) {
+        lastUndoEntryHolder.entry = undoEntry
+    }
+    val displayedUndoEntry = undoEntry ?: lastUndoEntryHolder.entry
+
     // 主底栏全模式统一采用 MaterialFadeThrough 顺序淡换；
     // 顶部预留 24.dp 透明离屏纹理安全区并关闭 SizeTransform 裁剪，
-    // 防止进入/退出勾选态 fadeOut 离屏合成时将高出 64dp 底栏顶边的圣诞帽帽尖裁切。
+    // 防止进入/退出勾选态/撤销态 fadeOut 离屏合成时将高出 64dp 底栏顶边的圣诞帽帽尖裁切。
     val dockTopOverflowPad = 24.dp
     Box(
         contentAlignment = Alignment.BottomCenter,
@@ -549,8 +564,8 @@ fun HomeBottomFloatingBar(
             targetState = dockMode,
             transitionSpec = {
                 materialFadeThrough(
-                    durationMillis = 240,
-                    initialScale = 0.92f,
+                    durationMillis = 230,
+                    initialScale = 0.93f,
                     transformOrigin = TransformOrigin(0.5f, 0.78f)
                 ).using(SizeTransform(clip = false))
             },
@@ -588,6 +603,19 @@ fun HomeBottomFloatingBar(
                                 onConfirmPickedUp()
                             }
                         )
+                    }
+
+                    BottomDockMode.UNDO_TOAST -> {
+                        val targetEntry = displayedUndoEntry
+                        if (targetEntry != null) {
+                            LiquidGlassUndoDock(
+                                entry = targetEntry,
+                                onUndo = onUndoPickedUp,
+                                onDismiss = onDismissUndo
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.height(DOCK_HEIGHT))
+                        }
                     }
 
                     BottomDockMode.HIDDEN -> {

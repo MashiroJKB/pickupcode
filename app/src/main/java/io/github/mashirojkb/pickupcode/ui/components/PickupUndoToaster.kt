@@ -5,25 +5,23 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,19 +29,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -51,15 +49,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
-import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import io.github.mashirojkb.pickupcode.ui.theme.FloatingLiquidGlassSurface
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import kotlinx.coroutines.delay
@@ -68,7 +66,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 /**
- * 承载单条或批量「标为已取」的撤销上下文（统一按件数展示，不显示具体取件码）。
+ * 承载单条或连续批量「标为已取」的底栏变形撤销上下文（不显示具体取件码）。
  */
 data class PickupUndoToastEntry(
     val id: Long,
@@ -87,43 +85,62 @@ data class PickupUndoToastEntry(
 private val undoToastIdSeed = AtomicLong(1L)
 
 /**
- * 同窗口 Sonner 风格撤销浮窗队列控制器（复刻 emilkowalski/sonner 叠层堆叠与物理退场模型，
- * 零独立 PopupWindow 触摸拦截问题，点击「撤销」100% 精准响应）。
+ * 底栏原地变形融合撤销控制器（iOS 26 Morphing Dock）：
+ * - 连续核销多条包裹时自动合并累计件数并刷新倒计时，始终只占用底部唯一一个液态玻璃胶囊；
+ * - 同步维护刚撤销/恢复的包裹 ID 集合，驱动列表内对应的轻柔弹簧展开入场动效。
  */
 @Stable
 class PickupUndoToasterState {
-    internal val entries = mutableStateListOf<PickupUndoToastEntry>()
+    var activeEntry: PickupUndoToastEntry? by mutableStateOf(null)
+        private set
+
+    internal val recentlyRestoredIds = mutableStateMapOf<Long, Long>()
 
     fun showPickupUndo(
         itemIds: List<Long>,
         durationMs: Long = PickupUndoToastEntry.DEFAULT_UNDO_DURATION_MS
     ) {
         if (itemIds.isEmpty()) return
-        val entry = PickupUndoToastEntry(
+        val current = activeEntry
+        val mergedIds = if (current != null) {
+            (current.itemIds + itemIds).distinct()
+        } else {
+            itemIds.distinct()
+        }
+        activeEntry = PickupUndoToastEntry(
             id = undoToastIdSeed.getAndIncrement(),
-            count = itemIds.size,
-            itemIds = itemIds,
+            count = mergedIds.size,
+            itemIds = mergedIds,
             durationMs = durationMs
         )
-        entries.add(entry)
-        // 最多保留 3 层 Sonner 叠层
-        while (entries.size > MAX_STACKED_TOASTS) {
-            entries.removeAt(0)
+    }
+
+    fun markRestoredForEntrance(itemIds: List<Long>) {
+        val now = System.currentTimeMillis()
+        itemIds.forEach { id ->
+            recentlyRestoredIds[id] = now
         }
     }
 
+    fun consumeRestoredEntrance(itemId: Long): Boolean {
+        val ts = recentlyRestoredIds.remove(itemId) ?: return false
+        return (System.currentTimeMillis() - ts) <= RESTORE_ENTRANCE_WINDOW_MS
+    }
+
     fun dismiss(id: Long) {
-        entries.removeAll { it.id == id }
+        if (activeEntry?.id == id) {
+            activeEntry = null
+        }
     }
 
     fun dismissAll() {
-        if (entries.isNotEmpty()) {
-            entries.clear()
+        if (activeEntry != null) {
+            activeEntry = null
         }
     }
 
     companion object {
-        const val MAX_STACKED_TOASTS = 3
+        private const val RESTORE_ENTRANCE_WINDOW_MS = 2200L
     }
 }
 
@@ -131,61 +148,19 @@ class PickupUndoToasterState {
 fun rememberPickupUndoToasterState(): PickupUndoToasterState = remember { PickupUndoToasterState() }
 
 /**
- * 首页同窗口 120Hz Sonner 液态玻璃撤销浮窗宿主：
- * - 物理弹簧上浮缩放进场 + 多条连续核销自动 Sonner 叠层堆叠；
- * - 支持向下或左右滑动顺手关闭；
- * - 3.5 秒平滑倒计时圆环，到期自动微缩下沉退场；
- * - 点击「撤销」即刻触发触觉、批量恢复包裹并退场，零独立窗口触摸穿透风险。
+ * 与导航底栏及批量操作底栏完全同高（64dp）、同实时折射材质（FloatingLiquidGlassSurface）的
+ * 原地变形撤销底栏：
+ * - 左侧 3.5 秒绿色平滑倒计时圆环 + 对勾；
+ * - 中间滚动计数「已标为已取 N 件」；
+ * - 右侧 48dp 高亮「撤销」液态胶囊按钮（独立于拖拽区域，确保轻点 100% 响应）；
+ * - 左侧与文字区域支持向下/横滑顺手提前恢复导航底栏。
  */
 @Composable
-fun PickupUndoToasterHost(
-    toaster: PickupUndoToasterState,
-    visible: Boolean,
-    onUndoItems: (List<Long>) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
-    LaunchedEffect(visible) {
-        if (!visible) {
-            toaster.dismissAll()
-        }
-    }
-
-    if (!visible || toaster.entries.isEmpty()) return
-
-    Box(
-        contentAlignment = Alignment.BottomCenter,
-        modifier = modifier
-            .fillMaxSize()
-            .padding(start = 18.dp, end = 18.dp, bottom = navBarBottom + 92.dp)
-    ) {
-        val snapshot = toaster.entries.toList()
-        val lastIndex = snapshot.lastIndex
-        snapshot.forEachIndexed { index, entry ->
-            val stackDepthFromFront = (lastIndex - index).coerceAtLeast(0)
-            key(entry.id) {
-                PickupUndoToastPill(
-                    entry = entry,
-                    stackDepth = stackDepthFromFront,
-                    onUndo = {
-                        onUndoItems(entry.itemIds)
-                    },
-                    onDismissFinished = {
-                        toaster.dismiss(entry.id)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PickupUndoToastPill(
+fun LiquidGlassUndoDock(
     entry: PickupUndoToastEntry,
-    stackDepth: Int,
-    onUndo: () -> Unit,
-    onDismissFinished: () -> Unit
+    onUndo: (List<Long>) -> Unit,
+    onDismiss: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
     val density = LocalDensity.current
@@ -193,74 +168,32 @@ private fun PickupUndoToastPill(
     val view = LocalView.current
     val reducedMotion = rememberReducedMotionEnabled()
     val coroutineScope = rememberCoroutineScope()
+
     val accentGreen = if (isDark) AppleGreenButtonDark else AppleGreenTextLight
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val swipeDismissXThresholdPx = with(density) { 68.dp.toPx() }
+    val swipeDismissYThresholdPx = with(density) { 32.dp.toPx() }
 
-    val enterSlidePx = with(density) { 26.dp.toPx() }
-    val stackStepPx = with(density) { 10.dp.toPx() }
-    val swipeDismissXThresholdPx = with(density) { 72.dp.toPx() }
-    val swipeDismissYThresholdPx = with(density) { 36.dp.toPx() }
-
-    val enterProgress = remember(entry.id) { Animatable(0f) }
     val countdownProgress = remember(entry.id) { Animatable(1f) }
     val dragOffsetX = remember(entry.id) { Animatable(0f) }
     val dragOffsetY = remember(entry.id) { Animatable(0f) }
-    var isExiting by remember(entry.id) { mutableStateOf(false) }
     var isDragging by remember(entry.id) { mutableStateOf(false) }
+    var dismissed by remember(entry.id) { mutableStateOf(false) }
 
-    fun dismissWithMotion(exitVelocityX: Float = 0f, exitVelocityY: Float = 0f) {
-        if (isExiting) return
-        isExiting = true
-        coroutineScope.launch {
-            if (reducedMotion) {
-                enterProgress.animateTo(0f, tween(durationMillis = 110, easing = FastOutSlowInEasing))
-            } else {
-                val exitJob = launch {
-                    enterProgress.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
-                    )
-                }
-                if (abs(exitVelocityX) > 0.5f) {
-                    launch {
-                        dragOffsetX.animateTo(
-                            targetValue = if (exitVelocityX > 0f) enterSlidePx * 5f else -enterSlidePx * 5f,
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                        )
-                    }
-                } else if (exitVelocityY > 0.5f) {
-                    launch {
-                        dragOffsetY.animateTo(
-                            targetValue = enterSlidePx * 2.2f,
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                        )
-                    }
-                }
-                exitJob.join()
-            }
-            onDismissFinished()
-        }
+    fun finishDismiss() {
+        if (dismissed) return
+        dismissed = true
+        onDismiss(entry.id)
     }
 
-    // Sonner 物理弹簧进场
-    LaunchedEffect(entry.id, reducedMotion) {
-        if (reducedMotion) {
-            enterProgress.animateTo(1f, tween(durationMillis = 120, easing = FastOutSlowInEasing))
-        } else {
-            enterProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 430f)
-            )
-        }
-    }
-
-    // 3.5 秒平滑倒计时圆环 + 到期自动优雅退场（拖拽中暂停自动消失）
+    // 3.5 秒平滑倒计时圆环，拖拽期间暂停，到期自动丝滑变回导航底栏
     LaunchedEffect(entry.id, reducedMotion) {
         if (reducedMotion) {
             delay(entry.durationMs)
-            while (isDragging && !isExiting) {
+            while (isDragging && !dismissed) {
                 delay(120L)
             }
-            dismissWithMotion()
+            finishDismiss()
         } else {
             countdownProgress.snapTo(1f)
             countdownProgress.animateTo(
@@ -270,171 +203,172 @@ private fun PickupUndoToastPill(
                     easing = LinearEasing
                 )
             )
-            while (isDragging && !isExiting) {
+            while (isDragging && !dismissed) {
                 delay(120L)
             }
-            dismissWithMotion()
+            finishDismiss()
         }
     }
 
-    // Sonner 叠层堆叠参数：后层微缩、微微上移并柔和降透明度
-    val stackScale by animateFloatAsState(
-        targetValue = (1f - stackDepth * 0.055f).coerceAtLeast(0.86f),
-        animationSpec = if (reducedMotion) tween(100) else spring(dampingRatio = 0.84f, stiffness = 420f),
-        label = "sonner_stack_scale"
-    )
-    val stackTranslateY by animateFloatAsState(
-        targetValue = -stackDepth * stackStepPx,
-        animationSpec = if (reducedMotion) tween(100) else spring(dampingRatio = 0.84f, stiffness = 420f),
-        label = "sonner_stack_offset_y"
-    )
-    val stackAlpha by animateFloatAsState(
-        targetValue = (1f - stackDepth * 0.22f).coerceAtLeast(0.45f),
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-        label = "sonner_stack_alpha"
-    )
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-            .zIndex((10 - stackDepth).toFloat())
-            .widthIn(min = 216.dp, max = 328.dp)
+    FloatingLiquidGlassSurface(
+        cornerRadius = AppleCorners.Pill,
+        elevation = 16.dp,
+        modifier = modifier
+            .height(64.dp)
             .graphicsLayer {
-                val p = enterProgress.value.coerceIn(0f, 1.08f)
-                val clamped = p.coerceIn(0f, 1f)
-                val dragFadeX = (1f - abs(dragOffsetX.value) / (swipeDismissXThresholdPx * 2.4f)).coerceIn(0.25f, 1f)
-                val dragFadeY = (1f - dragOffsetY.value.coerceAtLeast(0f) / (swipeDismissYThresholdPx * 2.4f)).coerceIn(0.25f, 1f)
-                val scale = (0.90f + 0.10f * p) * stackScale
-                scaleX = scale
-                scaleY = scale
+                val dragFadeX = (1f - abs(dragOffsetX.value) / (swipeDismissXThresholdPx * 2.2f)).coerceIn(0.35f, 1f)
+                val dragFadeY = (1f - dragOffsetY.value.coerceAtLeast(0f) / (swipeDismissYThresholdPx * 2.2f)).coerceIn(0.35f, 1f)
                 translationX = dragOffsetX.value
-                translationY = (1f - p) * enterSlidePx + stackTranslateY + dragOffsetY.value
-                alpha = clamped * stackAlpha * minOf(dragFadeX, dragFadeY)
-                transformOrigin = TransformOrigin(0.5f, 1f)
+                translationY = dragOffsetY.value
+                alpha = minOf(dragFadeX, dragFadeY)
             }
-            .pointerInput(entry.id, stackDepth) {
-                if (stackDepth != 0) return@pointerInput
-                detectDragGestures(
-                    onDragStart = { isDragging = true },
-                    onDragCancel = {
-                        isDragging = false
-                        coroutineScope.launch {
-                            launch { dragOffsetX.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 460f)) }
-                            launch { dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 460f)) }
-                        }
-                    },
-                    onDragEnd = {
-                        isDragging = false
-                        val dx = dragOffsetX.value
-                        val dy = dragOffsetY.value
-                        when {
-                            abs(dx) >= swipeDismissXThresholdPx -> dismissWithMotion(exitVelocityX = dx)
-                            dy >= swipeDismissYThresholdPx -> dismissWithMotion(exitVelocityY = dy)
-                            else -> coroutineScope.launch {
-                                launch { dragOffsetX.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 460f)) }
-                                launch { dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 460f)) }
-                            }
-                        }
-                    },
-                    onDrag = { change, dragAmount ->
-                        if (isExiting) return@detectDragGestures
-                        change.consume()
-                        coroutineScope.launch {
-                            dragOffsetX.snapTo(dragOffsetX.value + dragAmount.x)
-                            // 向下可自由滑走，向上轻微橡皮筋阻尼
-                            val nextY = dragOffsetY.value + dragAmount.y
-                            dragOffsetY.snapTo(if (nextY < 0f) nextY * 0.25f else nextY)
-                        }
-                    }
-                )
-            }
-            .liquidGlass(cornerRadius = AppleCorners.Pill)
-            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
     ) {
-        // 左侧绿色勾选圆环（带 3.5 秒平滑倒计时进度弧）
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(28.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(start = 14.dp, end = 8.dp)
         ) {
-            Box(
+            // 左侧状态与文案区承接下滑/横滑提前关闭手势，绝不干扰右侧「撤销」按钮点击
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .size(22.dp)
-                    .background(
-                        color = accentGreen.copy(alpha = if (isDark) 0.22f else 0.14f),
-                        shape = CircleShape
+                    .fillMaxHeight()
+                    .pointerInput(entry.id) {
+                        detectDragGestures(
+                            onDragStart = { isDragging = true },
+                            onDragCancel = {
+                                isDragging = false
+                                coroutineScope.launch {
+                                    launch { dragOffsetX.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 460f)) }
+                                    launch { dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 460f)) }
+                                }
+                            },
+                            onDragEnd = {
+                                isDragging = false
+                                val dx = dragOffsetX.value
+                                val dy = dragOffsetY.value
+                                if (abs(dx) >= swipeDismissXThresholdPx || dy >= swipeDismissYThresholdPx) {
+                                    finishDismiss()
+                                } else {
+                                    coroutineScope.launch {
+                                        launch { dragOffsetX.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 460f)) }
+                                        launch { dragOffsetY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 460f)) }
+                                    }
+                                }
+                            },
+                            onDrag = { change, dragAmount ->
+                                if (dismissed) return@detectDragGestures
+                                change.consume()
+                                coroutineScope.launch {
+                                    dragOffsetX.snapTo(dragOffsetX.value + dragAmount.x)
+                                    val nextY = dragOffsetY.value + dragAmount.y
+                                    dragOffsetY.snapTo(if (nextY < 0f) nextY * 0.25f else nextY)
+                                }
+                            }
+                        )
+                    }
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .background(
+                                color = accentGreen.copy(alpha = if (isDark) 0.24f else 0.14f),
+                                shape = CircleShape
+                            )
                     )
-            )
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokePx = 2.dp.toPx()
-                val inset = strokePx * 0.5f
-                val arcSize = Size(size.width - strokePx, size.height - strokePx)
-                drawArc(
-                    color = accentGreen.copy(alpha = if (isDark) 0.20f else 0.14f),
-                    startAngle = -90f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = accentGreen,
-                    startAngle = -90f,
-                    sweepAngle = 360f * countdownProgress.value.coerceIn(0f, 1f),
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokePx = 2.2.dp.toPx()
+                        val inset = strokePx * 0.5f
+                        val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                        drawArc(
+                            color = accentGreen.copy(alpha = if (isDark) 0.20f else 0.14f),
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = accentGreen,
+                            startAngle = -90f,
+                            sweepAngle = 360f * countdownProgress.value.coerceIn(0f, 1f),
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                        )
+                    }
+                    Icon(
+                        imageVector = AppIcons.Check,
+                        contentDescription = null,
+                        tint = accentGreen,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                RollingCounterText(
+                    count = entry.count,
+                    prefix = "已标为已取 ",
+                    suffix = " 件",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Icon(
-                imageVector = AppIcons.Check,
-                contentDescription = null,
-                tint = accentGreen,
-                modifier = Modifier.size(14.dp)
-            )
-        }
 
-        Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(4.dp))
 
-        Text(
-            text = entry.message,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Medium,
-                fontFeatureSettings = "tnum"
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        LiquidGlassCapsuleButton(
-            onClick = {
-                if (isExiting) return@LiquidGlassCapsuleButton
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                } else {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-                onUndo()
-                dismissWithMotion()
-            },
-            containerColor = MaterialTheme.colorScheme.primary,
-            borderColor = Color.Transparent,
-            height = 34.dp,
-            horizontalPadding = 14.dp
-        ) {
-            Text(
-                text = "撤销",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White,
-                softWrap = false,
-                maxLines = 1
-            )
+            // 右侧 48dp 高亮「撤销」胶囊（与批量确认按钮严格同高、同液态高光描边）
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(AppleCorners.PillShape)
+                    .background(
+                        brush = Brush.verticalGradient(
+                            listOf(primaryColor, primaryColor.copy(alpha = 0.88f))
+                        )
+                    )
+                    .border(
+                        width = 0.9.dp,
+                        color = Color.White.copy(alpha = 0.36f),
+                        shape = AppleCorners.PillShape
+                    )
+                    .appleBounceClick(pressedScale = 0.94f, role = Role.Button) {
+                        if (dismissed) return@appleBounceClick
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        } else {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        val idsToRestore = entry.itemIds
+                        finishDismiss()
+                        onUndo(idsToRestore)
+                    }
+                    .padding(horizontal = 20.dp)
+            ) {
+                Text(
+                    text = "撤销",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp
+                    ),
+                    color = Color.White,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

@@ -180,8 +180,8 @@ fun RawMessageDetailDialog(
     var codeInput by remember(item.id) { mutableStateOf(item.code) }
     var selectedStationNumber by remember(item.id) { mutableIntStateOf(item.stationNumber) }
     var productRemarkInput by remember(item.id) { mutableStateOf(item.productName) }
-    val initialManualSubLocation = remember(item.id, item.rawMessage) {
-        io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.extractManualSubLocation(item.rawMessage)
+    val initialManualSubLocation = remember(item.id, item.subLocation, item.rawMessage) {
+        io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.resolveManualSubLocation(item)
     }
     var subLocationInput by remember(item.id, initialManualSubLocation) {
         mutableStateOf(initialManualSubLocation)

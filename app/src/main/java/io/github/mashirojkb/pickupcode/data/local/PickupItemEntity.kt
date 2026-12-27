@@ -12,7 +12,9 @@ import androidx.room.PrimaryKey
     tableName = "pickup_items",
     indices = [
         Index(value = ["code", "station_number", "created_at"]),
-        Index(value = ["is_picked_up", "created_at"])
+        Index(value = ["is_picked_up", "created_at"]),
+        Index(value = ["normalized_code", "created_at"]),
+        Index(value = ["source_fingerprint"])
     ]
 )
 data class PickupItemEntity(
@@ -22,6 +24,10 @@ data class PickupItemEntity(
     @ColumnInfo(name = "code")
     val code: String,
 
+    /** 规范化大写去空白取件码（用于等值索引查找，消除 UPPER(code) 全表扫描） */
+    @ColumnInfo(name = "normalized_code", defaultValue = "")
+    val normalizedCode: String = code.trim().uppercase(),
+
     /** 1~100 代表自定义快递房编号；0 代表 ？待分类 */
     @ColumnInfo(name = "station_number")
     val stationNumber: Int = 0,
@@ -29,6 +35,10 @@ data class PickupItemEntity(
     /** 原始识别到的驿站/快递房文本 */
     @ColumnInfo(name = "station_raw_name")
     val stationRawName: String = "",
+
+    /** 独立存储的二级位置（柜体/货架/分区等），避免写回 raw_message 破坏去重 */
+    @ColumnInfo(name = "sub_location", defaultValue = "")
+    val subLocation: String = "",
 
     /** 预留字段（已不再展示快递品牌别名） */
     @ColumnInfo(name = "express_company")
@@ -53,6 +63,14 @@ data class PickupItemEntity(
     /** 短信发送方号码 */
     @ColumnInfo(name = "sender_or_package")
     val senderOrPackage: String = "",
+
+    /** 首次识别入库时的不可变原始取件码（用户修改取件码后仍可追踪来源） */
+    @ColumnInfo(name = "original_code", defaultValue = "")
+    val originalCode: String = "",
+
+    /** 不可变来源消息指纹（SHA-256 截断 32 位，用于防改码/合并/删历史后重扫复活） */
+    @ColumnInfo(name = "source_fingerprint", defaultValue = "")
+    val sourceFingerprint: String = "",
 
     /** 是否已确认取件（已取件记录永久保存在本地历史包裹中，自动扫描短信时跳过已取记录） */
     @ColumnInfo(name = "is_picked_up")
@@ -166,13 +184,6 @@ data class PickupItemEntity(
             return tokens
         }
 
-        /**
-         * 自然顺序比较两个取件码：
-         * - 逐段拆分数字段与字母段（忽略连字符、空白等分隔符）
-         * - 数字段按真实数值从小到大（如 2 < 11 < 100，支持任意长度无溢出）
-         * - 字母段按 A-Z 顺序（忽略大小写）
-         * - 同位置数字段排在字母段前（如 2-1-5 < 11-1-2 < A2-1-5 < A11-1-2 < B1-1-1）
-         */
         fun compareCodesNaturally(codeA: String, codeB: String): Int {
             val tokensA = tokenizeCodeForSort(codeA)
             val tokensB = tokenizeCodeForSort(codeB)
@@ -189,25 +200,14 @@ data class PickupItemEntity(
             return codeA.compareTo(codeB)
         }
 
-        /**
-         * 同一快递房内取件码按 A-Z 字母序与数字大小自然排序（11 > 2）
-         */
         val NaturalCodeComparator: Comparator<PickupItemEntity> = Comparator { a, b ->
             compareCodesNaturally(a.code, b.code)
         }
 
-        /**
-         * 按到站时间（收到短信的时间）从新到旧排序
-         */
         val ArrivalTimeComparator: Comparator<PickupItemEntity> =
             compareByDescending<PickupItemEntity> { it.createdAt }
                 .thenByDescending { it.id }
 
-        /**
-         * 根据用户设置的排序方式对同一快递房内的取件码进行排序：
-         * - NAME_ASC：按名称（A~Z + 数字大小，如 11 > 2）自然升序
-         * - ARRIVAL_TIME：按收到短信时间从新到旧
-         */
         fun sortItems(
             items: List<PickupItemEntity>,
             sortMode: PickupSortMode

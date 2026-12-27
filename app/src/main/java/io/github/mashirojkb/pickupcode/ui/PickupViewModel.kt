@@ -147,6 +147,25 @@ class PickupViewModel(
     }
 
     /**
+     * 按快照 ID 静默批量标记已取（供勾选确认/一键已取在退场动画结束后落库使用）
+     */
+    fun markItemIdsPickedUpSilent(itemIds: List<Long>): List<PickupItemEntity> {
+        if (itemIds.isEmpty()) return emptyList()
+        val idSet = itemIds.toSet()
+        val pendingById = itemsState.value.asSequence()
+            .filter { !it.isPickedUp && it.id in idSet }
+            .associateBy { it.id }
+        val itemsToConfirm = itemIds.mapNotNull { pendingById[it] }
+        _selectedItemIds.value = _selectedItemIds.value - idSet
+        if (itemsToConfirm.isEmpty()) return emptyList()
+        val idsToConfirm = itemsToConfirm.map { it.id }
+        viewModelScope.launch {
+            repository.confirmPickedUpBatch(idsToConfirm)
+        }
+        return itemsToConfirm
+    }
+
+    /**
      * 点击底部「确认已取」按钮：静默标记已取并返回本次核销条目列表（配套 Sonner 批量撤销浮窗）
      */
     fun confirmSelectedPickedUpSilent(): List<PickupItemEntity> {

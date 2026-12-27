@@ -3,7 +3,7 @@ package io.github.mashirojkb.pickupcode.ui.components
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -43,21 +44,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
@@ -85,6 +92,8 @@ import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import io.github.mashirojkb.pickupcode.util.OverdueAlertHelper
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -156,12 +165,18 @@ fun StationGroupCard(
     items: List<PickupItemEntity>,
     subLocationsByItemId: Map<Long, String> = emptyMap(),
     selectedItemIds: Set<Long>,
+    exitingItemIds: Set<Long> = emptySet(),
+    isClearingAllHomeParcels: Boolean = false,
+    bottomSpacing: Dp = 0.dp,
+    allowWholeCardRestoreAnim: Boolean = false,
     isShareSelectionMode: Boolean = false,
     isExpanded: Boolean = true,
     collapseEnabled: Boolean = true,
     showMarkAllAction: Boolean = true,
-    swipeToMarkPickedUpEnabled: Boolean = false,
-    isParentListScrolling: Boolean = false,
+    swipeToMarkPickedUpEnabled: Boolean = true,
+    parentScrollableState: ScrollableState? = null,
+    swipeController: SharedSwipeBoxController = rememberSharedSwipeBoxController(),
+    consumeRestoredEntrance: (Long) -> Boolean = { false },
     overdueAlertEnabled: Boolean = true,
     overdueAlertDays: Int = 3,
     onToggleExpand: () -> Unit = {},
@@ -180,7 +195,116 @@ fun StationGroupCard(
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val elder = LocalElderMode.current
+    val reducedMotion = rememberReducedMotionEnabled()
     val accentColor = stationAccentColor(stationNumber, isDark)
+    val latestOnQuickMarkSinglePickedUp by rememberUpdatedState(onQuickMarkSinglePickedUp)
+
+    // 记录本卡片首次挂载时自带的条目 ID 集合：
+    // 若整张卡片刚从空态（或整卡清空后）全新恢复挂载，这些随整卡一起出现的条目直接满高满不透明显示，
+    // 彻底避免新卡片刚出现的前两帧只有标题栏、下方全白板无包裹。
+    val initialMountedItemIds = remember(stationNumber) { items.map { it.id }.toSet() }
+    val playWholeCardRestore = remember(stationNumber) {
+        if (!allowWholeCardRestoreAnim) {
+            false
+        } else {
+            var anyRestored = false
+            for (it in items) {
+                if (consumeRestoredEntrance(it.id)) {
+                    anyRestored = true
+                }
+            }
+            anyRestored
+        }
+    }
+
+    // 整张快递房卡片统一退场 & 非空列表整卡撤销恢复控制器（覆盖左滑最后 1 件、勾选全清、「一键已取」三大清空入口）：
+    // 消除“内容先变白、光秃秃卡片壳滞留后再闪没”的割裂感，并让单卡撤销平滑展开让位告别单帧闪现。
+    val allItemsExitingExternal = items.isNotEmpty() && items.all { it.id in exitingItemIds }
+    var pendingSwipeExitItem by remember(stationNumber) { mutableStateOf<PickupItemEntity?>(null) }
+    val isWholeCardExiting = allItemsExitingExternal || pendingSwipeExitItem != null
+    val shouldAnimateCardRestore = playWholeCardRestore && !reducedMotion
+    var isCardRestoring by remember(stationNumber) { mutableStateOf(shouldAnimateCardRestore) }
+    val cardExitAlpha = remember(stationNumber) { Animatable(if (shouldAnimateCardRestore) 0f else 1f) }
+    val cardExitScale = remember(stationNumber) { Animatable(if (shouldAnimateCardRestore) 0.97f else 1f) }
+    val cardExitHeightProgress = remember(stationNumber) { Animatable(if (shouldAnimateCardRestore) 0f else 1f) }
+
+    // 仅当本次清空后首页仍有其他快递房卡片保留时，才折叠整卡高度并锁定下方卡片 1:1 紧贴上移；
+    // 若本次会清空全首页所有待取件（无论 1 张还是多张卡片全选清空），所有卡片一律原位微缩淡出、不压扁拉扯下方历史包裹卡片。
+    val shouldCollapseWholeCard = !isClearingAllHomeParcels
+    TrackListRowResizing(active = (isWholeCardExiting && shouldCollapseWholeCard) || isCardRestoring)
+
+    LaunchedEffect(stationNumber, isWholeCardExiting, isClearingAllHomeParcels, reducedMotion) {
+        if (isWholeCardExiting) {
+            isCardRestoring = false
+            // Alpha 在 130ms 内先彻底归零（早于高度步入最后 16dp 扣减区间），彻底避免末尾压盖与拖尾残影
+            val alphaDuration = if (reducedMotion) 80 else 130
+            val scaleDuration = if (reducedMotion) 80 else 150
+            val heightDuration = if (reducedMotion) 90 else 200
+            val alphaJob = launch {
+                cardExitAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = alphaDuration, easing = FastOutLinearInEasing)
+                )
+            }
+            val scaleJob = launch {
+                cardExitScale.animateTo(
+                    targetValue = 0.96f,
+                    animationSpec = tween(durationMillis = scaleDuration, easing = FastOutSlowInEasing)
+                )
+            }
+            val heightJob = if (shouldCollapseWholeCard) {
+                launch {
+                    cardExitHeightProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = heightDuration, easing = FastOutSlowInEasing)
+                    )
+                }
+            } else {
+                null
+            }
+            val itemToCommit = pendingSwipeExitItem
+            if (itemToCommit != null && shouldCollapseWholeCard) {
+                // 当卡片已彻底透明且剩余物理高度 <= 1.5%（视觉上已完全合拢）时提前提交 Room IO，
+                // 让异步落库耗时与动画最后不可见尾段重叠，彻底消灭 125~167ms 折叠后静止发呆空窗。
+                alphaJob.join()
+                snapshotFlow { cardExitHeightProgress.value }.first { it <= 0.015f }
+                latestOnQuickMarkSinglePickedUp(itemToCommit)
+                scaleJob.join()
+                heightJob?.join()
+            } else {
+                alphaJob.join()
+                scaleJob.join()
+                heightJob?.join()
+                itemToCommit?.let { latestOnQuickMarkSinglePickedUp(it) }
+            }
+        } else if (isCardRestoring) {
+            val heightJob = launch {
+                cardExitHeightProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.94f, stiffness = 440f)
+                )
+                isCardRestoring = false
+            }
+            snapshotFlow { cardExitHeightProgress.value }.first { it >= 0.62f }
+            launch {
+                cardExitAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 175, easing = LinearOutSlowInEasing)
+                )
+            }
+            launch {
+                cardExitScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 440f)
+                )
+            }
+            heightJob.join()
+        } else {
+            if (cardExitAlpha.value != 1f) cardExitAlpha.snapTo(1f)
+            if (cardExitScale.value != 1f) cardExitScale.snapTo(1f)
+            if (cardExitHeightProgress.value != 1f) cardExitHeightProgress.snapTo(1f)
+        }
+    }
     // 优先使用 HomeScreen 顶层托管的按快递房隔离 Animatable 状态，彻底免疫 LazyColumn 离屏回收与槽位复用导致的动画丢失
     val triangleRotationState = externalTriangleRotationState ?: animateFloatAsState(
         targetValue = if (isExpanded) 180f else 270f,
@@ -204,17 +328,59 @@ fun StationGroupCard(
     val countPillBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     val countPillFg = if (isDark) Color(0xFFD1D1D6) else Color(0xFF48484A)
 
-    Column(
+    // 几何级零跳变 & 恒定 16dp 裁切缓冲容器：
+    // 1. drawWithContent 必须在 layout 之前（外层），才能读取到 layout 报告的真实 totalHeight；
+    // 2. 布局高度按 (卡片净高 + bottomSpacing) * progress 计算，配合外层统一扣减 16dp 实现移出/插回 0px 跳变；
+    // 3. 折叠或单卡撤销展开过渡期间，底边画布精确裁切至 (totalHeight - bottomSpacing)，
+    //    始终在可见卡片底边与下方卡片（「历史包裹」或下一快递房）之间锁定精确 16dp 纯背景间隔，既不多裁底圆角也不产生 0px 贴边压盖。
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                val transform = computeStationElasticTransform(expandProgressState.value)
-                transformOrigin = TransformOrigin(0.5f, 0f)
-                scaleX = transform.cardSquishScaleX
-                scaleY = transform.cardSquishScaleY
+            .drawWithContent {
+                val progress = cardExitHeightProgress.value.coerceIn(0f, 1f)
+                if (progress < 0.999f) {
+                    val gapPx = bottomSpacing.toPx()
+                    val visibleBottom = (size.height - gapPx).coerceAtLeast(0f)
+                    clipRect(
+                        left = -size.width * 0.1f,
+                        top = -size.height * 0.1f,
+                        right = size.width * 1.1f,
+                        bottom = visibleBottom
+                    ) {
+                        this@drawWithContent.drawContent()
+                    }
+                } else {
+                    drawContent()
+                }
             }
-            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val gapPx = bottomSpacing.roundToPx()
+                val progress = cardExitHeightProgress.value.coerceIn(0f, 1f)
+                val totalHeight = if (progress >= 0.999f) {
+                    placeable.height + gapPx
+                } else {
+                    ((placeable.height + gapPx) * progress).roundToInt().coerceAtLeast(0)
+                }
+                layout(placeable.width, totalHeight) {
+                    placeable.placeRelative(0, 0)
+                }
+            }
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val transform = computeStationElasticTransform(expandProgressState.value)
+                    val exitScale = cardExitScale.value
+                    val exitAlpha = cardExitAlpha.value.coerceIn(0f, 1f)
+                    transformOrigin = if (isWholeCardExiting) TransformOrigin.Center else TransformOrigin(0.5f, 0f)
+                    scaleX = transform.cardSquishScaleX * exitScale
+                    scaleY = transform.cardSquishScaleY * exitScale
+                    alpha = exitAlpha
+                }
+                .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -472,14 +638,9 @@ fun StationGroupCard(
                     }
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 440f)
-                        )
-                        .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 8.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
+                    val isSingleItemStation = items.size == 1
                     items.forEach { item ->
                         key(item.id) {
                             val overdueDays = OverdueAlertHelper.computeOverdueDays(
@@ -491,20 +652,59 @@ fun StationGroupCard(
                                 item = item,
                                 subLocationPrefix = subLocationsByItemId[item.id].orEmpty(),
                                 isSelected = item.id in selectedItemIds,
+                                isExternalExiting = item.id in exitingItemIds,
+                                isAllItemsExitingInStation = allItemsExitingExternal,
                                 isShareSelectionMode = isShareSelectionMode,
                                 accentColor = accentColor,
                                 overdueDays = overdueDays,
-                                onToggleSelect = { onToggleSelectItem(item) },
-                                onLongPress = { onLongPressItem(item) },
-                                onClickMoreActions = { onClickMoreActions(item) },
-                                onClickProductRemark = { onClickProductRemark(item) },
+                                swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled && !elder.enabled && !isShareSelectionMode && !isWholeCardExiting,
+                                parentScrollableState = parentScrollableState,
+                                isLastItemInStation = isSingleItemStation,
+                                swipeController = swipeController,
+                                consumeRestoredEntrance = { consumeRestoredEntrance(item.id) },
+                                allowRowRestoreHeightAnim = item.id !in initialMountedItemIds,
+                                onToggleSelect = {
+                                    if (!isWholeCardExiting) {
+                                        swipeController.collapse()
+                                        onToggleSelectItem(item)
+                                    }
+                                },
+                                onLongPress = {
+                                    if (!isWholeCardExiting) {
+                                        swipeController.collapse()
+                                        onLongPressItem(item)
+                                    }
+                                },
+                                onClickMoreActions = {
+                                    if (!isWholeCardExiting) {
+                                        swipeController.collapse()
+                                        onClickMoreActions(item)
+                                    }
+                                },
+                                onClickProductRemark = {
+                                    if (!isWholeCardExiting) {
+                                        swipeController.collapse()
+                                        onClickProductRemark(item)
+                                    }
+                                },
                                 onQuickMarkPickedUp = { onQuickMarkSinglePickedUp(item) },
+                                onRequestWholeCardExit = if (isSingleItemStation) {
+                                    if (isClearingAllHomeParcels) {
+                                        // 全首页最后 1 张单件卡片左滑满绿后，立即交由 HomeScreen AnimatedContent 统一微缩淡净再进空态，零二次淡出
+                                        { latestOnQuickMarkSinglePickedUp(item) }
+                                    } else {
+                                        { pendingSwipeExitItem = item }
+                                    }
+                                } else {
+                                    null
+                                },
                                 onMoveToStation = { onMoveUnclassifiedItem(item) }
                             )
                         }
                     }
                 }
             }
+        }
         }
     }
 }
@@ -519,14 +719,23 @@ fun PickupItemCard(
     item: PickupItemEntity,
     subLocationPrefix: String = "",
     isSelected: Boolean,
+    isExternalExiting: Boolean = false,
+    isAllItemsExitingInStation: Boolean = false,
     isShareSelectionMode: Boolean = false,
     accentColor: Color,
     overdueDays: Int = 0,
+    swipeToMarkPickedUpEnabled: Boolean = false,
+    parentScrollableState: ScrollableState? = null,
+    isLastItemInStation: Boolean = false,
+    swipeController: SharedSwipeBoxController = rememberSharedSwipeBoxController(),
+    consumeRestoredEntrance: () -> Boolean = { false },
+    allowRowRestoreHeightAnim: Boolean = true,
     onToggleSelect: () -> Unit,
     onLongPress: () -> Unit,
     onClickMoreActions: () -> Unit,
     onClickProductRemark: () -> Unit,
     onQuickMarkPickedUp: () -> Unit = {},
+    onRequestWholeCardExit: (() -> Unit)? = null,
     onMoveToStation: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -822,7 +1031,62 @@ fun PickupItemCard(
         }
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        rowContent()
+    val cardSurfaceColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+
+    // 统一固定每行垂直边距（不再随 isLastInStation 动态跳变），彻底消除左滑已取最底部包裹时上一行高度突增导致的跳动，
+    // 同时保持无分隔线通透排版与绿幕贴合 22dp 外卡底部圆角
+    val rowForeground: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(cardSurfaceColor)
+                .padding(
+                    start = 8.dp,
+                    end = 8.dp,
+                    top = 3.dp,
+                    bottom = 5.dp
+                )
+        ) {
+            rowContent()
+        }
+    }
+
+    CupertinoDismissibleSwipeRow(
+        itemKey = item.id,
+        sharedController = swipeController,
+        scrollableState = parentScrollableState,
+        isLastItemInStation = isLastItemInStation,
+        swipeEnabled = swipeToMarkPickedUpEnabled,
+        isExternalExiting = isExternalExiting,
+        isAllItemsExitingInStation = isAllItemsExitingInStation,
+        actionLabel = "已取",
+        actionColor = doneGreen,
+        actionIcon = {
+            Icon(
+                imageVector = AppIcons.Check,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        actionLabelContent = {
+            Text(
+                text = "已取",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp
+                ),
+                color = Color.White,
+                softWrap = false,
+                maxLines = 1
+            )
+        },
+        onDismissed = onQuickMarkPickedUp,
+        onRequestWholeCardExit = onRequestWholeCardExit,
+        consumeRestoredEntrance = consumeRestoredEntrance,
+        allowRowRestoreHeightAnim = allowRowRestoreHeightAnim,
+        modifier = modifier
+    ) {
+        rowForeground()
     }
 }

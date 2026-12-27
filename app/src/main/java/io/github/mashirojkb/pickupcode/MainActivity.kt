@@ -62,7 +62,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import io.github.mashirojkb.pickupcode.ui.components.PickupUndoToasterHost
 import io.github.mashirojkb.pickupcode.ui.components.rememberPickupUndoToasterState
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
@@ -540,26 +539,92 @@ fun PickupMainApp(
     var activeLongPressItem by remember { mutableStateOf<PickupItemEntity?>(null) }
     var activeMoveUnclassifiedItems by remember { mutableStateOf<List<PickupItemEntity>?>(null) }
     val undoToaster = rememberPickupUndoToasterState()
+    LaunchedEffect(currentTab, isShareSelectionMode, activeSettingsSubPage, showAppIconPickerScreen) {
+        if (currentTab != AppTab.HOME || isShareSelectionMode || activeSettingsSubPage != null || showAppIconPickerScreen) {
+            undoToaster.dismissAll()
+        }
+    }
+    var batchExitingItemIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var batchExitJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val reducedMotionEnabled = io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled()
+
+    val triggerUndoRestore: (List<Long>) -> Unit = { ids ->
+        // 若用户在退场动画尚未落库的 ~200ms 窗口内秒点撤销，直接取消待落库任务并立即恢复界面，零竞态
+        val idSet = ids.toSet()
+        val inFlightCancelled = batchExitingItemIds.any { it in idSet }
+        if (inFlightCancelled) {
+            batchExitJob?.cancel()
+            batchExitJob = null
+            batchExitingItemIds = batchExitingItemIds - idSet
+        }
+        undoToaster.markRestoredForEntrance(ids)
+        viewModel.undoPickedUpBatchSilent(ids)
+    }
     val triggerQuickMarkWithUndo: (PickupItemEntity) -> Unit = { target ->
         viewModel.quickMarkSingleItemPickedUpSilent(target)
         undoToaster.showPickupUndo(itemIds = listOf(target.id))
     }
     val triggerBatchConfirmWithUndo: () -> Unit = {
-        val confirmed = viewModel.confirmSelectedPickedUpSilent()
-        if (confirmed.isNotEmpty()) {
-            undoToaster.showPickupUndo(itemIds = confirmed.map { it.id })
+        val targetIds = selectedItemIds.filter { it !in batchExitingItemIds }
+        if (targetIds.isNotEmpty() && batchExitJob?.isActive != true) {
+            val targetIdSet = targetIds.toSet()
+            val activePending = items.filter { !it.isPickedUp }
+            val clearingAllPending = activePending.isNotEmpty() && activePending.all { it.id in targetIdSet }
+            // 点击瞬间立即退出多选态并切换底栏撤销胶囊（零 200ms 延迟感，杜绝退出错数「已选 2 / 2 件」与底栏撞车）
+            viewModel.clearSelection()
+            undoToaster.showPickupUndo(itemIds = targetIds)
+            if (clearingAllPending) {
+                // 清空全首页全部待取件时，直接提交状态交由 HomeScreen 唯一的 AnimatedContent(clip=true, 先退后进) 统一编排，
+                // 彻底消除挂钟 delay 与动画时钟赛跑导致的旧双卡与空态叠影及压边穿模。
+                viewModel.markItemIdsPickedUpSilent(targetIds)
+            } else {
+                batchExitingItemIds = targetIdSet
+                batchExitJob = coroutineScope.launch {
+                    try {
+                        val waitMs = if (reducedMotionEnabled) 90L else 200L
+                        kotlinx.coroutines.delay(waitMs)
+                        viewModel.markItemIdsPickedUpSilent(targetIds)
+                    } finally {
+                        batchExitingItemIds = emptySet()
+                    }
+                }
+            }
         }
     }
     val triggerStationMarkAllWithUndo: (String, List<PickupItemEntity>) -> Unit = { _, stationItems ->
-        val confirmed = viewModel.markStationItemsPickedUpSilent(stationItems)
-        if (confirmed.isNotEmpty()) {
-            undoToaster.showPickupUndo(itemIds = confirmed.map { it.id })
+        val targetIds = stationItems.map { it.id }.filter { it !in batchExitingItemIds }
+        if (targetIds.isNotEmpty() && batchExitJob?.isActive != true) {
+            val targetIdSet = targetIds.toSet()
+            val activePending = items.filter { !it.isPickedUp }
+            val clearingAllPending = activePending.isNotEmpty() && activePending.all { it.id in targetIdSet }
+            if (selectedItemIds.isNotEmpty()) {
+                viewModel.clearSelection()
+            }
+            undoToaster.showPickupUndo(itemIds = targetIds)
+            if (clearingAllPending) {
+                viewModel.markItemIdsPickedUpSilent(targetIds)
+            } else {
+                batchExitingItemIds = targetIdSet
+                batchExitJob = coroutineScope.launch {
+                    try {
+                        val waitMs = if (reducedMotionEnabled) 90L else 200L
+                        kotlinx.coroutines.delay(waitMs)
+                        viewModel.markItemIdsPickedUpSilent(targetIds)
+                    } finally {
+                        batchExitingItemIds = emptySet()
+                    }
+                }
+            }
         }
     }
     var showAddOrPasteDialog by remember { mutableStateOf(false) }
     var quickAddTargetStation by remember { mutableStateOf<Int?>(null) }
     var pendingOcrTargetStation by remember { mutableStateOf<Int?>(null) }
     var showStationCountSetupDialog by remember { mutableStateOf(false) }
+    var pendingBackupRestorePreview by remember {
+        mutableStateOf<io.github.mashirojkb.pickupcode.data.backup.BackupRestorePreview?>(null)
+    }
+    var isApplyingBackupRestore by remember { mutableStateOf(false) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -568,7 +633,7 @@ fun PickupMainApp(
             coroutineScope.launch {
                 val res = LocalBackupManager.exportToUri(context, targetUri)
                 res.onSuccess { summary ->
-                    viewModel.showToast("已导出备份：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则")
+                    viewModel.showToast("已导出备份：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则（含短信原文，请妥善保存）")
                 }.onFailure { err ->
                     viewModel.showToast("导出失败：${err.message ?: "请重试"}")
                 }
@@ -581,11 +646,9 @@ fun PickupMainApp(
     ) { sourceUri ->
         if (sourceUri != null) {
             coroutineScope.launch {
-                val res = LocalBackupManager.importFromUri(context, sourceUri)
-                res.onSuccess { summary ->
-                    activeAppIconStyle = AppIconManager.getPendingIconSwitch()?.target
-                    ?: AppIconManager.getActiveIconStyle(context)
-                    viewModel.showToast("恢复完成：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则")
+                val previewRes = LocalBackupManager.previewFromUri(context, sourceUri)
+                previewRes.onSuccess { preview ->
+                    pendingBackupRestorePreview = preview
                 }.onFailure { err ->
                     viewModel.showToast("恢复失败：${err.message ?: "备份文件无效"}")
                 }
@@ -1443,6 +1506,7 @@ fun PickupMainApp(
                                                 homeSectionOrder = settings.homeSectionOrder,
                                                 isDataReady = isItemsLoaded && isSettingsLoaded,
                                                 selectedItemIds = selectedItemIds,
+                                                exitingItemIds = batchExitingItemIds,
                                                 isShareSelectionMode = isShareSelectionMode,
                                                 shareSelectedIds = shareSelectedIds,
                                                 showCainiaoAppIdentityBanner = settings.showCainiaoAppIdentityBanner,
@@ -1514,6 +1578,7 @@ fun PickupMainApp(
                                                 onClickMoreActions = { activeDetailItem = it },
                                                 onClickProductRemark = { activeEditProductItem = it },
                                                 onQuickMarkSinglePickedUp = triggerQuickMarkWithUndo,
+                                                consumeRestoredEntrance = undoToaster::consumeRestoredEntrance,
                                                 onMarkStationAllPickedUp = triggerStationMarkAllWithUndo,
                                                 onMoveUnclassifiedItems = { activeMoveUnclassifiedItems = it },
                                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
@@ -1546,6 +1611,7 @@ fun PickupMainApp(
                     currentTab = currentTab,
                     selectedCount = activeSelectedCount,
                     isShareSelectionMode = isShareSelectionMode,
+                    undoEntry = undoToaster.activeEntry,
                     christmasThemeEnabled = settings.christmasThemeEnabled,
                     onSelectTab = navigateToTab,
                     onReselectTab = { tab ->
@@ -1563,6 +1629,8 @@ fun PickupMainApp(
                     },
                     onConfirmPickedUp = triggerBatchConfirmWithUndo,
                     onDeleteSelected = viewModel::deleteSelectedItems,
+                    onUndoPickedUp = triggerUndoRestore,
+                    onDismissUndo = undoToaster::dismiss,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
@@ -1881,13 +1949,6 @@ fun PickupMainApp(
             }
         }
 
-        // 层级 2.6：首页统一 Sonner 液态玻璃撤销浮窗（覆盖勾选确认已取、快递房一键已取、长按已取与长辈模式大按钮）
-        PickupUndoToasterHost(
-            toaster = undoToaster,
-            visible = activeSettingsSubPage == null && !showAppIconPickerScreen,
-            onUndoItems = viewModel::undoPickedUpBatchSilent
-        )
-
         // 层级 3：同窗口 120Hz 弹窗覆盖层（借鉴 Miuix OverlayDialog，零独立窗口黑幕闪烁）
         DialogOverlayHost(hostState = dialogOverlayHost)
     }
@@ -2014,6 +2075,41 @@ fun PickupMainApp(
     }
 
     // 4.5 局部裁切截图无驿站名时的目标快递房确认弹窗（支持全部统一或逐条指定）
+    val backupPreview = pendingBackupRestorePreview
+    if (backupPreview != null) {
+        io.github.mashirojkb.pickupcode.ui.components.BackupRestoreConfirmDialog(
+            preview = backupPreview,
+            isRestoring = isApplyingBackupRestore,
+            onDismiss = {
+                if (!isApplyingBackupRestore) {
+                    pendingBackupRestorePreview = null
+                }
+            },
+            onConfirm = {
+                if (isApplyingBackupRestore) return@BackupRestoreConfirmDialog
+                isApplyingBackupRestore = true
+                coroutineScope.launch {
+                    val res = LocalBackupManager.applyRestorePayload(context, backupPreview.payload)
+                    isApplyingBackupRestore = false
+                    pendingBackupRestorePreview = null
+                    res.onSuccess { summary ->
+                        activeAppIconStyle = AppIconManager.getPendingIconSwitch()?.target
+                            ?: AppIconManager.getActiveIconStyle(context)
+                        if (summary.refreshWarnings.isEmpty()) {
+                            viewModel.showToast("恢复完成：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则")
+                        } else {
+                            viewModel.showToast(
+                                "数据已恢复（${summary.itemCount} 条包裹），但${summary.refreshWarnings.joinToString("、")}，可稍后重试"
+                            )
+                        }
+                    }.onFailure { err ->
+                        viewModel.showToast("恢复失败：${err.message ?: "已保留原数据"}")
+                    }
+                }
+            }
+        )
+    }
+
     val screenshotAssign = pendingScreenshotAssign
     if (screenshotAssign != null) {
         ScreenshotStationAssignDialog(
@@ -2167,7 +2263,10 @@ fun PickupMainApp(
             pickedUpItems = pickedUpItems,
             stationRules = settings.stationRules,
             onDismiss = { showPickedUpHistoryDialog = false },
-            onRestoreItem = viewModel::restorePickedUpItem,
+            onRestoreItem = { item ->
+                undoToaster.markRestoredForEntrance(listOf(item.id))
+                viewModel.restorePickedUpItem(item)
+            },
             onDeleteItem = viewModel::deleteItem,
             onClearAllHistory = viewModel::clearAllPickedUpHistory
         )
