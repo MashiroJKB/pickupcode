@@ -11,8 +11,11 @@ import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.parser.ParsedPickupResult
+import io.github.mashirojkb.pickupcode.data.repository.AllTimeSmsScanResult
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
 import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -28,6 +31,15 @@ data class PendingScreenshotAssignState(
     val items: List<ParsedPickupResult>,
     val sourceImageUri: Uri,
     val tempFilePath: String? = null
+)
+
+data class AllTimeSmsScanUiState(
+    val isScanning: Boolean = false,
+    val scannedMessages: Int = 0,
+    val totalMessages: Int = 0,
+    val addedHistoryCount: Int = 0,
+    val addedPendingCount: Int = 0,
+    val finishedResult: AllTimeSmsScanResult? = null
 )
 
 class PickupViewModel(
@@ -82,6 +94,10 @@ class PickupViewModel(
 
     private var isSmsScanRunning: Boolean = false
     private var lastSmsScanCompletedAtMs: Long = 0L
+
+    private val _allTimeSmsScanState = MutableStateFlow(AllTimeSmsScanUiState())
+    val allTimeSmsScanState: StateFlow<AllTimeSmsScanUiState> = _allTimeSmsScanState.asStateFlow()
+    private var allTimeSmsScanJob: Job? = null
 
     fun showToast(message: String) {
         if (message.isNotBlank()) {
@@ -358,6 +374,69 @@ class PickupViewModel(
                 )
             }
         }
+    }
+
+    /**
+     * 扫描手机内所有时间的历史短信（7 天前归入历史包裹，近 7 天放入待取，不自动新建快递房）
+     */
+    fun startAllTimeSmsScan(context: Context, includeDismissed: Boolean) {
+        if (_allTimeSmsScanState.value.isScanning) return
+        val appContext = context.applicationContext
+        _allTimeSmsScanState.value = AllTimeSmsScanUiState(isScanning = true)
+        allTimeSmsScanJob = viewModelScope.launch {
+            try {
+                val result = repository.scanAllTimeSmsInbox(
+                    context = appContext,
+                    includeDismissed = includeDismissed,
+                    onProgress = { progress ->
+                        _allTimeSmsScanState.value = AllTimeSmsScanUiState(
+                            isScanning = true,
+                            scannedMessages = progress.scannedMessages,
+                            totalMessages = progress.totalMessages,
+                            addedHistoryCount = progress.addedHistoryCount,
+                            addedPendingCount = progress.addedPendingCount,
+                            finishedResult = null
+                        )
+                    }
+                )
+                if (result.permissionDenied) {
+                    _allTimeSmsScanState.value = AllTimeSmsScanUiState()
+                    showToast("请先授予读取短信权限")
+                    return@launch
+                }
+                if (result.totalAdded > 0) {
+                    io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
+                }
+                _allTimeSmsScanState.value = AllTimeSmsScanUiState(
+                    isScanning = false,
+                    scannedMessages = result.scannedMessages,
+                    totalMessages = result.totalMessages,
+                    addedHistoryCount = result.addedHistoryCount,
+                    addedPendingCount = result.addedPendingCount,
+                    finishedResult = result
+                )
+            } catch (e: CancellationException) {
+                _allTimeSmsScanState.value = AllTimeSmsScanUiState()
+                throw e
+            } catch (_: Exception) {
+                _allTimeSmsScanState.value = AllTimeSmsScanUiState()
+                showToast("历史短信扫描失败，请稍后重试")
+            } finally {
+                allTimeSmsScanJob = null
+            }
+        }
+    }
+
+    fun cancelAllTimeSmsScan() {
+        val job = allTimeSmsScanJob
+        allTimeSmsScanJob = null
+        job?.cancel()
+        _allTimeSmsScanState.value = AllTimeSmsScanUiState()
+    }
+
+    fun dismissAllTimeSmsScanResult() {
+        if (_allTimeSmsScanState.value.isScanning) return
+        _allTimeSmsScanState.value = AllTimeSmsScanUiState()
     }
 
     /**

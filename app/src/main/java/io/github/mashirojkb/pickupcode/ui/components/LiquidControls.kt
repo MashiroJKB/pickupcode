@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -49,7 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -805,4 +809,130 @@ fun LiquidSwitch(
             cornerRadius = CornerRadius(thumbRadius, thumbRadius)
         )
     }
+}
+
+/**
+ * Apple HIG 极简细轨液态进度条（参考 compose-miuix-ui/miuix ProgressIndicator 零重组绘制）：
+ * - 彻底去除 Material 3 尾部停顿圆点，采用纯净 5dp 全胶囊细轨；
+ * - 确定态进度经临界阻尼弹簧平滑追赶，并叠加低对比度流动柔光，传达持续进行感（Apple HIG progress-indicators.md）；
+ * - 不确定态（progress == null）采用平滑 45% 胶囊穿越动画，与确定态保持同轨道形态零跳变。
+ */
+@Composable
+fun AppleLinearProgressBar(
+    progress: Float?,
+    accentColor: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 5.dp
+) {
+    val reducedMotion = io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled()
+    val targetFraction = progress?.coerceIn(0f, 1f) ?: 0f
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = if (reducedMotion) {
+            tween(durationMillis = 120)
+        } else {
+            spring(
+                dampingRatio = 0.92f,
+                stiffness = 220f,
+                visibilityThreshold = 0.001f
+            )
+        },
+        label = "apple_linear_progress_fraction"
+    )
+
+    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(
+        label = "apple_linear_progress_flow"
+    )
+    val indeterminatePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(
+                durationMillis = 1250,
+                easing = androidx.compose.animation.core.LinearEasing
+            ),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "apple_linear_progress_indeterminate"
+    )
+    val shimmerPhase by infiniteTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(
+                durationMillis = 1650,
+                easing = FastOutSlowInEasing
+            ),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+        ),
+        label = "apple_linear_progress_shimmer"
+    )
+
+    val isIndeterminate = progress == null
+    Spacer(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(AppleCorners.PillShape)
+            .semantics {
+                progressBarRangeInfo = if (isIndeterminate) {
+                    androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate
+                } else {
+                    androidx.compose.ui.semantics.ProgressBarRangeInfo(targetFraction, 0f..1f)
+                }
+            }
+            .drawBehind {
+                val radius = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                drawRoundRect(
+                    color = trackColor,
+                    cornerRadius = radius
+                )
+                if (isIndeterminate) {
+                    val segFraction = 0.42f
+                    val segWidth = size.width * segFraction
+                    val travel = size.width + segWidth
+                    val left = -segWidth + travel * indeterminatePhase
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(left, 0f),
+                        size = Size(segWidth, size.height),
+                        cornerRadius = radius
+                    )
+                } else {
+                    val p = animatedFraction.coerceIn(0f, 1f)
+                    val fillWidth = if (p <= 0.001f) {
+                        0f
+                    } else {
+                        (size.height + (size.width - size.height) * p).coerceAtMost(size.width)
+                    }
+                    if (fillWidth > 0f) {
+                        drawRoundRect(
+                            color = accentColor,
+                            topLeft = Offset.Zero,
+                            size = Size(fillWidth, size.height),
+                            cornerRadius = radius
+                        )
+                        if (!reducedMotion && p in 0.02f..0.995f) {
+                            val glowHalf = (size.width * 0.16f).coerceAtLeast(size.height * 3f)
+                            val centerX = fillWidth * shimmerPhase
+                            drawRoundRect(
+                                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.36f),
+                                        Color.Transparent
+                                    ),
+                                    startX = centerX - glowHalf,
+                                    endX = centerX + glowHalf
+                                ),
+                                topLeft = Offset.Zero,
+                                size = Size(fillWidth, size.height),
+                                cornerRadius = radius
+                            )
+                        }
+                    }
+                }
+            }
+    )
 }

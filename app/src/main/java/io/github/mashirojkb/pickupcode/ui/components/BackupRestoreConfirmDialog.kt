@@ -46,7 +46,10 @@ fun BackupRestoreConfirmDialog(
     val willClearRules = preview.currentRuleCount > 0 && preview.backupRuleCount == 0
     val hasClearRisk = willClearPending || willClearPickedUp || willClearRules
 
-    SpringGlassDialog(onDismissRequest = { if (!isRestoring) onDismiss() }) {
+    SpringGlassDialog(
+        onDismissRequest = { if (!isRestoring) onDismiss() },
+        dismissEnabled = !isRestoring
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "确认覆盖恢复备份",

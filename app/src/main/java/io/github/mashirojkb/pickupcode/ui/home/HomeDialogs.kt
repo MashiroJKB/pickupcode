@@ -14,10 +14,31 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.util.lerp
+import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlin.math.abs
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -251,30 +272,40 @@ fun DialogOverlayHost(
 }
 
 /**
- * 严格对齐 compose-miuix-ui/miuix（DialogMotion.Glass）的 HyperOS 液态玻璃弹窗多通道物理动效参数：
- * 缩放+轻浮（Folme 物理弹簧）、面板透明（167ms easeOutSine / 112ms 反向 easeInSine）与冷雾遮罩独立解耦驱动。
+ * 严格对齐 compose-miuix-ui/miuix（DialogMotion.Glass + BottomSheetContentLayout）的底部悬浮液态玻璃动效参数：
+ * - 进场：0.84 / 0.30s 物理弹簧从底部滑起，遮罩 115ms 线性同步渐显；
+ * - 退场：0.97 / 0.33s 柔和弹簧落回屏幕下方，遮罩与景深平滑退净；
+ * - 回弹：松手未达关闭阈值时以临界阻尼物理弹簧回弹至原位。
  */
-internal val DIALOG_ENTER_SCALE_SPRING = folmeSpringSpec(
+internal val DIALOG_SHEET_ENTER_SPRING = folmeSpringSpec(
     damping = 0.84f,
     response = 0.30f,
     visibilityThreshold = 0.001f
 )
-internal val DIALOG_EXIT_SCALE_SPRING = folmeSpringSpec(
+internal val DIALOG_SHEET_EXIT_SPRING = folmeSpringSpec(
     damping = 0.97f,
-    response = 0.30f,
+    response = 0.33f,
     visibilityThreshold = 0.001f
 )
+internal val DIALOG_SHEET_SETTLE_SPRING = folmeSpringSpec(
+    damping = 0.92f,
+    response = 0.28f,
+    visibilityThreshold = 0.5f
+)
+internal val DIALOG_ENTER_SCALE_SPRING = DIALOG_SHEET_ENTER_SPRING
+internal val DIALOG_EXIT_SCALE_SPRING = DIALOG_SHEET_EXIT_SPRING
 internal val DIALOG_GLASS_FADE_IN_EASING: Easing = CubicBezierEasing(0.39f, 0.575f, 0.565f, 1f)
 internal val DIALOG_GLASS_FADE_OUT_EASING: Easing = Easing { fraction ->
     1f - DIALOG_GLASS_FADE_IN_EASING.transform(1f - fraction)
 }
 
 /**
- * 全局统一的屏幕正中心液态玻璃弹窗容器：
+ * 全局统一的底部悬浮液态玻璃卡片弹窗容器（参考 compose-miuix-ui/miuix + Apple HIG Sheets）：
  * 1. 优先挂载于同窗口 LocalDialogOverlayHost（零独立 DialogWindow 黑幕闪屏与系统动画打架）；
- * 2. 借鉴 miuix DialogMotion.Glass 将缩放/轻浮、面板显隐与冷雾遮罩三通道分离驱动；
- * 3. 所有动画值均仅在 drawBehind / graphicsLayer 绘制阶段读取，进退场全程 120Hz 零重组；
- * 4. 退场时自动收起软键盘，遮罩点击、系统返回键与按钮关闭均经统一 SpringDialogScope 丝滑退场。
+ * 2. 底部悬浮四周全圆角卡片，单手更易触达，顶部带按压微弹 iOS 拖条；
+ * 3. 完整复刻 miuix NestedScrollConnection：内部列表滚到顶前绝不抢手势，到顶后继续下拉丝滑无缝关闭，
+ *    上拉或不可关闭态（dismissEnabled=false）自动施加 0.1x 阻尼橡皮筋回弹；
+ * 4. 全部动画值仅在 drawBehind / graphicsLayer 绘制阶段读取，120Hz 零重组且遵循系统减弱动画。
  */
 @Composable
 fun SpringGlassDialog(
@@ -337,44 +368,104 @@ private fun SpringGlassDialogBody(
     content: @Composable SpringDialogScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val reducedMotion = rememberReducedMotionEnabled()
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
-    val scale = remember { Animatable(1.07f) }
+
+    val enterProgress = remember { Animatable(0f, visibilityThreshold = 0.001f) }
     val panelAlpha = remember { Animatable(0f) }
     val scrimAlpha = remember { Animatable(0f) }
+    val dragOffsetY = remember { Animatable(0f) }
+    val dragSnapChannel = remember { Channel<Float>(capacity = Channel.CONFLATED) }
+    val sheetHeightPx = remember { mutableIntStateOf(0) }
+    val settlingJob = remember { mutableStateOf<Job?>(null) }
     var isDismissing by remember { mutableStateOf(false) }
 
+    val fallbackSlideDistancePx = with(density) { 280.dp.toPx() }
+    val bottomClearancePx = with(density) { 28.dp.toPx() }
+    val dismissDistanceCapPx = with(density) { 140.dp.toPx() }
+    val dismissVelocityThresholdPx = with(density) { 800.dp.toPx() }
+
+    fun currentTravelDistancePx(): Float {
+        val measured = sheetHeightPx.intValue.toFloat()
+        return if (measured > 0f) {
+            (measured + bottomClearancePx).coerceAtLeast(fallbackSlideDistancePx * 0.65f)
+        } else {
+            fallbackSlideDistancePx
+        }
+    }
+
+    fun computeEffectiveDepth(): Float {
+        val travel = currentTravelDistancePx()
+        val dragFactor = if (dragOffsetY.value > 0f) {
+            (1f - (dragOffsetY.value / travel).coerceIn(0f, 1f))
+        } else {
+            1f
+        }
+        return (scrimAlpha.value * dragFactor).coerceIn(0f, 1f)
+    }
+
+    LaunchedEffect(dragOffsetY) {
+        for (target in dragSnapChannel) {
+            if (!isDismissing) {
+                dragOffsetY.snapTo(target)
+                onDepthProgressChanged(computeEffectiveDepth())
+            }
+        }
+    }
+
     val triggerDismiss: ((() -> Unit)?) -> Unit = { afterDismiss ->
-        if (latestDismissEnabled() && !isDismissing) {
+        val allowNow = latestDismissEnabled() || afterDismiss != null
+        if (allowNow && !isDismissing) {
             isDismissing = true
+            settlingJob.value?.cancel()
             keyboardController?.hide()
             scope.launch {
                 try {
                     coroutineScope {
-                        launch {
-                            scale.animateTo(
-                                targetValue = 0.93f,
-                                animationSpec = DIALOG_EXIT_SCALE_SPRING
-                            )
-                        }
-                        launch {
-                            panelAlpha.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(
-                                    durationMillis = 110,
-                                    easing = DIALOG_GLASS_FADE_OUT_EASING
+                        if (reducedMotion) {
+                            launch {
+                                panelAlpha.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(durationMillis = 100, easing = LinearEasing)
                                 )
-                            )
-                        }
-                        launch {
-                            scrimAlpha.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(
-                                    durationMillis = 125,
-                                    easing = DIALOG_GLASS_FADE_OUT_EASING
+                            }
+                            launch {
+                                scrimAlpha.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(durationMillis = 100, easing = LinearEasing)
+                                ) {
+                                    onDepthProgressChanged(computeEffectiveDepth())
+                                }
+                            }
+                        } else {
+                            launch {
+                                enterProgress.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = DIALOG_SHEET_EXIT_SPRING
                                 )
-                            ) {
-                                onDepthProgressChanged(value)
+                            }
+                            launch {
+                                panelAlpha.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = 135,
+                                        easing = DIALOG_GLASS_FADE_OUT_EASING
+                                    )
+                                )
+                            }
+                            launch {
+                                scrimAlpha.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = 150,
+                                        easing = DIALOG_GLASS_FADE_OUT_EASING
+                                    )
+                                ) {
+                                    onDepthProgressChanged(computeEffectiveDepth())
+                                }
                             }
                         }
                     }
@@ -382,6 +473,147 @@ private fun SpringGlassDialogBody(
                     onDepthProgressChanged(0f)
                     afterDismiss?.invoke()
                     latestOnDismiss()
+                }
+            }
+        }
+    }
+
+    fun applyDragDelta(delta: Float): Float {
+        val current = dragOffsetY.value
+        val allowDismiss = latestDismissEnabled()
+        val candidate = current + delta
+        val next = when {
+            candidate < 0f -> (current + delta * 0.10f).coerceAtMost(0f)
+            !allowDismiss && delta > 0f -> (current + delta * 0.10f).coerceAtLeast(0f)
+            else -> candidate.coerceAtLeast(0f)
+        }
+        dragSnapChannel.trySend(next)
+        return next
+    }
+
+    fun settleDrag(velocityY: Float) {
+        if (isDismissing) return
+        settlingJob.value?.cancel()
+        val allowDismiss = latestDismissEnabled()
+        val currentOffset = dragOffsetY.value
+        val travel = currentTravelDistancePx()
+        val distanceThreshold = minOf(dismissDistanceCapPx, travel * 0.34f).coerceAtLeast(64f)
+        val shouldDismiss = allowDismiss && (
+            velocityY > dismissVelocityThresholdPx ||
+                (currentOffset > distanceThreshold && velocityY > -dismissVelocityThresholdPx)
+            )
+        if (shouldDismiss) {
+            isDismissing = true
+            keyboardController?.hide()
+            settlingJob.value = scope.launch {
+                try {
+                    coroutineScope {
+                        launch {
+                            dragOffsetY.animateTo(
+                                targetValue = travel,
+                                animationSpec = DIALOG_SHEET_EXIT_SPRING,
+                                initialVelocity = velocityY.coerceAtLeast(0f)
+                            ) {
+                                onDepthProgressChanged(computeEffectiveDepth())
+                            }
+                        }
+                        launch {
+                            panelAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 130, easing = LinearEasing)
+                            )
+                        }
+                        launch {
+                            scrimAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 140, easing = LinearEasing)
+                            ) {
+                                onDepthProgressChanged(computeEffectiveDepth())
+                            }
+                        }
+                    }
+                } finally {
+                    onDepthProgressChanged(0f)
+                    latestOnDismiss()
+                }
+            }
+        } else {
+            settlingJob.value = scope.launch {
+                val effectiveVel = if (!allowDismiss && velocityY > 0f) 0f else velocityY
+                dragOffsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = DIALOG_SHEET_SETTLE_SPRING,
+                    initialVelocity = effectiveVel
+                ) {
+                    onDepthProgressChanged(computeEffectiveDepth())
+                }
+            }
+        }
+    }
+
+    // 完整复刻 miuix BottomSheetContentLayout 的嵌套滚动连接：
+    // 内部列表可正常上下滚动；仅当列表到顶且继续下拉时无缝接管为下拉关闭卡片，绝不冲突。
+    val isNestedGestureStarted = remember { mutableStateOf(false) }
+    val canDragSheetFromNested = remember { mutableStateOf(false) }
+    val nestedScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || isDismissing) return Offset.Zero
+                settlingJob.value?.cancel()
+                val delta = available.y
+                if (delta < 0f && dragOffsetY.value > 0f) {
+                    val prev = dragOffsetY.value
+                    val next = (prev + delta).coerceAtLeast(0f)
+                    dragSnapChannel.trySend(next)
+                    return Offset(0f, next - prev)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source != NestedScrollSource.UserInput || isDismissing) return Offset.Zero
+                val delta = available.y
+                if (!isNestedGestureStarted.value) {
+                    isNestedGestureStarted.value = true
+                    canDragSheetFromNested.value = delta > 0f && abs(consumed.y) < 0.5f
+                }
+                if (canDragSheetFromNested.value && delta > 0f) {
+                    settlingJob.value?.cancel()
+                    applyDragDelta(delta)
+                    return available
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                try {
+                    if (isDismissing) return Velocity.Zero
+                    if (dragOffsetY.value != 0f) {
+                        settleDrag(available.y)
+                        return available
+                    }
+                    return Velocity.Zero
+                } finally {
+                    isNestedGestureStarted.value = false
+                    canDragSheetFromNested.value = false
+                }
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                try {
+                    if (isDismissing) return Velocity.Zero
+                    if (dragOffsetY.value != 0f) {
+                        settleDrag(available.y)
+                        return available
+                    }
+                    return Velocity.Zero
+                } finally {
+                    isNestedGestureStarted.value = false
+                    canDragSheetFromNested.value = false
                 }
             }
         }
@@ -396,30 +628,48 @@ private fun SpringGlassDialogBody(
     val dialogScope = remember { SpringDialogScope(triggerDismiss) }
 
     LaunchedEffect(Unit) {
-        launch {
-            scale.animateTo(
-                targetValue = 1f,
-                animationSpec = DIALOG_ENTER_SCALE_SPRING
-            )
-        }
-        launch {
-            panelAlpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 155,
-                    easing = DIALOG_GLASS_FADE_IN_EASING
+        if (reducedMotion) {
+            enterProgress.snapTo(1f)
+            launch {
+                panelAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 110, easing = LinearEasing)
                 )
-            )
-        }
-        launch {
-            scrimAlpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 155,
-                    easing = DIALOG_GLASS_FADE_IN_EASING
+            }
+            launch {
+                scrimAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 110, easing = LinearEasing)
+                ) {
+                    onDepthProgressChanged(computeEffectiveDepth())
+                }
+            }
+        } else {
+            launch {
+                enterProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = DIALOG_SHEET_ENTER_SPRING
                 )
-            ) {
-                onDepthProgressChanged(value)
+            }
+            launch {
+                panelAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 120,
+                        easing = DIALOG_GLASS_FADE_IN_EASING
+                    )
+                )
+            }
+            launch {
+                scrimAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 140,
+                        easing = DIALOG_GLASS_FADE_IN_EASING
+                    )
+                ) {
+                    onDepthProgressChanged(computeEffectiveDepth())
+                }
             }
         }
     }
@@ -429,13 +679,14 @@ private fun SpringGlassDialogBody(
     } else {
         Color(0xFF0F172A).copy(alpha = 0.26f)
     }
+    val handleBaseColor = if (isDark) Color.White else Color(0xFF1C1C1E)
 
     Box(
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.BottomCenter,
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                val currentScrim = scrimAlpha.value.coerceIn(0f, 1f)
+                val currentScrim = computeEffectiveDepth()
                 if (currentScrim > 0.001f) {
                     drawRect(color = scrimColor.copy(alpha = scrimColor.alpha * currentScrim))
                 }
@@ -449,28 +700,137 @@ private fun SpringGlassDialogBody(
             .navigationBarsPadding()
             .imePadding()
     ) {
-        Box(
+        Column(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .graphicsLayer {
-                    val s = scale.value
-                    scaleX = s
-                    scaleY = s
-                    alpha = panelAlpha.value.coerceIn(0f, 1f)
-                    transformOrigin = TransformOrigin.Center
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .onSizeChanged { size ->
+                    // 仅在输入法未弹起且未处于拖动中记录自然高度（对齐 miuix BottomSheetContentLayout）
+                    if (imeInsets.getBottom(density) == 0 && dragOffsetY.value == 0f && size.height > 0) {
+                        sheetHeightPx.intValue = size.height
+                    }
                 }
+                .graphicsLayer {
+                    val progress = enterProgress.value
+                    val travel = currentTravelDistancePx()
+                    val slideY = if (reducedMotion) 0f else (1f - progress) * travel
+                    translationY = slideY + dragOffsetY.value
+                    val subtleScale = if (reducedMotion) {
+                        1f
+                    } else {
+                        lerp(0.982f, 1f, progress.coerceIn(0f, 1f))
+                    }
+                    scaleX = subtleScale
+                    scaleY = subtleScale
+                    alpha = panelAlpha.value.coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                }
+                .nestedScroll(nestedScrollConnection)
+                .draggable(
+                    orientation = Orientation.Vertical,
+                    state = rememberDraggableState { delta ->
+                        if (!isDismissing) {
+                            settlingJob.value?.cancel()
+                            applyDragDelta(delta)
+                        }
+                    },
+                    onDragStopped = { velocity ->
+                        settleDrag(velocity)
+                    }
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
                 .liquidGlassDialog(cornerRadius = AppleCorners.OuterCard)
-                .padding(20.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 20.dp)
         ) {
+            FloatingSheetDragHandle(
+                baseColor = handleBaseColor,
+                onDragDelta = { delta ->
+                    if (!isDismissing) {
+                        settlingJob.value?.cancel()
+                        applyDragDelta(delta)
+                    }
+                },
+                onDragStopped = { velocity ->
+                    settleDrag(velocity)
+                }
+            )
             dialogScope.content()
         }
     }
+}
+
+/**
+ * 顶部精致 iOS / miuix 弹性小拖条：
+ * 平时为 38dp × 4dp 柔和圆角短横条；手指按压或拖动时轻微展宽至 48dp、微增厚并提亮，松手平滑回弹。
+ */
+@Composable
+private fun FloatingSheetDragHandle(
+    baseColor: Color,
+    onDragDelta: (Float) -> Unit,
+    onDragStopped: (Float) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val pressProgress = remember { Animatable(0f) }
+
+    fun animatePress(pressed: Boolean) {
+        scope.launch {
+            pressProgress.animateTo(
+                targetValue = if (pressed) 1f else 0f,
+                animationSpec = tween(durationMillis = if (pressed) 100 else 150)
+            )
+        }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(20.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        animatePress(true)
+                        tryAwaitRelease()
+                        animatePress(false)
+                    }
+                )
+            }
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { delta -> onDragDelta(delta) },
+                onDragStarted = { animatePress(true) },
+                onDragStopped = { velocity ->
+                    animatePress(false)
+                    onDragStopped(velocity)
+                }
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .width(48.dp)
+                .height(6.dp)
+                .drawBehind {
+                    val p = pressProgress.value.coerceIn(0f, 1f)
+                    val wPx = lerp(38.dp.toPx(), 48.dp.toPx(), p)
+                    val hPx = lerp(4.dp.toPx(), 4.6.dp.toPx(), p)
+                    val left = (size.width - wPx) * 0.5f
+                    val top = (size.height - hPx) * 0.5f
+                    val alpha = lerp(0.22f, 0.38f, p)
+                    drawRoundRect(
+                        color = baseColor.copy(alpha = alpha),
+                        topLeft = Offset(left, top),
+                        size = androidx.compose.ui.geometry.Size(wPx, hPx),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(hPx * 0.5f, hPx * 0.5f)
+                    )
+                }
+        )
+    }
+    Spacer(modifier = Modifier.height(4.dp))
 }
 
 @Composable

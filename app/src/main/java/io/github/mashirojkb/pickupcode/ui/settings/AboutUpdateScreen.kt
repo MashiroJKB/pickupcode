@@ -114,7 +114,7 @@ fun AboutUpdateScreen(
                         SettingsActionRow(
                             icon = AppIcons.Sync,
                             iconColor = purpleAccent,
-                            title = "Obtainium 追更",
+                            title = "Obtainium",
                             subtitle = null,
                             trailingText = null,
                             isExternalLink = true,
@@ -156,7 +156,7 @@ fun AboutUpdateScreen(
                         SettingsActionRow(
                             iconRes = R.drawable.ic_settings_qq_penguin,
                             iconColor = qqAccent,
-                            title = "QQ 群",
+                            title = "QQ",
                             subtitle = null,
                             trailingText = "PickupCode",
                             isExternalLink = true,
@@ -185,7 +185,7 @@ fun AboutUpdateScreen(
                         SettingsActionRow(
                             icon = AppIcons.Code,
                             iconColor = aboutAccent,
-                            title = "GitHub 开源主页",
+                            title = "GitHub",
                             subtitle = null,
                             trailingText = null,
                             isExternalLink = true,
@@ -200,7 +200,7 @@ fun AboutUpdateScreen(
                         SettingsActionRow(
                             iconRes = R.drawable.ic_settings_coolapk,
                             iconColor = coolapkAccent,
-                            title = "酷安主页",
+                            title = "酷安",
                             subtitle = null,
                             trailingText = COOLAPK_USERNAME,
                             isExternalLink = true,

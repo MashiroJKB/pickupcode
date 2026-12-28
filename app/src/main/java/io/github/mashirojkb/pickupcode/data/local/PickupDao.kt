@@ -69,6 +69,20 @@ interface PickupDao {
     )
     suspend fun findRecentByCode(normalizedCode: String, sinceTimestamp: Long): List<PickupItemEntity>
 
+    @Query(
+        """
+        SELECT * FROM pickup_items
+        WHERE normalized_code = :normalizedCode
+          AND created_at BETWEEN :minTimestamp AND :maxTimestamp
+        ORDER BY created_at DESC
+        """
+    )
+    suspend fun findByCodeInWindow(
+        normalizedCode: String,
+        minTimestamp: Long,
+        maxTimestamp: Long
+    ): List<PickupItemEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: PickupItemEntity): Long
 
@@ -135,6 +149,9 @@ interface PickupDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProcessedSources(sources: List<ProcessedSourceEntity>)
+
+    @Query("DELETE FROM processed_sources WHERE fingerprint = :fingerprint")
+    suspend fun deleteProcessedSourceByFingerprint(fingerprint: String): Int
 
     @Query("DELETE FROM processed_sources WHERE expires_at <= :nowMillis")
     suspend fun pruneExpiredProcessedSources(nowMillis: Long): Int

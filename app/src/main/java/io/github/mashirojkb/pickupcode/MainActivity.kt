@@ -492,8 +492,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.5" }
-        }.getOrDefault("4.0.5")
+            info.versionName.orEmpty().ifBlank { "4.0.6" }
+        }.getOrDefault("4.0.6")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -1694,6 +1694,24 @@ fun PickupMainApp(
                     } else {
                         0f
                     }
+                    val depth = dialogOverlayHost.maxDepthProgress
+                    if (depth > 0.004f) {
+                        if (!dialogReducedMotion) {
+                            val depthScale = 1f - 0.032f * depth
+                            scaleX = depthScale
+                            scaleY = depthScale
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val blurPx = (9f * density * depth).coerceAtLeast(0.5f)
+                            renderEffect = AndroidRenderEffect.createBlurEffect(
+                                blurPx,
+                                blurPx,
+                                AndroidShader.TileMode.CLAMP
+                            ).asComposeRenderEffect()
+                        }
+                    } else {
+                        renderEffect = null
+                    }
                 }
         ) {
             val currentSubPage = lastRenderedSettingsSubPage
@@ -1854,14 +1872,26 @@ fun PickupMainApp(
                     )
                 }
                 SettingsSubPage.DATA_BACKUP -> {
+                    val allTimeSmsScanState by viewModel.allTimeSmsScanState.collectAsStateWithLifecycle()
                     DataBackupScreen(
                         pickedUpCount = items.count { it.isPickedUp },
+                        hasSmsPermission = hasSmsPermission,
+                        allTimeSmsScanState = allTimeSmsScanState,
                         onExportBackup = {
                             exportBackupLauncher.launch(LocalBackupManager.defaultBackupFileName())
                         },
                         onImportBackup = {
                             importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         },
+                        onRequestSmsPermission = {
+                            viewModel.showToast("请先授予读取短信权限")
+                            requestSmsPermissions()
+                        },
+                        onStartAllTimeSmsScan = { includeDismissed ->
+                            viewModel.startAllTimeSmsScan(context, includeDismissed)
+                        },
+                        onCancelAllTimeSmsScan = viewModel::cancelAllTimeSmsScan,
+                        onDismissAllTimeSmsScanResult = viewModel::dismissAllTimeSmsScanResult,
                         onClearPickedUpHistory = viewModel::clearAllPickedUpHistory,
                         onBack = { activeSettingsSubPageName = null }
                     )
@@ -1908,7 +1938,28 @@ fun PickupMainApp(
                     animationSpec = subPageSlideSpring
                 )
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val depth = dialogOverlayHost.maxDepthProgress
+                    if (depth > 0.004f) {
+                        if (!dialogReducedMotion) {
+                            val depthScale = 1f - 0.032f * depth
+                            scaleX = depthScale
+                            scaleY = depthScale
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            val blurPx = (9f * density * depth).coerceAtLeast(0.5f)
+                            renderEffect = AndroidRenderEffect.createBlurEffect(
+                                blurPx,
+                                blurPx,
+                                AndroidShader.TileMode.CLAMP
+                            ).asComposeRenderEffect()
+                        }
+                    } else {
+                        renderEffect = null
+                    }
+                }
         ) {
             AppIconPickerScreen(
                 activeStyle = activeAppIconStyle,

@@ -1,5 +1,6 @@
 package io.github.mashirojkb.pickupcode.data.repository
 
+import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupDao
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.ProcessedSourceEntity
@@ -443,6 +444,190 @@ class ReviewFixesRegressionTest {
         assertEquals("？", PickupItemEntity.stationCircleSymbolFor(0))
     }
 
+    @Test
+    fun allTimeHistoryScanSplitsAtSevenDaysAndNeverAutoCreatesStations() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val repo = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
+
+        val now = 1_760_000_000_000L
+        val sevenDaysCutoff = now - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val tenDaysAgo = now - 10L * 24L * 60L * 60L * 1000L
+        val twoDaysAgo = now - 2L * 24L * 60L * 60L * 1000L
+        val settings = AppSettings(
+            stationRules = listOf(StationRule(1, "1号房", listOf("1号房"))),
+            autoAddNewStation = true,
+            autoMarkPickedUpOnDoneNotification = true
+        )
+
+        // 1. 10 天前老驿站短信（未在现有规则中）：不自动建站（stationNumber = 0），直接归入历史且 pickedUpAt == 短信原时间
+        val oldUnknownSms = "【老校区南门菜鸟驿站】您的包裹已到站，凭取件码12-3-4056取件"
+        val r1 = repo.ingestHistoryScanMessage(
+            rawText = oldUnknownSms,
+            senderOrPackage = "10690000",
+            messageTimestamp = tenDaysAgo,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals(1, r1.addedHistoryCount)
+        assertEquals(0, r1.addedPendingCount)
+        val archived = dao.getPickedUpItemsSnapshot().single()
+        assertEquals("12-3-4056", archived.code)
+        assertEquals(0, archived.stationNumber)
+        assertTrue(archived.isPickedUp)
+        assertEquals(tenDaysAgo, archived.pickedUpAt)
+        assertEquals(tenDaysAgo, archived.createdAt)
+
+        // 2. 近 7 天短信：放入首页待取，匹配已有 1 号房
+        val recentSms = "【1号房】您的包裹已到1号房，凭取件码8-1-2099取件"
+        val r2 = repo.ingestHistoryScanMessage(
+            rawText = recentSms,
+            senderOrPackage = "10690001",
+            messageTimestamp = twoDaysAgo,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals(0, r2.addedHistoryCount)
+        assertEquals(1, r2.addedPendingCount)
+        val pending = dao.getPendingItemsSnapshot().single()
+        assertEquals("8-1-2099", pending.code)
+        assertEquals(1, pending.stationNumber)
+        assertFalse(pending.isPickedUp)
+        assertEquals(null, pending.pickedUpAt)
+    }
+
+    @Test
+    fun allTimeHistoryScanDeduplicatesReminderWithin7DaysButKeepsDifferentMonthsSameCode() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val repo = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
+
+        val now = 1_760_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val sevenDaysCutoff = now - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val settings = AppSettings(
+            stationRules = listOf(StationRule(2, "2号房", listOf("2号房"))),
+            autoAddNewStation = true
+        )
+
+        // 60 天前到件
+        val t1 = now - 60L * dayMs
+        val o1 = repo.ingestHistoryScanMessage(
+            rawText = "【2号房】您的包裹已到2号房，凭取件码5-2-1001取件",
+            senderOrPackage = "1069",
+            messageTimestamp = t1,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals(1, o1.addedHistoryCount)
+
+        // 59 天前次日催取提醒（同码同站，在 7 天窗口内）-> 必须去重不重复记账
+        val t2 = now - 59L * dayMs
+        val o2 = repo.ingestHistoryScanMessage(
+            rawText = "【2号房】温馨提醒：您的包裹已存放1天，凭取件码5-2-1001尽快取件",
+            senderOrPackage = "1069",
+            messageTimestamp = t2,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals("同一旧包裹的次日催取短信不得重复统计", 0, o2.addedHistoryCount)
+
+        // 20 天前另一件复用相同取件码的新旧包裹（间隔 40 天 > 7 天）-> 必须独立归档统计
+        val t3 = now - 20L * dayMs
+        val o3 = repo.ingestHistoryScanMessage(
+            rawText = "【2号房】您的包裹已到2号房，凭取件码5-2-1001取件",
+            senderOrPackage = "1069",
+            messageTimestamp = t3,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals(1, o3.addedHistoryCount)
+        assertEquals(2, dao.getPickedUpItemsSnapshot().size)
+    }
+
+    @Test
+    fun allTimeHistoryScanIncludeDismissedToggleControlsTombstoneReimport() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val repo = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
+
+        val now = 1_760_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val sevenDaysCutoff = now - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val oldTs = now - 12L * dayMs
+        val settings = AppSettings(
+            stationRules = listOf(StationRule(1, "1号房", listOf("1号房")))
+        )
+        val sms = "【1号房】您的包裹已到1号房，凭取件码9-3-7788取件"
+        val fp = ProcessedSourceEntity.computeParcelSourceFingerprint(sms, oldTs, "9-3-7788")
+
+        // 先模拟用户清空过历史：存在防回流墓碑
+        dao.insertProcessedSource(
+            ProcessedSourceEntity(
+                fingerprint = fp,
+                kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+                createdAt = oldTs,
+                expiresAt = now + ProcessedSourceEntity.DEFAULT_TTL_MILLIS
+            )
+        )
+
+        // includeDismissed = false（默认）：跳过，不复活
+        val skipped = repo.ingestHistoryScanMessage(
+            rawText = sms,
+            senderOrPackage = "1069",
+            messageTimestamp = oldTs,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals(0, skipped.addedHistoryCount)
+        assertTrue(dao.getAllItemsSnapshot().isEmpty())
+
+        // includeDismissed = true：重新补录并清理旧墓碑
+        val restored = repo.ingestHistoryScanMessage(
+            rawText = sms,
+            senderOrPackage = "1069",
+            messageTimestamp = oldTs,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = true
+        )
+        assertEquals(1, restored.addedHistoryCount)
+        assertEquals(1, dao.getPickedUpItemsSnapshot().size)
+        assertEquals(null, dao.findProcessedSource(fp))
+
+        // 再次以 includeDismissed = true 重扫同一条：库里已有，绝不重复插入
+        val duplicate = repo.ingestHistoryScanMessage(
+            rawText = sms,
+            senderOrPackage = "1069",
+            messageTimestamp = oldTs,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = true
+        )
+        assertEquals(0, duplicate.addedHistoryCount)
+        assertEquals(1, dao.getPickedUpItemsSnapshot().size)
+    }
+
     private fun resolveProjectFile(relativeFromRepoRoot: String): File {
         val direct = File(relativeFromRepoRoot)
         if (direct.exists()) return direct
@@ -473,6 +658,15 @@ class ReviewFixesRegressionTest {
         override suspend fun findRecentByCode(normalizedCode: String, sinceTimestamp: Long): List<PickupItemEntity> =
             items.values
                 .filter { it.normalizedCode == normalizedCode && it.createdAt >= sinceTimestamp }
+                .sortedByDescending { it.createdAt }
+
+        override suspend fun findByCodeInWindow(
+            normalizedCode: String,
+            minTimestamp: Long,
+            maxTimestamp: Long
+        ): List<PickupItemEntity> =
+            items.values
+                .filter { it.normalizedCode == normalizedCode && it.createdAt in minTimestamp..maxTimestamp }
                 .sortedByDescending { it.createdAt }
 
         override suspend fun insert(item: PickupItemEntity): Long {
@@ -545,6 +739,9 @@ class ReviewFixesRegressionTest {
         override suspend fun insertProcessedSources(sources: List<ProcessedSourceEntity>) {
             sources.forEach { this.sources[it.fingerprint] = it }
         }
+
+        override suspend fun deleteProcessedSourceByFingerprint(fingerprint: String): Int =
+            if (sources.remove(fingerprint) != null) 1 else 0
 
         override suspend fun pruneExpiredProcessedSources(nowMillis: Long): Int {
             val expired = sources.values.filter { it.expiresAt <= nowMillis }.map { it.fingerprint }
