@@ -328,7 +328,8 @@ class Phase0RecognitionUpgradeTest {
         assertEquals("韵达快递", parsed[1].productName)
         assertFalse(parsed[1].productName.contains("蜂鸟跑腿"))
 
-        // OCR 长横线变体（—/–）与空格断横线（13 2 2202）在弱语境下同样稳定识别，且屏蔽尾号/时长数字
+        // OCR 唯一事实约束：长横线变体（—/–）属字符形态归一，仍按原文读取；
+        // 空格断横线（13 3 2326）不得主动补横杠、不得切分数字，静默拒绝且屏蔽尾号/时长数字
         val ocrVariantSample = """
             13—2—2202
             手机尾号5787的包裹
@@ -338,7 +339,7 @@ class Phase0RecognitionUpgradeTest {
             3天前
         """.trimIndent()
         val parsedVariants = PickupMessageParser.parseScreenshot(ocrVariantSample, defaultRules)
-        assertEquals(listOf("13-2-2202", "13-3-2326"), parsedVariants.map { it.code })
+        assertEquals(listOf("13-2-2202"), parsedVariants.map { it.code })
         assertTrue(parsedVariants.none { it.code == "5787" })
     }
 

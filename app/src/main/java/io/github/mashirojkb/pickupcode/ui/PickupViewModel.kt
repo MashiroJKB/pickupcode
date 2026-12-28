@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -210,6 +211,19 @@ class PickupViewModel(
         _selectedItemIds.value = _selectedItemIds.value - item.id
         viewModelScope.launch {
             repository.confirmPickedUpBatch(listOf(item.id))
+        }
+    }
+
+    /**
+     * 批量将指定取件码标记为已取（拍照找件结果页勾选后使用，与首页「确认已取」共用同一仓储与提示风格）
+     */
+    fun markItemsPickedUpBatch(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        val idSet = ids.toSet()
+        _selectedItemIds.value = _selectedItemIds.value - idSet
+        viewModelScope.launch {
+            repository.confirmPickedUpBatch(ids)
+            showToast("已将 ${ids.size} 件标为已取，可在历史包裹中恢复")
         }
     }
 
@@ -434,6 +448,13 @@ class PickupViewModel(
             _isRecognizingScreenshot.value = true
             try {
                 val ocrResult = ScreenshotOcrHelper.recognizeFromUri(appContext, imageUri)
+                if (ocrResult.engineError != null) {
+                    val detail = ocrResult.engineError.orEmpty().replace('\n', ' ').take(180)
+                    android.util.Log.e("PickupOcr", "离线引擎不可用: ${ocrResult.engineError}")
+                    showToast("离线引擎失败：$detail")
+                    onFinished(0, "")
+                    return@launch
+                }
                 val recognizedText = ocrResult.text.trim()
                 if (recognizedText.isEmpty()) {
                     showToast("未在截图中识别到文字内容")
@@ -450,16 +471,7 @@ class PickupViewModel(
                     onFinished(0, recognizedText)
                     return@launch
                 }
-                val hasUnclassified = preparedItems.any { it.stationNumber == 0 }
-                if (preferredStationNumber == null && hasUnclassified && stationRules.size >= 2) {
-                    _pendingScreenshotAssign.value = PendingScreenshotAssignState(
-                        items = preparedItems,
-                        sourceImageUri = imageUri,
-                        tempFilePath = tempFilePath
-                    )
-                    onFinished(-1, recognizedText)
-                    return@launch
-                }
+                // 全静默：不弹确认弹窗、不弹驿站分配弹窗；未归类驿站静默记作 0（待分类快递房）
                 val count = repository.ingestPreparedScreenshotItems(
                     items = preparedItems,
                     forcePreferredStation = preferredStationNumber != null
@@ -470,7 +482,8 @@ class PickupViewModel(
                     showToast("未在截图中识别到新的有效取件码")
                 }
                 onFinished(count, recognizedText)
-            } catch (_: Exception) {
+            } catch (ex: Exception) {
+                android.util.Log.e("PickupOcr", "截图识别异常", ex)
                 showToast("截图识别失败，请换一张清晰截图重试")
                 onFinished(0, "")
             } finally {

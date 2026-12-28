@@ -49,6 +49,9 @@ android {
 
     androidResources {
         localeFilters += listOf("zh", "zh-rCN", "zh-rTW", "en")
+        // 注意：RapidOCR4J 构造时无条件初始化 TextClassifier（即便 useCls=false），
+        // 因此不能排除 cls_infer.onnx，否则引擎初始化必抛 FileNotFoundException
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
 
     flavorDimensions += "edition"

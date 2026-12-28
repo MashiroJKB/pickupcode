@@ -131,10 +131,10 @@ private enum class BottomDockMode {
     HIDDEN
 }
 
-private val DOCK_WIDTH = 288.dp
+private val DOCK_WIDTH = 320.dp
 private val DOCK_HEIGHT = 64.dp
 private val DOCK_INNER_PADDING = 5.dp
-private val TAB_SLOT_WIDTH = 107.dp
+private val TAB_SLOT_WIDTH = 82.dp
 private val CENTER_ADD_SIZE = 50.dp
 private val CENTER_ADD_GAP = 7.dp
 
@@ -510,10 +510,12 @@ fun HomeBottomFloatingBar(
     selectedCount: Int,
     isShareSelectionMode: Boolean,
     undoEntry: PickupUndoToastEntry? = null,
+    isHidden: Boolean = false,
     christmasThemeEnabled: Boolean = false,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
     onQuickAddClick: () -> Unit,
+    onPhotoFindClick: () -> Unit,
     onConfirmPickedUp: () -> Unit,
     onDeleteSelected: () -> Unit,
     onUndoPickedUp: (List<Long>) -> Unit = {},
@@ -526,6 +528,7 @@ fun HomeBottomFloatingBar(
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
 
     val dockMode = when {
+        isHidden -> BottomDockMode.HIDDEN
         currentTab == AppTab.HOME && isShareSelectionMode -> BottomDockMode.HIDDEN
         currentTab == AppTab.HOME && selectedCount > 0 -> BottomDockMode.BATCH_PICKUP
         currentTab == AppTab.HOME && undoEntry != null -> BottomDockMode.UNDO_TOAST
@@ -585,7 +588,8 @@ fun HomeBottomFloatingBar(
                             christmasThemeEnabled = christmasThemeEnabled,
                             onSelectTab = onSelectTab,
                             onReselectTab = onReselectTab,
-                            onQuickAddClick = onQuickAddClick
+                            onQuickAddClick = onQuickAddClick,
+                            onPhotoFindClick = onPhotoFindClick
                         )
                     }
 
@@ -639,7 +643,8 @@ private fun LiquidGlassNavigationDock(
     christmasThemeEnabled: Boolean = false,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
-    onQuickAddClick: () -> Unit
+    onQuickAddClick: () -> Unit,
+    onPhotoFindClick: () -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val density = LocalDensity.current
@@ -655,6 +660,7 @@ private fun LiquidGlassNavigationDock(
     val dockHeightPx = with(density) { DOCK_HEIGHT.toPx() }
     val innerPadPx = with(density) { DOCK_INNER_PADDING.toPx() }
     val tabWidthPx = with(density) { TAB_SLOT_WIDTH.toPx() }
+    val addGapPx = with(density) { CENTER_ADD_GAP.toPx() }
     val innerWidthPx = dockWidthPx - innerPadPx * 2f
     val innerHeightPx = dockHeightPx - innerPadPx * 2f
     val maxLensOffsetPx = (innerWidthPx - tabWidthPx).coerceAtLeast(1f)
@@ -921,14 +927,16 @@ private fun LiquidGlassNavigationDock(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val downX = down.position.x
-                    // 中央圆形加号区域由 ElasticPress 圆形按钮独立接管
-                    val centerMinX = innerPadPx + tabWidthPx
-                    val centerMaxX = dockWidthPx - innerPadPx - tabWidthPx
-                    if (downX in centerMinX..centerMaxX) {
+                    // 圆形加号与「找件」槽由各自独立按钮接管，不参与水滴透镜拖拽
+                    val centerMinX = innerPadPx + tabWidthPx + addGapPx
+                    val centerMaxX = centerMinX + with(density) { CENTER_ADD_SIZE.toPx() }
+                    val findSlotLeft = centerMaxX + addGapPx
+                    val findSlotRight = findSlotLeft + tabWidthPx
+                    if (downX in centerMinX..centerMaxX || downX in findSlotLeft..findSlotRight) {
                         return@awaitEachGesture
                     }
 
-                    val initialTab = if (downX < dockWidthPx * 0.5f) AppTab.HOME else AppTab.SETTINGS
+                    val initialTab = if (downX < findSlotLeft) AppTab.HOME else AppTab.SETTINGS
                     var trackedTab = initialTab
                     val startX = downX
                     val activeTabCenterX = innerPadPx + tabWidthPx * 0.5f +
@@ -1184,6 +1192,10 @@ private fun LiquidGlassNavigationDock(
                         latestOnReselectTab(targetTab)
                     }
                 },
+                onPhotoFindClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onPhotoFindClick()
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
@@ -1327,20 +1339,26 @@ private fun LiquidGlassNavigationDock(
                 )
             }
 
-            // 层 4：正中独立圆形加号按钮（ElasticPress 弹簧膨胀 + 拖拽拉伸，永不被透镜遮挡）
+            // 层 4：独立圆形加号按钮（位于「首页」与「找件」之间，ElasticPress 弹簧膨胀 + 拖拽拉伸，永不被透镜遮挡）
+            val addButtonOffsetDp = with(density) {
+                ((innerPadPx + tabWidthPx + addGapPx + CENTER_ADD_SIZE.toPx() * 0.5f) -
+                    dockWidthPx * 0.5f).toDp()
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize()
             ) {
-                CenterAddCircleButton(
-                    isDark = isDark,
-                    reducedMotion = reducedMotion,
-                    christmasThemeEnabled = christmasThemeEnabled,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onQuickAddClick()
-                    }
-                )
+                Box(modifier = Modifier.offset(x = addButtonOffsetDp)) {
+                    CenterAddCircleButton(
+                        isDark = isDark,
+                        reducedMotion = reducedMotion,
+                        christmasThemeEnabled = christmasThemeEnabled,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onQuickAddClick()
+                        }
+                    )
+                }
             }
         }
     }
@@ -1375,7 +1393,8 @@ private fun DockTabItemsRow(
     modifier: Modifier = Modifier,
     enableAccessibility: Boolean = false,
     currentTab: AppTab = AppTab.HOME,
-    onTabActivate: ((AppTab) -> Unit)? = null
+    onTabActivate: ((AppTab) -> Unit)? = null,
+    onPhotoFindClick: (() -> Unit)? = null
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1429,7 +1448,50 @@ private fun DockTabItemsRow(
 
         Spacer(modifier = Modifier.width(CENTER_ADD_GAP + CENTER_ADD_SIZE + CENTER_ADD_GAP))
 
-        // 右：设置（齿轮）
+        // 加号右侧：拍照找件（实心相机图标，点击进入连续拍照页）
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .width(TAB_SLOT_WIDTH)
+                .fillMaxHeight()
+                .then(
+                    if (enableAccessibility && onPhotoFindClick != null) {
+                        Modifier
+                            .clickable { onPhotoFindClick.invoke() }
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "拍照找件"
+                            }
+                    } else {
+                        Modifier
+                    }
+                )
+                .graphicsLayer {
+                    val mag = magnificationProvider()
+                    scaleX = mag
+                    scaleY = mag
+                }
+        ) {
+            FindParcelCameraIcon(
+                color = iconAndLabelColor,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "找件",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 14.sp
+                ),
+                color = iconAndLabelColor,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+
+        // 最右：设置（齿轮）
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -1827,6 +1889,64 @@ private fun HomeHouseIcon(
             }
             onDrawBehind {
                 drawPath(path = housePath, color = color)
+            }
+        }
+    )
+}
+
+/**
+ * 实心圆润相机图标（带居中镜头镂空与顶部取景凸起，与首页屋形/设置齿轮保持一致的实心几何量感）：
+ * 语义直指「拍照找件」，点击后进入连续拍照（最多 8 张）流程。
+ */
+@Composable
+private fun FindParcelCameraIcon(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val bodyRadius = CornerRadius(w * 0.15f, w * 0.15f)
+            val bumpRadius = CornerRadius(w * 0.045f, w * 0.045f)
+            val cameraPath = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addRoundRect(
+                    RoundRect(
+                        left = w * 0.09f,
+                        top = h * 0.27f,
+                        right = w * 0.91f,
+                        bottom = h * 0.87f,
+                        cornerRadius = bodyRadius
+                    )
+                )
+                addRoundRect(
+                    RoundRect(
+                        left = w * 0.30f,
+                        top = h * 0.17f,
+                        right = w * 0.55f,
+                        bottom = h * 0.32f,
+                        cornerRadius = bumpRadius
+                    )
+                )
+                val lensR = minOf(w, h) * 0.165f
+                val cx = w * 0.50f
+                val cy = h * 0.57f
+                addOval(
+                    Rect(
+                        left = cx - lensR,
+                        top = cy - lensR,
+                        right = cx + lensR,
+                        bottom = cy + lensR
+                    )
+                )
+            }
+            val flashR = minOf(w, h) * 0.042f
+            val flashCx = w * 0.77f
+            val flashCy = h * 0.39f
+            onDrawBehind {
+                drawPath(path = cameraPath, color = color)
+                drawCircle(color = color, radius = flashR, center = Offset(flashCx, flashCy))
             }
         }
     )

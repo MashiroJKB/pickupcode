@@ -71,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -107,10 +108,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
+import io.github.mashirojkb.pickupcode.data.photo.PhotoFindHit
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
 import io.github.mashirojkb.pickupcode.service.StationClosingReminderManager
 import io.github.mashirojkb.pickupcode.ui.PickupViewModel
+import io.github.mashirojkb.pickupcode.ui.PhotoCaptureScreen
+import io.github.mashirojkb.pickupcode.ui.PhotoFindScreen
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
 import io.github.mashirojkb.pickupcode.ui.components.HomeBottomFloatingBar
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
@@ -390,6 +394,106 @@ fun PickupMainApp(
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     val showSettingsScreen = currentTab == AppTab.SETTINGS
     var showAppIconPickerScreen by rememberSaveable { mutableStateOf(false) }
+    var showPhotoCaptureScreen by rememberSaveable { mutableStateOf(false) }
+    var showPhotoFindScreen by rememberSaveable { mutableStateOf(false) }
+    var capturedPhotoUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var photoFindSelectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    // 拍一张即扫一张：复用拍照阶段已完成的命中，结果页仅补扫未扫描照片与未命中目标
+    var photoFindInitialHits by remember { mutableStateOf<List<PhotoFindHit>>(emptyList()) }
+    var photoFindInitialElapsedMillis by remember { mutableLongStateOf(0L) }
+
+    fun cleanupCapturedPhotos() {
+        capturedPhotoUris.forEach { uri ->
+            runCatching {
+                uri.path?.let { path -> java.io.File(path).delete() }
+            }
+        }
+        capturedPhotoUris = emptyList()
+        photoFindSelectedIds = emptySet()
+        photoFindInitialHits = emptyList()
+        photoFindInitialElapsedMillis = 0L
+        runCatching {
+            java.io.File(context.cacheDir, "photofind").listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    // 仅可调试构建：供 ADB 注入样本照片验证结果页与勾选交互，Release 构建不会触发
+    if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+        val debugNnapiProbe = remember {
+            val extra = (context as? Activity)?.intent?.extras?.get("nnapi_probe")
+            android.util.Log.w("NnapiProbe", "launch extra=$extra")
+            extra == true || extra == "true" || extra == "1"
+        }
+        LaunchedEffect(debugNnapiProbe) {
+            android.util.Log.w("NnapiProbe", "effect enabled=$debugNnapiProbe")
+            if (debugNnapiProbe) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching {
+                    val cls = Class.forName("io.github.mashirojkb.pickupcode.ocr.NnapiProbe")
+                    val instance = cls.getField("INSTANCE").get(null)
+                    cls.getMethod("run", android.content.Context::class.java)
+                        .invoke(instance, context)
+                    }.onFailure { ex ->
+                        android.util.Log.w("NnapiProbe", "probe invoke failed: ${ex.message}")
+                    }
+                }
+            }
+        }
+        val debugPhotoName = remember { (context as? Activity)?.intent?.getStringExtra("photofind_debug_photo") }
+        LaunchedEffect(debugPhotoName) {
+            if (!debugPhotoName.isNullOrBlank()) {
+                (context as? Activity)?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val debugFiles = debugPhotoName.split(',')
+                    .mapNotNull { name ->
+                        java.io.File(context.cacheDir, "photofind/${name.trim()}").takeIf { it.exists() }
+                    }
+                if (debugFiles.isNotEmpty()) {
+                    capturedPhotoUris = debugFiles.map { file ->
+                        androidx.core.content.FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file
+                        )
+                    }
+                    photoFindSelectedIds = emptySet()
+                    photoFindInitialHits = emptyList()
+                    photoFindInitialElapsedMillis = 0L
+                    showPhotoCaptureScreen = false
+                    showPhotoFindScreen = true
+                }
+            }
+        }
+        // 仅可调试构建：对指定缓存图片运行离线截图 OCR 并输出耗时，便于真机性能对比
+        val debugOcrFile = remember { (context as? Activity)?.intent?.getStringExtra("ocr_debug_file") }
+        LaunchedEffect(debugOcrFile) {
+            if (!debugOcrFile.isNullOrBlank()) {
+                val file = java.io.File(debugOcrFile)
+                if (file.exists()) {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file
+                    )
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        runCatching {
+                            val r = io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
+                                .recognizeFromUri(context, uri)
+                            android.util.Log.w(
+                                "OcrBench",
+                                "file=${file.name} elapsed=${r.elapsedMillis}ms blocks=${r.blockCount} " +
+                                    "text=${r.text.take(160).replace("\n", " | ")} error=${r.engineError}"
+                            )
+                        }.onFailure { ex ->
+                            android.util.Log.w("OcrBench", "failed: ${ex.message}", ex)
+                        }
+                    }
+                } else {
+                    android.util.Log.w("OcrBench", "file not found: $debugOcrFile")
+                }
+            }
+        }
+    }
+
     var activeAppIconStyle by remember(context) {
         mutableStateOf(AppIconManager.getActiveIconStyle(context))
     }
@@ -501,6 +605,14 @@ fun PickupMainApp(
     }
     BackHandler(enabled = showAppIconPickerScreen) {
         showAppIconPickerScreen = false
+    }
+    BackHandler(enabled = showPhotoCaptureScreen) {
+        showPhotoCaptureScreen = false
+        cleanupCapturedPhotos()
+    }
+    BackHandler(enabled = showPhotoFindScreen) {
+        showPhotoFindScreen = false
+        cleanupCapturedPhotos()
     }
     BackHandler(enabled = !showSettingsScreen && isShareSelectionMode) {
         isShareSelectionMode = false
@@ -1612,6 +1724,7 @@ fun PickupMainApp(
                     selectedCount = activeSelectedCount,
                     isShareSelectionMode = isShareSelectionMode,
                     undoEntry = undoToaster.activeEntry,
+                    isHidden = showPhotoCaptureScreen || showPhotoFindScreen,
                     christmasThemeEnabled = settings.christmasThemeEnabled,
                     onSelectTab = navigateToTab,
                     onReselectTab = { tab ->
@@ -1626,6 +1739,9 @@ fun PickupMainApp(
                     onQuickAddClick = {
                         quickAddTargetStation = null
                         showAddOrPasteDialog = true
+                    },
+                    onPhotoFindClick = {
+                        showPhotoCaptureScreen = true
                     },
                     onConfirmPickedUp = triggerBatchConfirmWithUndo,
                     onDeleteSelected = viewModel::deleteSelectedItems,
@@ -2250,6 +2366,44 @@ fun PickupMainApp(
                     }
                 }
             }
+        )
+    }
+
+    // 拍照找件：连续拍照页（最多 8 张，临时落盘，不写入相册）
+    if (showPhotoCaptureScreen) {
+        PhotoCaptureScreen(
+            pendingItems = pendingItems,
+            onClose = {
+                showPhotoCaptureScreen = false
+                cleanupCapturedPhotos()
+            },
+            onCaptured = { uris, selectedIds, hits, _, elapsedMillis ->
+                capturedPhotoUris = uris
+                photoFindSelectedIds = selectedIds
+                photoFindInitialHits = hits
+                photoFindInitialElapsedMillis = elapsedMillis
+                showPhotoCaptureScreen = false
+                showPhotoFindScreen = true
+            },
+            onConfirmPickedUp = viewModel::markItemsPickedUpBatch,
+            onFeedbackMessage = viewModel::showToast
+        )
+    }
+
+    // 拍照找件结果页：仅比对勾选的待取码，可勾选命中项设为已取
+    if (showPhotoFindScreen) {
+        PhotoFindScreen(
+            capturedUris = capturedPhotoUris,
+            pendingItems = pendingItems,
+            initialSelectedIds = photoFindSelectedIds,
+            initialHits = photoFindInitialHits,
+            initialElapsedMillis = photoFindInitialElapsedMillis,
+            onClose = {
+                showPhotoFindScreen = false
+                cleanupCapturedPhotos()
+            },
+            onConfirmPickedUp = viewModel::markItemsPickedUpBatch,
+            onFeedbackMessage = viewModel::showToast
         )
     }
 

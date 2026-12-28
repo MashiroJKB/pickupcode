@@ -201,7 +201,7 @@ object PickupMessageParser {
 
     // 驿站位置关键词提取正则（用于推荐关键词、自动建新驿站、手动规则拆分）
     private val SUGGEST_LOCATION_REGEX = Regex(
-        """(?:已到达|已到|已放至|已存放至|已存放|存放于|暂存至|送至|地址\s*[:：]?|请到|请至|到|至|在)\s*([\u4e00-\u9fa5A-Za-z0-9#\-]{2,18}?(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|兔喜驿站|兔喜超市|兔喜生活|拼多多服务站|拼多多驿站|小兵驿站|熊猫快收|快宝驿站|邻里驿站|小蜜蜂驿站|递易校园|校园菜鸟|驿站|快递柜|丰巢柜|丰巢|近邻宝|速递易|驿收发|代收点|服务点|服务站|自提点|自提柜|站点|号房|号柜|蜂箱|云柜|蓝店|超市))"""
+        """(?:已到达|已到|已放至|已存放至|已存放|存放于|暂存至|送至|地址\s*[:：]?|请到|请至|到|至|在)\s*([\u4e00-\u9fa5A-Za-z0-9#\-]{2,18}?(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|兔喜驿站|兔喜超市|兔喜生活|拼多多服务站|拼多多驿站|小兵驿站|熊猫快收|快宝驿站|邻里驿站|小蜜蜂驿站|递易校园|校园菜鸟|驿站|快递柜|丰巢柜|丰巢|近邻宝|速递易|驿收发|代收点|服务点|服务站|自提点|自提柜|站点|号房|号柜|蜂箱|云柜|蓝店|超市|便利店|生活广场|商贸|商城|门市|代收))"""
     )
     private val SUGGEST_BRACKET_SIGNATURE_REGEX = Regex("""【([^】\n]{2,16})】""")
     private val SUGGEST_GENERIC_STOPWORDS = setOf(
@@ -217,7 +217,7 @@ object PickupMessageParser {
         "顺丰速运", "中通快递", "圆通速递", "申通快递", "韵达快递", "极兔速递", "京东快递", "中国邮政", "淘宝", "拼多多", "抖音"
     )
     private val AUTO_STATION_VALID_SUFFIX_REGEX = Regex(
-        """(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|兔喜驿站|兔喜生活|拼多多服务站|拼多多驿站|小兵驿站|熊猫快收|快宝驿站|邻里驿站|小蜜蜂驿站|驿站|快递柜|丰巢柜|丰巢|近邻宝|速递易|代收点|服务点|服务站|自提点|自提柜|号房|号柜|蜂箱|云柜|店)$"""
+        """(?:快递房|快递站|快递点|快递超市|快递中心|菜鸟驿站|妈妈驿站|兔喜驿站|兔喜生活|拼多多服务站|拼多多驿站|小兵驿站|熊猫快收|快宝驿站|邻里驿站|小蜜蜂驿站|驿站|快递柜|丰巢柜|丰巢|近邻宝|速递易|代收点|服务点|服务站|自提点|自提柜|号房|号柜|蜂箱|云柜|店|超市|便利店|生活广场|商贸|商城|门市|代收)$"""
     )
 
     // ===== App 物流截图专用正则 =====
@@ -269,8 +269,13 @@ object PickupMessageParser {
     private val SCREENSHOT_STANDALONE_DUAL_CODE_REGEX = Regex(
         """^(?:[A-Za-z]?\d{1,4}-[A-Za-z0-9]{2,6}|[A-Za-z]-\d{3,6})$"""
     )
-    private val SCREENSHOT_SPACED_TRIPLE_CODE_REGEX = Regex(
-        """^([A-Za-z]?\d{1,3})\s+(\d{1,3})\s+(\d{2,6})$"""
+    // OCR 唯一事实：只接受原文中真实存在的三段横杠码，禁止补横杠/切分连续数字
+    private val STRICT_OCR_TRIPLE_REGEX = Regex(
+        """(?<![0-9A-Za-z-])([0-9A-Za-z]{1,3})-([0-9]{1,2})-([0-9]{4})(?![0-9A-Za-z-])"""
+    )
+    // 疑似三段码但因分隔符错误或数字粘连导致的歧义形态：静默拒绝，绝不猜测
+    private val AMBIGUOUS_TRIPLE_WITHOUT_HYPHEN_REGEX = Regex(
+        """(?<![0-9A-Za-z-])\d{1,3}[\s.．。_/|~]\d{1,2}[\s.．。_/|~]\d{4}(?![0-9A-Za-z-])"""
     )
     private val SCREENSHOT_ANONYMOUS_TAIL_PARCEL_REGEX = Regex(
         """(?:手机尾号|尾号|后四位)\s*[:：为是]?\s*\d{4,6}\s*(?:的)?(?:包裹|快件|快递)"""
@@ -590,6 +595,8 @@ object PickupMessageParser {
         val codeLineIndices = lineCodes.indices.filter { lineCodes[it].isNotEmpty() }
         if (codeLineIndices.isEmpty()) {
             val cleanedWhole = activeLines.joinToString("\n")
+            // OCR 唯一事实：全文出现无横杠三段歧义形态时禁止兜底猜测末段假码
+            if (AMBIGUOUS_TRIPLE_WITHOUT_HYPHEN_REGEX.containsMatchIn(cleanedWhole)) return emptyList()
             val fallbackCodes = extractPickupCodes(
                 WAYBILL_NUMBER_REGEX.replace(cleanedWhole, " "),
                 combinedExclusions
@@ -902,7 +909,7 @@ object PickupMessageParser {
         if (lines.isEmpty()) return emptyList()
         val validHeights = lines.map { it.heightRatio }.filter { it > 0.004f }.sorted()
         val medianHeight = if (validHeights.isNotEmpty()) validHeights[validHeights.size / 2] else 0f
-        val yGapThreshold = if (medianHeight > 0f) maxOf(medianHeight * 2.6f, 0.055f) else Float.MAX_VALUE
+        val yGapThreshold = if (medianHeight > 0f) maxOf(medianHeight * 3.8f, 0.085f) else Float.MAX_VALUE
 
         val buckets = mutableListOf<IntRange>()
         var start = 0
@@ -913,7 +920,8 @@ object PickupMessageParser {
             val prevEndedCard = SCREENSHOT_PACKAGE_CARD_END_REGEX.matches(prev.text)
             val curStartsCard = SCREENSHOT_CARD_HEADER_REGEX.matches(cur.text)
             val curIsNextIndependentCode = seenCodeInCurrentBucket && i in codeLineIndices &&
-                (ProductTitleCleaner.isLogisticsOrActionNoiseLine(prev.text) ||
+                ((i - 1) in codeLineIndices ||
+                    ProductTitleCleaner.isLogisticsOrActionNoiseLine(prev.text) ||
                     SCREENSHOT_ANONYMOUS_TAIL_PARCEL_REGEX.containsMatchIn(prev.text) ||
                     SCREENSHOT_COURIER_BRAND_NAMES.any { prev.text.contains(it) })
             val bigYGap = prev.centerYRatio >= 0f && cur.centerYRatio >= 0f &&
@@ -962,41 +970,43 @@ object PickupMessageParser {
         excludedCodeTokens: List<String>,
         hasScreenshotParcelContext: Boolean = true
     ): List<String> {
-        val hasExplicitCodeWord = line.contains("取件码") || line.contains("提货码") || line.contains("取货码") || line.contains("领取码")
+        val hasExplicitCodeWord = line.contains("取件码") || line.contains("提货码") ||
+            line.contains("取货码") || line.contains("领取码") || line.contains("件码")
         if (!hasExplicitCodeWord && SCREENSHOT_RECIPIENT_MASKED_PHONE_REGEX.containsMatchIn(line)) {
             return emptyList()
         }
         val normalized = normalizeFullWidthCodeChars(cleanOcrOversizedPrefixAdhesion(line.trim()))
         val withoutWaybills = WAYBILL_NUMBER_REGEX.replace(normalized, " ")
-        val standard = extractPickupCodes(withoutWaybills, excludedCodeTokens)
-        if (standard.isNotEmpty()) return standard
-
-        // 局部裁切截图宽松补抓：独立成行的 2–3 段货架码（或 OCR 将短横线识成空格的 3 段货架码）
         val exactExcludedUpper = excludedCodeTokens
             .map { normalizeFullWidthCodeChars(it.trim()).uppercase() }
             .filter { it.isNotEmpty() }
             .toSet()
+
+        // 唯一主路径：从 OCR 原文直接读取完整三段横杠码，零构造、零切分
+        val strictCodes = linkedSetOf<String>()
+        for (m in STRICT_OCR_TRIPLE_REGEX.findAll(withoutWaybills)) {
+            val code = m.value.uppercase()
+            if (code !in exactExcludedUpper && isValidPickupCodeToken(code)) strictCodes += code
+        }
+        if (strictCodes.isNotEmpty()) return strictCodes.toList()
+
+        // 无完整横杠三段码且出现「三段数字被非横杠分隔」的歧义形态：静默拒绝，绝不猜测补横杠或切数字
+        if (AMBIGUOUS_TRIPLE_WITHOUT_HYPHEN_REGEX.containsMatchIn(withoutWaybills)) {
+            return emptyList()
+        }
+
+        // 显式标签后的两段横杠码或合法短码（如 B9-8205 / 1234），同样原样读取
+        val standard = extractPickupCodes(withoutWaybills, excludedCodeTokens)
+        if (standard.isNotEmpty()) return standard
+
+        // 独立成行的 2–3 段横杠码（仅原文已有横杠，不做空格重建）
         val compactTrim = normalized.trim()
-        if (SCREENSHOT_STANDALONE_TRIPLE_CODE_REGEX.matches(compactTrim)) {
+        if (SCREENSHOT_STANDALONE_TRIPLE_CODE_REGEX.matches(compactTrim) ||
+            (hasScreenshotParcelContext && SCREENSHOT_STANDALONE_DUAL_CODE_REGEX.matches(compactTrim))
+        ) {
             val upper = compactTrim.uppercase()
             if (upper !in exactExcludedUpper && isValidPickupCodeToken(compactTrim)) {
                 return listOf(upper)
-            }
-        }
-        if (hasScreenshotParcelContext) {
-            if (SCREENSHOT_STANDALONE_DUAL_CODE_REGEX.matches(compactTrim)) {
-                val upper = compactTrim.uppercase()
-                if (upper !in exactExcludedUpper && isValidPickupCodeToken(compactTrim)) {
-                    return listOf(upper)
-                }
-            }
-            val spacedTriple = SCREENSHOT_SPACED_TRIPLE_CODE_REGEX.matchEntire(compactTrim)
-            if (spacedTriple != null) {
-                val reconstructed = "${spacedTriple.groupValues[1]}-${spacedTriple.groupValues[2]}-${spacedTriple.groupValues[3]}"
-                val upper = reconstructed.uppercase()
-                if (upper !in exactExcludedUpper && isValidPickupCodeToken(reconstructed)) {
-                    return listOf(upper)
-                }
             }
         }
         return emptyList()

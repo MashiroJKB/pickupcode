@@ -204,6 +204,7 @@ fun HomeScreen(
     onMoveUnclassifiedItems: (List<PickupItemEntity>) -> Unit = {},
     onOpenHistoryPackages: () -> Unit,
     onOpenSmsTroubleshoot: () -> Unit = {},
+    onOpenPhotoFind: () -> Unit = {},
     onFeedbackMessage: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
@@ -526,6 +527,7 @@ fun HomeScreen(
                     shareSelectedCount = activeShareSelectedCount,
                     onEnterShareMode = onEnterShareMode,
                     onOpenPermissionsSettings = onOpenPermissionsSettings,
+                    onOpenPhotoFind = onOpenPhotoFind,
                     isDark = isDark
                 )
             }
@@ -1025,6 +1027,7 @@ private fun HomeTopHeader(
     shareSelectedCount: Int,
     onEnterShareMode: () -> Unit,
     onOpenPermissionsSettings: () -> Unit,
+    onOpenPhotoFind: () -> Unit = {},
     isDark: Boolean
 ) {
     val haptic = LocalHapticFeedback.current

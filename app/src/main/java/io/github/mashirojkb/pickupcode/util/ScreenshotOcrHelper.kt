@@ -41,7 +41,8 @@ data class ScreenshotOcrResult(
     val text: String,
     val elapsedMillis: Long,
     val blockCount: Int,
-    val lines: List<OcrRecognizedLine> = emptyList()
+    val lines: List<OcrRecognizedLine> = emptyList(),
+    val engineError: String? = null
 )
 
 sealed interface ScreenshotDeleteOutcome {
@@ -56,7 +57,59 @@ sealed interface ScreenshotDeleteOutcome {
 object ScreenshotOcrHelper {
 
     private const val MIN_BLOCK_CONFIDENCE = 0.45f
-    private const val SAME_LINE_Y_TOLERANCE_RATIO = 0.55
+    private const val SAME_LINE_Y_TOLERANCE_RATIO = 0.65
+    internal const val MERGE_LINE_Y_TOLERANCE_RATIO = 0.7f
+
+    // 唯一事实约束：只从 OCR 原文读取字面存在的完整三段横杠码，不补横杠、不切分连续数字
+    private val STRICT_OCR_TRIPLE = Regex(
+        """(?<![0-9A-Za-z-])([0-9A-Za-z]{1,3})-([0-9]{1,2})-([0-9]{4})(?![0-9A-Za-z-])"""
+    )
+
+    internal fun strictTripleCodes(text: String): List<String> =
+        STRICT_OCR_TRIPLE.findAll(text).map { it.groupValues[0] }.toList()
+
+    /**
+     * 非破坏性多通道字面合并：
+     * 主通道文本框永不因增强通道未读出而删除；增强通道仅在同一视觉行字面更完整时整块替换，
+     * 或补录独有的严格三段码行。全程不构造、切分、补横杠或重排数字。
+     */
+    internal fun mergeOcrBlocks(
+        primary: List<OcrTextBlock>,
+        extraChannels: List<List<OcrTextBlock>>
+    ): List<OcrTextBlock> {
+        val merged = primary.toMutableList()
+        for (channel in extraChannels) {
+            for (candidate in channel) {
+                val candidateCodes = strictTripleCodes(candidate.text)
+                if (candidateCodes.isEmpty()) continue
+                var matchIndex = -1
+                var minDy = Double.POSITIVE_INFINITY
+                for (i in merged.indices) {
+                    val existing = merged[i]
+                    val dy = abs(existing.centerY - candidate.centerY)
+                    val tolerance = max(existing.height, candidate.height) * MERGE_LINE_Y_TOLERANCE_RATIO
+                    if (dy <= tolerance && dy < minDy) {
+                        minDy = dy
+                        matchIndex = i
+                    }
+                }
+                if (matchIndex < 0) {
+                    merged += candidate
+                    continue
+                }
+                val existing = merged[matchIndex]
+                val existingCodes = strictTripleCodes(existing.text)
+                val candidateBetter = candidateCodes.size > existingCodes.size ||
+                    (candidateCodes.size == existingCodes.size && candidateCodes.isNotEmpty() &&
+                        candidate.confidence > existing.confidence)
+                if (candidateBetter) {
+                    merged[matchIndex] = candidate
+                }
+            }
+        }
+        return merged
+    }
+
     internal const val MIN_OCR_SHORT_EDGE_PX = 720
     internal const val MAX_OCR_UPSCALE_LONG_EDGE_PX = 1920
     internal const val MAX_OCR_NORMAL_LONG_EDGE_PX = 1440

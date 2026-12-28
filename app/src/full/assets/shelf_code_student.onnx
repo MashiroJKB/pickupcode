@@ -1,0 +1,551 @@
+
+pytorch
+2.16.0+cpu:Û—
+Ñ
+input
+net.0.weight
+net.0.weight_biasgetitemnode_Conv_136"Conv*
+kernel_shape@@†*
+group†*
+auto_pad"NOTSET†*
+	dilations@@†*
+strides@@†*
+pads@@@@†JŸ
+	namespaceÀ: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.1: torch.nn.modules.batchnorm.BatchNorm2d/_native_batch_norm_legit_no_training: aten._native_batch_norm_legit_no_training.defaultJV
+!pkg.onnxscript.rewriter.rule_name1FuseBatchNormIntoConv, RemoveOptionalBiasFromConvJ«
+pkg.torch.onnx.class_hierarchy§['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.batchnorm.BatchNorm2d', 'aten._native_batch_norm_legit_no_training.default']Jú
+pkg.torch.onnx.fx_nodeÅ%_native_batch_norm_legit_no_training : [num_users=1] = call_function[target=torch.ops.aten._native_batch_norm_legit_no_training.default](args = (%conv2d, %p_net_1_weight, %p_net_1_bias, %b_net_1_running_mean, %b_net_1_running_var, 0.1, 1e-05), kwargs = {})JZ
+pkg.torch.onnx.name_scopes<['', 'net', 'net.1', '_native_batch_norm_legit_no_training']JÕ
+pkg.torch.onnx.stack_traceÆFile "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\batchnorm.py", line 210, in forward
+    return F.batch_norm(
+ÿ
+getitem
+min_val_cast
+max_val_casthardtanhn4"ClipJú
+	namespaceé: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.2: torch.nn.modules.activation.ReLU6/hardtanh: aten.hardtanh.defaultJ¶
+pkg.torch.onnx.class_hierarchyÉ['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.ReLU6', 'aten.hardtanh.default']Jï
+pkg.torch.onnx.fx_node{%hardtanh : [num_users=1] = call_function[target=torch.ops.aten.hardtanh.default](args = (%getitem, 0.0, 6.0), kwargs = {})J>
+pkg.torch.onnx.name_scopes ['', 'net', 'net.2', 'hardtanh']J¸
+pkg.torch.onnx.stack_trace›File "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\activation.py", line 294, in forward
+    return F.hardtanh(input, self.min_val, self.max_val, self.inplace)
+ë
+hardtanh
+net.3.weight
+net.3.weight_bias	getitem_3node_Conv_138"Conv*
+kernel_shape@@†*
+group†*
+auto_pad"NOTSET†*
+	dilations@@†*
+strides@@†*
+pads@@@@†J€
+	namespaceÕ: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.4: torch.nn.modules.batchnorm.BatchNorm2d/_native_batch_norm_legit_no_training_1: aten._native_batch_norm_legit_no_training.defaultJV
+!pkg.onnxscript.rewriter.rule_name1FuseBatchNormIntoConv, RemoveOptionalBiasFromConvJ«
+pkg.torch.onnx.class_hierarchy§['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.batchnorm.BatchNorm2d', 'aten._native_batch_norm_legit_no_training.default']J†
+pkg.torch.onnx.fx_nodeÖ%_native_batch_norm_legit_no_training_1 : [num_users=1] = call_function[target=torch.ops.aten._native_batch_norm_legit_no_training.default](args = (%conv2d_1, %p_net_4_weight, %p_net_4_bias, %b_net_4_running_mean, %b_net_4_running_var, 0.1, 1e-05), kwargs = {})J\
+pkg.torch.onnx.name_scopes>['', 'net', 'net.4', '_native_batch_norm_legit_no_training_1']JÕ
+pkg.torch.onnx.stack_traceÆFile "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\batchnorm.py", line 210, in forward
+    return F.batch_norm(
+Ê
+	getitem_3
+min_val_cast
+max_val_cast
+hardtanh_1n4_2"ClipJû
+	namespaceê: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.5: torch.nn.modules.activation.ReLU6/hardtanh_1: aten.hardtanh.defaultJ¶
+pkg.torch.onnx.class_hierarchyÉ['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.ReLU6', 'aten.hardtanh.default']Jô
+pkg.torch.onnx.fx_node%hardtanh_1 : [num_users=1] = call_function[target=torch.ops.aten.hardtanh.default](args = (%getitem_3, 0.0, 6.0), kwargs = {})J@
+pkg.torch.onnx.name_scopes"['', 'net', 'net.5', 'hardtanh_1']J¸
+pkg.torch.onnx.stack_trace›File "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\activation.py", line 294, in forward
+    return F.hardtanh(input, self.min_val, self.max_val, self.inplace)
+ì
+
+hardtanh_1
+net.6.weight
+net.6.weight_bias	getitem_6node_Conv_140"Conv*
+kernel_shape@@†*
+group†*
+auto_pad"NOTSET†*
+	dilations@@†*
+strides@@†*
+pads@@@@†J€
+	namespaceÕ: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.7: torch.nn.modules.batchnorm.BatchNorm2d/_native_batch_norm_legit_no_training_2: aten._native_batch_norm_legit_no_training.defaultJV
+!pkg.onnxscript.rewriter.rule_name1FuseBatchNormIntoConv, RemoveOptionalBiasFromConvJ«
+pkg.torch.onnx.class_hierarchy§['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.batchnorm.BatchNorm2d', 'aten._native_batch_norm_legit_no_training.default']J†
+pkg.torch.onnx.fx_nodeÖ%_native_batch_norm_legit_no_training_2 : [num_users=1] = call_function[target=torch.ops.aten._native_batch_norm_legit_no_training.default](args = (%conv2d_2, %p_net_7_weight, %p_net_7_bias, %b_net_7_running_mean, %b_net_7_running_var, 0.1, 1e-05), kwargs = {})J\
+pkg.torch.onnx.name_scopes>['', 'net', 'net.7', '_native_batch_norm_legit_no_training_2']JÕ
+pkg.torch.onnx.stack_traceÆFile "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\batchnorm.py", line 210, in forward
+    return F.batch_norm(
+Ê
+	getitem_6
+min_val_cast
+max_val_cast
+hardtanh_2n4_3"ClipJû
+	namespaceê: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.8: torch.nn.modules.activation.ReLU6/hardtanh_2: aten.hardtanh.defaultJ¶
+pkg.torch.onnx.class_hierarchyÉ['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.ReLU6', 'aten.hardtanh.default']Jô
+pkg.torch.onnx.fx_node%hardtanh_2 : [num_users=1] = call_function[target=torch.ops.aten.hardtanh.default](args = (%getitem_6, 0.0, 6.0), kwargs = {})J@
+pkg.torch.onnx.name_scopes"['', 'net', 'net.8', 'hardtanh_2']J¸
+pkg.torch.onnx.stack_trace›File "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\activation.py", line 294, in forward
+    return F.hardtanh(input, self.min_val, self.max_val, self.inplace)
+ô
+
+hardtanh_2
+net.9.weight
+net.9.weight_bias	getitem_9node_Conv_142"Conv*
+kernel_shape@@†*
+group†*
+auto_pad"NOTSET†*
+	dilations@@†*
+strides@@†*
+pads@@@@†J‹
+	namespaceŒ: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.10: torch.nn.modules.batchnorm.BatchNorm2d/_native_batch_norm_legit_no_training_3: aten._native_batch_norm_legit_no_training.defaultJV
+!pkg.onnxscript.rewriter.rule_name1FuseBatchNormIntoConv, RemoveOptionalBiasFromConvJ«
+pkg.torch.onnx.class_hierarchy§['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.batchnorm.BatchNorm2d', 'aten._native_batch_norm_legit_no_training.default']J§
+pkg.torch.onnx.fx_nodeâ%_native_batch_norm_legit_no_training_3 : [num_users=1] = call_function[target=torch.ops.aten._native_batch_norm_legit_no_training.default](args = (%conv2d_3, %p_net_10_weight, %p_net_10_bias, %b_net_10_running_mean, %b_net_10_running_var, 0.1, 1e-05), kwargs = {})J]
+pkg.torch.onnx.name_scopes?['', 'net', 'net.10', '_native_batch_norm_legit_no_training_3']JÕ
+pkg.torch.onnx.stack_traceÆFile "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\batchnorm.py", line 210, in forward
+    return F.batch_norm(
+Ë
+	getitem_9
+min_val_cast
+max_val_cast
+hardtanh_3n4_4"ClipJü
+	namespaceë: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.11: torch.nn.modules.activation.ReLU6/hardtanh_3: aten.hardtanh.defaultJ¶
+pkg.torch.onnx.class_hierarchyÉ['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.ReLU6', 'aten.hardtanh.default']Jô
+pkg.torch.onnx.fx_node%hardtanh_3 : [num_users=1] = call_function[target=torch.ops.aten.hardtanh.default](args = (%getitem_9, 0.0, 6.0), kwargs = {})JA
+pkg.torch.onnx.name_scopes#['', 'net', 'net.11', 'hardtanh_3']J¸
+pkg.torch.onnx.stack_trace›File "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\activation.py", line 294, in forward
+    return F.hardtanh(input, self.min_val, self.max_val, self.inplace)
+Û
+
+hardtanh_3val_81node_Transpose_81"	Transpose*
+perm@@@ @†Jü
+	namespaceë: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.12: torch.nn.modules.pooling.AdaptiveAvgPool2d/index: aten.index.TensorJ´
+pkg.torch.onnx.class_hierarchyà['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.pooling.AdaptiveAvgPool2d', 'aten.index.Tensor']J≠
+pkg.torch.onnx.fx_nodeí%index : [num_users=1] = call_function[target=torch.ops.aten.index.Tensor](args = (%hardtanh_3, [None, None, %unsqueeze_3, %add_57]), kwargs = {})J<
+pkg.torch.onnx.name_scopes['', 'net', 'net.12', 'index']JÌ
+pkg.torch.onnx.stack_traceŒFile "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\pooling.py", line 1580, in forward
+    return F.adaptive_avg_pool2d(input, self.output_size)
+ı
+val_81
+val_88val_89node_GatherND_89"GatherND*
+
+batch_dims †Jü
+	namespaceë: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.12: torch.nn.modules.pooling.AdaptiveAvgPool2d/index: aten.index.TensorJ´
+pkg.torch.onnx.class_hierarchyà['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.pooling.AdaptiveAvgPool2d', 'aten.index.Tensor']J≠
+pkg.torch.onnx.fx_nodeí%index : [num_users=1] = call_function[target=torch.ops.aten.index.Tensor](args = (%hardtanh_3, [None, None, %unsqueeze_3, %add_57]), kwargs = {})J<
+pkg.torch.onnx.name_scopes['', 'net', 'net.12', 'index']JÌ
+pkg.torch.onnx.stack_traceŒFile "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\pooling.py", line 1580, in forward
+    return F.adaptive_avg_pool2d(input, self.output_size)
+Î
+val_89index
+node_index"	Transpose*
+perm@@@ @@@†Jü
+	namespaceë: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.12: torch.nn.modules.pooling.AdaptiveAvgPool2d/index: aten.index.TensorJ´
+pkg.torch.onnx.class_hierarchyà['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.pooling.AdaptiveAvgPool2d', 'aten.index.Tensor']J≠
+pkg.torch.onnx.fx_nodeí%index : [num_users=1] = call_function[target=torch.ops.aten.index.Tensor](args = (%hardtanh_3, [None, None, %unsqueeze_3, %add_57]), kwargs = {})J<
+pkg.torch.onnx.name_scopes['', 'net', 'net.12', 'index']JÌ
+pkg.torch.onnx.stack_traceŒFile "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\pooling.py", line 1580, in forward
+    return F.adaptive_avg_pool2d(input, self.output_size)
+ÿ
+index
+val_92mean	node_mean"
+ReduceMean*
+keepdims †*
+noop_with_empty_axes †Jö
+	namespaceå: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.12: torch.nn.modules.pooling.AdaptiveAvgPool2d/mean: aten.mean.dimJß
+pkg.torch.onnx.class_hierarchyÑ['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.pooling.AdaptiveAvgPool2d', 'aten.mean.dim']Já
+pkg.torch.onnx.fx_nodem%mean : [num_users=1] = call_function[target=torch.ops.aten.mean.dim](args = (%index, [-3, -1]), kwargs = {})J;
+pkg.torch.onnx.name_scopes['', 'net', 'net.12', 'mean']JÌ
+pkg.torch.onnx.stack_traceŒFile "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\pooling.py", line 1580, in forward
+    return F.adaptive_avg_pool2d(input, self.output_size)
+˝
+mean
+val_98viewnode_Reshape_145"Reshape*
+	allowzero†Jî
+	namespaceÜ: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.13: torch.nn.modules.flatten.Flatten/view: aten.view.defaultJ<
+!pkg.onnxscript.rewriter.rule_nameMaterializeReshapeShapeJ†
+pkg.torch.onnx.class_hierarchy~['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.flatten.Flatten', 'aten.view.default']Jô
+pkg.torch.onnx.fx_node%view : [num_users=1] = call_function[target=torch.ops.aten.view.default](args = (%mean, [%sym_size_int_1, 1536]), kwargs = {})J;
+pkg.torch.onnx.name_scopes['', 'net', 'net.13', 'view']JË
+pkg.torch.onnx.stack_trace…File "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\flatten.py", line 55, in forward
+    return input.flatten(self.start_dim, self.end_dim)
+à	
+view
+net.14.weight
+net.14.biaslinearnode_linear"Gemm*
+transA †*
+transB†*
+alpha  Ä?†*
+beta  Ä?†Jñ
+	namespaceà: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.14: torch.nn.modules.linear.Linear/linear: aten.linear.defaultJ†
+pkg.torch.onnx.class_hierarchy~['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.linear.Linear', 'aten.linear.default']Jß
+pkg.torch.onnx.fx_nodeå%linear : [num_users=1] = call_function[target=torch.ops.aten.linear.default](args = (%view, %p_net_14_weight, %p_net_14_bias), kwargs = {})J=
+pkg.torch.onnx.name_scopes['', 'net', 'net.14', 'linear']J‰
+pkg.torch.onnx.stack_trace≈File "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+‚
+linear
+min_val_cast
+max_val_cast
+hardtanh_4n4_5"ClipJü
+	namespaceë: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.15: torch.nn.modules.activation.ReLU6/hardtanh_4: aten.hardtanh.defaultJ¶
+pkg.torch.onnx.class_hierarchyÉ['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.activation.ReLU6', 'aten.hardtanh.default']Jñ
+pkg.torch.onnx.fx_node|%hardtanh_4 : [num_users=1] = call_function[target=torch.ops.aten.hardtanh.default](args = (%linear, 0.0, 6.0), kwargs = {})JA
+pkg.torch.onnx.name_scopes#['', 'net', 'net.15', 'hardtanh_4']J¸
+pkg.torch.onnx.stack_trace›File "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\activation.py", line 294, in forward
+    return F.hardtanh(input, self.min_val, self.max_val, self.inplace)
+û	
+
+hardtanh_4
+net.16.weight
+net.16.biaslinear_1node_linear_1"Gemm*
+transA †*
+transB†*
+alpha  Ä?†*
+beta  Ä?†Jò
+	namespaceä: patch_train.PatchCodeNet/net: torch.nn.modules.container.Sequential/net.16: torch.nn.modules.linear.Linear/linear_1: aten.linear.defaultJ†
+pkg.torch.onnx.class_hierarchy~['patch_train.PatchCodeNet', 'torch.nn.modules.container.Sequential', 'torch.nn.modules.linear.Linear', 'aten.linear.default']JØ
+pkg.torch.onnx.fx_nodeî%linear_1 : [num_users=1] = call_function[target=torch.ops.aten.linear.default](args = (%hardtanh_4, %p_net_16_weight, %p_net_16_bias), kwargs = {})J?
+pkg.torch.onnx.name_scopes!['', 'net', 'net.16', 'linear_1']J‰
+pkg.torch.onnx.stack_trace≈File "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\container.py", line 259, in forward
+    input = module(input)
+  File "C:\Users\hanchaoyuan\.workbuddy\binaries\python\versions\3.13.12\Lib\site-packages\torch\nn\modules\linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+˝
+linear_1
+val_97logitnode_squeeze"SqueezeJA
+	namespace4: patch_train.PatchCodeNet/squeeze: aten.squeeze.dimJR
+pkg.torch.onnx.class_hierarchy0['patch_train.PatchCodeNet', 'aten.squeeze.dim']Jâ
+pkg.torch.onnx.fx_nodeo%squeeze : [num_users=1] = call_function[target=torch.ops.aten.squeeze.dim](args = (%linear_1, 1), kwargs = {})J-
+pkg.torch.onnx.name_scopes['', 'squeeze']Jy
+pkg.torch.onnx.stack_trace[File "F:\tmp/distill\patch_train.py", line 32, in forward
+    return self.net(x).squeeze(1)
+main_graph*aBnet.0.weightj(
+locationshelf_code_student.onnx.dataj
+offset0j
+length1728p*\@Bnet.14.biasj(
+locationshelf_code_student.onnx.dataj
+offset1728j
+length256p*`@Bnet.16.weightj(
+locationshelf_code_student.onnx.dataj
+offset1984j
+length256p*Bnet.16.biasJè¢º*eBnet.3.weightj(
+locationshelf_code_student.onnx.dataj
+offset2240j
+length13824p*f Bnet.6.weightj(
+locationshelf_code_student.onnx.dataj
+offset16064j
+length27648p*f0 Bnet.9.weightj(
+locationshelf_code_student.onnx.dataj
+offset43712j
+length55296p*e@ÄBnet.14.weightj(
+locationshelf_code_student.onnx.dataj
+offset99008j
+length393216p*Bmin_val_castJ    *Bmax_val_castJ  ¿@*bBval_88j(
+locationshelf_code_student.onnx.dataj
+offset492224j
+length1024p*Bval_92J˝ˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇ*YBnet.0.weight_biasJ@5Àjø@ê†Ω—∞/øOdÒ>1à?≥ˆ=S;æÑëlæüœø‡è“ΩˇP&Ω!ËX>†æëkzæñ’êæ!*$>*yBnet.3.weight_biasJ`L–J?ƒ.o?ú∞?ÒKà>:6?¶éø>	?J›ö>πî ?O¯¨øæ®Â>„S?kS…øjÃÏ>µÕÄΩ÷?K?üB?ªøàåøJÕI?[	éæ‡?6 ⁄>_çáø*ö Bnet.6.weight_biasJÄ‹qÜ?â≥Ÿæ• ë>ƒTK?§¸±?r/?A%#øﬁtS?”c>mó?l#4?XÔtΩæß?:Ωz[B?)«⁄>QA>úΩ9?˝dK?x˛>¯ïæl!?x4)?À*B?áÛã?ƒw¸Ωáb¨? 1/?¶Âæ•êΩ?q6ÖΩD>*⁄0Bnet.9.weight_biasJ¿ˆMîøZªæŸÿ»æe=™Äqø=Èµ>x·Ÿæ;Î˛æª˙E?>ÙJ?U†ø‚ÁôΩ¢ÏΩ\òæ ¬Ñøpçﬂªº=ΩqëÈæ(¢	ø∂Ñ>ÔX∆æm,væW Xø{Käæ#∏øÿ†‘æ4S2ø≤—™=√¢Ñæk∞øÃ⁄øÑ[]>©E>üäø⁄§‹=…4ΩLwwøûπ”>*ÎàøâΩΩòÌ;Z—œæ∑åo?M∞∑æ6Nçøeøÿ”=ÃHåø*Bval_98Jˇˇˇˇˇˇˇˇ       *Bval_97J       ZÀ
+input
+
+batch
+
+@
+¿"=
+/pkg.torch.export.graph_signature.InputSpec.kind
+USER_INPUT"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"&
+!pkg.torch.onnx.original_node_namexbá
+logit
+	
+batch"?
+0pkg.torch.export.graph_signature.OutputSpec.kindUSER_OUTPUT",
+!pkg.torch.onnx.original_node_namesqueezej&
+net.0.weight
+
+
+
+
+j 
+net.14.bias
+
+
+@"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"2
+!pkg.torch.onnx.original_node_namep_net_14_biasj“
+net.16.weight
+
+
+@"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"4
+!pkg.torch.onnx.original_node_namep_net_16_weightj 
+net.16.bias
+
+
+"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"2
+!pkg.torch.onnx.original_node_namep_net_16_biasj&
+net.3.weight
+
+
+
+
+j&
+net.6.weight
+
+ 
+
+
+j&
+net.9.weight
+
+0
+ 
+
+j”
+net.14.weight
+	
+@
+Ä"<
+/pkg.torch.export.graph_signature.InputSpec.kind	PARAMETER"=
+5pkg.torch.export.graph_signature.InputSpec.persistentNone"4
+!pkg.torch.onnx.original_node_namep_net_14_weightjK
+min_val_cast
+ "3
+$pkg.onnxscript.optimizer.folded_from['min_val']jK
+max_val_cast
+ "3
+$pkg.onnxscript.optimizer.folded_from['max_val']j¯
+val_88
+
+
+
+
+
+"—
+$pkg.onnxscript.optimizer.folded_from®['add_56', 'add_57', 'arange', 'arange_1', 'arange_2', 'arange_3', 'div', 'div_1', 'mul_364', 'mul_365', 'unsqueeze', 'unsqueeze_1', 'unsqueeze_2', 'unsqueeze_3', 'val_48', 'val_49', 'val_50', 'val_51', 'val_52', 'val_53', 'val_54', 'val_55', 'val_56', 'val_57', 'val_58', 'val_59', 'val_60', 'val_61', 'val_62', 'val_63', 'val_64', 'val_65', 'val_66', 'val_67', 'val_68', 'val_69', 'val_70', 'val_71', 'val_72', 'val_73', 'val_74', 'val_75', 'val_76', 'val_77', 'val_78', 'val_79', 'val_80', 'val_82', 'val_83', 'val_84', 'val_85', 'val_86', 'val_87']jR
+val_92
+
+
+"<
+$pkg.onnxscript.optimizer.folded_from['val_90', 'val_91']j
+net.0.weight_bias
+
+
+j
+net.3.weight_bias
+
+
+j
+net.6.weight_bias
+
+
+ j
+net.9.weight_bias
+
+
+0j
+val_98
+
+
+j
+val_97
+
+
+j&
+getitem
+
+batch
+
+ 
+`j'
+hardtanh
+
+batch
+
+ 
+`j(
+	getitem_3
+
+batch
+
+
+0j)
+
+hardtanh_1
+
+batch
+
+
+0j(
+	getitem_6
+
+batch
+ 
+
+j)
+
+hardtanh_2
+
+batch
+ 
+
+j(
+	getitem_9
+
+batch
+0
+
+j)
+
+hardtanh_3
+
+batch
+0
+
+j%
+val_81
+
+
+
+batch
+0j-
+val_89#
+!
+
+
+
+
+batch
+0j,
+index#
+!
+batch
+0
+
+
+
+j#
+mean
+
+batch
+0
+
+j
+view
+
+batch
+Äj
+linear
+
+batch
+@j!
+
+hardtanh_4
+
+batch
+@j
+linear_1
+
+batch
+ÇÉ
+0pkg.torch.export.ExportedProgram.graph_signatureŒ
+# inputs
+p_net_0_weight: PARAMETER target='net.0.weight'
+p_net_1_weight: PARAMETER target='net.1.weight'
+p_net_1_bias: PARAMETER target='net.1.bias'
+p_net_3_weight: PARAMETER target='net.3.weight'
+p_net_4_weight: PARAMETER target='net.4.weight'
+p_net_4_bias: PARAMETER target='net.4.bias'
+p_net_6_weight: PARAMETER target='net.6.weight'
+p_net_7_weight: PARAMETER target='net.7.weight'
+p_net_7_bias: PARAMETER target='net.7.bias'
+p_net_9_weight: PARAMETER target='net.9.weight'
+p_net_10_weight: PARAMETER target='net.10.weight'
+p_net_10_bias: PARAMETER target='net.10.bias'
+p_net_14_weight: PARAMETER target='net.14.weight'
+p_net_14_bias: PARAMETER target='net.14.bias'
+p_net_16_weight: PARAMETER target='net.16.weight'
+p_net_16_bias: PARAMETER target='net.16.bias'
+b_net_1_running_mean: BUFFER target='net.1.running_mean' persistent=True
+b_net_1_running_var: BUFFER target='net.1.running_var' persistent=True
+b_net_1_num_batches_tracked: BUFFER target='net.1.num_batches_tracked' persistent=True
+b_net_4_running_mean: BUFFER target='net.4.running_mean' persistent=True
+b_net_4_running_var: BUFFER target='net.4.running_var' persistent=True
+b_net_4_num_batches_tracked: BUFFER target='net.4.num_batches_tracked' persistent=True
+b_net_7_running_mean: BUFFER target='net.7.running_mean' persistent=True
+b_net_7_running_var: BUFFER target='net.7.running_var' persistent=True
+b_net_7_num_batches_tracked: BUFFER target='net.7.num_batches_tracked' persistent=True
+b_net_10_running_mean: BUFFER target='net.10.running_mean' persistent=True
+b_net_10_running_var: BUFFER target='net.10.running_var' persistent=True
+b_net_10_num_batches_tracked: BUFFER target='net.10.num_batches_tracked' persistent=True
+x: USER_INPUT
+
+# outputs
+squeeze: USER_OUTPUT
+ÇJ
+2pkg.torch.export.ExportedProgram.range_constraints{s77: VR[0, int_oo]}B
+ 

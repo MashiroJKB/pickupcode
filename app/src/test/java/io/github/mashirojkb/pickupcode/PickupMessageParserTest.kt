@@ -931,4 +931,38 @@ class PickupMessageParserTest {
         assertEquals("16-3-3009", res3[0].code)
         assertEquals("示例品牌/泰式进口酸辣汤面酸辣虾浓汤面方便面速食袋装泡面拉面", res3[0].productName)
     }
+
+    @Test
+    fun `ocr truth screenshot accepts complete hyphen triplets`() {
+        val truth = listOf("4-4-1689", "15-8-4156", "17-1-9766")
+        val ideal = listOf("取件码4-4-1689", "取件码15-8-4156", "取件码17-1-9766")
+        val clipped = listOf("件码4-4-1689", "件码15-8-4156", "件码17-1-9766")
+        for (lines in listOf(ideal, clipped)) {
+            assertEquals(truth, PickupMessageParser.parseScreenshot(lines.joinToString("\n"), defaultRules).map { it.code })
+        }
+    }
+
+    @Test
+    fun `never fabricate hyphens or split glued digits`() {
+        // 分隔符异常导致的三段歧义：静默拒绝，不插入 OCR 原文不存在的横杠
+        for (line in listOf("取件码 4 4 1689", "取件码4.4.1689", "取件码15_8_4156", "取件码17/1/9766")) {
+            assertTrue("must not invent code for: $line",
+                PickupMessageParser.parseScreenshot(line, defaultRules).isEmpty())
+        }
+        // 粘连数字与单横杠两段形态：OCR 原文即事实，原样读取、绝不主动切成三段
+        assertEquals(listOf("441689"), PickupMessageParser.parseScreenshot("取件码 441689", defaultRules).map { it.code })
+        assertEquals(listOf("4-41689"), PickupMessageParser.parseScreenshot("取件码4-41689", defaultRules).map { it.code })
+    }
+
+    @Test
+    fun `valid short and alphanumeric codes stay intact`() {
+        assertEquals(listOf("B9-8205"), PickupMessageParser.parseScreenshot("取件码 B9-8205", defaultRules).map { it.code })
+        assertEquals(listOf("1234"), PickupMessageParser.parseScreenshot("取件码 1234", defaultRules).map { it.code })
+        assertEquals(listOf("J8-5-1008"), PickupMessageParser.parseScreenshot("取件码 J8-5-1008", defaultRules).map { it.code })
+        val multi = PickupMessageParser.parseScreenshot(
+            "凭取件码 1-2-3045、102-2-3046 或 J8-5-1008 到3号房取件，营业时间08:30-21:00。",
+            defaultRules
+        )
+        assertEquals(listOf("1-2-3045", "102-2-3046", "J8-5-1008"), multi.map { it.code })
+    }
 }

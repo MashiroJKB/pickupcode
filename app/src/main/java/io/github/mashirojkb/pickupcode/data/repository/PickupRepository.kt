@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Telephony
+import android.util.Log
 import androidx.core.content.ContextCompat
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupDao
@@ -193,7 +194,15 @@ class PickupRepository(
                 excludedCodeTokens = excludedCodeTokens
             )
         }
-        if (parsedList.isEmpty()) return@withContext 0
+        if (parsedList.isEmpty()) {
+            Log.w(
+                "PickupSms",
+                "parse empty source=$source rules=${stationRules.size} " +
+                    "excluded=${excludedCodeTokens.size} len=${rawText.length}"
+            )
+            return@withContext 0
+        }
+        Log.w("PickupSms", "parsed=${parsedList.size} source=$source code=${parsedList.first().code}")
 
         // 可选：自动添加新驿站（默认开启，使用 DataStore 事务级原子查重避免重复建站）
         val stationResolvedList = if (preferredStationNumber == null && settingsSnapshot.autoAddNewStation) {
@@ -512,6 +521,7 @@ class PickupRepository(
             now = now,
             excludedTokens = excludedTokens
         )
+        Log.w("PickupSms", "scanRecentSmsInbox days=$scanDays added=$totalAffected")
 
         ingestMutex.withLock {
             pickupDao.pruneExpiredProcessedSources(now)
@@ -563,6 +573,7 @@ class PickupRepository(
         } ?: return 0
 
         var totalAffected = 0
+        Log.w("PickupSms", "query sms cursor=${cursor?.count} selection=$nonOutgoingSelection since=$sinceTimestamp")
         try {
             cursor.use { c ->
                 val addressIdx = c.getColumnIndex(Telephony.Sms.ADDRESS)
@@ -576,18 +587,20 @@ class PickupRepository(
                     val date = normalizeProviderTimestampMillis(rawDate, now)
 
                     if (body.isNotBlank()) {
-                        totalAffected += ingestRawMessage(
+                        val n = ingestRawMessage(
                             rawText = body,
                             source = PickupItemEntity.SOURCE_SMS,
                             senderOrPackage = address,
                             messageTimestamp = date,
                             preloadedExcludedTokens = excludedTokens
                         )
+                        Log.w("PickupSms", "row date=$date bodyLen=${body.length} added=$n")
+                        totalAffected += n
                     }
                 }
             }
-        } catch (_: Exception) {
-            // 忽略特定定制 ROM ContentProvider 异常
+        } catch (ex: Exception) {
+            Log.w("PickupSms", "scan sms rows failed: ${ex.javaClass.simpleName}: ${ex.message}", ex)
         }
         return totalAffected
     }
