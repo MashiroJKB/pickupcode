@@ -93,6 +93,26 @@ fun BackupRestoreConfirmDialog(
                 )
             }
 
+            if (!preview.payload.hasProcessedSources) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.08f),
+                            shape = AppleCorners.InnerCardShape
+                        )
+                        .clip(AppleCorners.InnerCardShape)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "提示：此文件为旧版备份（不含防重记录），恢复后近期删除的旧短信可能会被重新扫入。",
+                        style = MaterialTheme.typography.labelMedium.copy(lineHeight = 18.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             if (hasClearRisk) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Box(

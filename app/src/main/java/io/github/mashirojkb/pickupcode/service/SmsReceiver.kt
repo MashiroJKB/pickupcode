@@ -15,6 +15,7 @@ import io.github.mashirojkb.pickupcode.PickupApplication
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,9 +57,10 @@ class SmsReceiver : BroadcastReceiver() {
         if (groupedBySender.isEmpty()) return
 
         val app = context.applicationContext as? PickupApplication ?: return
+        val appContext = app.applicationContext
         val pendingResult = goAsync()
 
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        app.appScope.launch {
             try {
                 var totalAffected = 0
                 for ((sender, entry) in groupedBySender) {
@@ -70,10 +72,11 @@ class SmsReceiver : BroadcastReceiver() {
                     )
                 }
                 if (totalAffected > 0) {
-                    PickupWidgetProvider.notifyWidgetDataChangedSync(context)
-                    PickupLiveUpdateManager.syncLiveUpdateSync(context, newParcelArrived = true)
-                    StationClosingReminderManager.syncClosingReminderSync(context)
+                    PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
+                    PickupLiveUpdateManager.syncLiveUpdateSync(appContext, newParcelArrived = true)
+                    StationClosingReminderManager.syncClosingReminderSync(appContext)
                 }
+            } catch (_: Throwable) {
             } finally {
                 pendingResult.finish()
             }
@@ -89,7 +92,10 @@ class SmsContentObserver(
     private val repository: PickupRepository
 ) : ContentObserver(Handler(Looper.getMainLooper())) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
     private var isRegistered = false
     private var pendingScanJob: Job? = null
 
@@ -98,7 +104,7 @@ class SmsContentObserver(
         var anyRegistered = false
         for (uriString in listOf("content://sms", "content://mms-sms/")) {
             try {
-                context.contentResolver.registerContentObserver(
+                appContext.contentResolver.registerContentObserver(
                     Uri.parse(uriString),
                     true,
                     this
@@ -115,7 +121,7 @@ class SmsContentObserver(
     override fun onChange(selfChange: Boolean) {
         super.onChange(selfChange)
         val hasPermission = ContextCompat.checkSelfPermission(
-            context,
+            appContext,
             Manifest.permission.READ_SMS
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasPermission) return
@@ -125,11 +131,11 @@ class SmsContentObserver(
         pendingScanJob?.cancel()
         pendingScanJob = scope.launch {
             delay(600L)
-            val added = repository.scanRecentSmsInbox(context = context, daysOverride = 1)
+            val added = repository.scanRecentSmsInbox(context = appContext, daysOverride = 1)
             if (added > 0) {
-                PickupWidgetProvider.notifyWidgetDataChangedSync(context)
-                PickupLiveUpdateManager.syncLiveUpdateSync(context, newParcelArrived = true)
-                StationClosingReminderManager.syncClosingReminderSync(context)
+                PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
+                PickupLiveUpdateManager.syncLiveUpdateSync(appContext, newParcelArrived = true)
+                StationClosingReminderManager.syncClosingReminderSync(appContext)
             }
         }
     }

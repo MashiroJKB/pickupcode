@@ -38,11 +38,22 @@ data class ProcessedSourceEntity(
     companion object {
         const val KIND_DISMISSED_PARCEL = "DISMISSED_PARCEL"
         const val KIND_DONE_SIGNAL = "DONE_SIGNAL"
+        const val KIND_DONE_SIGNAL_AMBIGUOUS = "DONE_SIGNAL_AMBIGUOUS"
+        const val KIND_DONE_SIGNAL_CHANNEL = "DONE_SIGNAL_CHANNEL"
 
         // 超过 7 天回扫窗口后留足余量（14 天）自动清理，避免长期膨胀
         const val DEFAULT_TTL_MILLIS = 14L * 24L * 60L * 60L * 1000L
 
+        // 短信广播（发件时间）与收件箱扫描（入库时间）的跨渠道关联时间窗（10 分钟）：
+        // 既避免撤销后因双渠道时间戳相差数秒被再次误核销，又保留未来同码新包裹正常使用。
+        const val DONE_SIGNAL_CROSS_CHANNEL_WINDOW_MILLIS = 10L * 60L * 1000L
+
+        private val WHITESPACE_COLLAPSE_REGEX = Regex("""\s+""")
+
         fun normalizeCode(code: String): String = code.trim().uppercase()
+
+        fun normalizeDoneMessageBody(rawMessage: String): String =
+            rawMessage.trim().replace(WHITESPACE_COLLAPSE_REGEX, " ")
 
         fun computeParcelSourceFingerprint(
             rawMessage: String,
@@ -62,6 +73,35 @@ data class ProcessedSourceEntity(
             val cleanRaw = rawMessage.trim()
             if (cleanRaw.isEmpty() || messageTimestamp <= 0L) return ""
             return sha256Hex32("done|v1|$messageTimestamp|$cleanRaw")
+        }
+
+        /**
+         * 按「签收事件 + 单个规范取件码」生成隔离指纹，用于精准区分单条多码签收中
+         * 各个取件码的处理结果（已核销 / 跨房歧义封存 / 尚未到件）。
+         */
+        fun computeDoneSignalCodeFingerprint(
+            rawMessage: String,
+            messageTimestamp: Long,
+            code: String
+        ): String {
+            val cleanRaw = normalizeDoneMessageBody(rawMessage)
+            val normCode = normalizeCode(code)
+            if (cleanRaw.isEmpty() || normCode.isEmpty() || messageTimestamp <= 0L) return ""
+            return sha256Hex32("done_code|v2|$messageTimestamp|$normCode|$cleanRaw")
+        }
+
+        /**
+         * 跨渠道（短信广播 vs 收件箱扫描）关联指纹：不含精确毫秒时间戳，
+         * 配合 [DONE_SIGNAL_CROSS_CHANNEL_WINDOW_MILLIS] 防止同文签收因双渠道时间差几秒重复核销。
+         */
+        fun computeDoneSignalChannelFingerprint(
+            rawMessage: String,
+            code: String
+        ): String {
+            val cleanRaw = normalizeDoneMessageBody(rawMessage)
+            val normCode = normalizeCode(code)
+            if (cleanRaw.isEmpty() || normCode.isEmpty()) return ""
+            return sha256Hex32("done_chan|v2|$normCode|$cleanRaw")
         }
 
         private fun sha256Hex32(input: String): String {

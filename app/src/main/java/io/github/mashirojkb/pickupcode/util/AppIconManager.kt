@@ -793,15 +793,20 @@ object AppIconManager {
         AppIconCategory.EASTERN_CLASSIC -> R.drawable.ic_stat_pickup_eastern
     }
 
+    @Volatile
+    private var cachedActiveStyle: AppIconStyle? = null
+
+    fun getCachedActiveIconStyle(): AppIconStyle = cachedActiveStyle ?: AppIconStyle.HARA
+
     fun getActiveIconStyle(context: Context): AppIconStyle {
-        val pm = context.packageManager
-        val pkg = context.packageName
+        val pm = context.applicationContext.packageManager
+        val pkg = context.applicationContext.packageName
         val states = AppIconStyle.entries.associateWith { style ->
             runCatching {
                 pm.getComponentEnabledSetting(ComponentName(pkg, style.aliasClassName))
             }.getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
         }
-        return resolveAppIconStyleFromStates(states)
+        return resolveAppIconStyleFromStates(states).also { cachedActiveStyle = it }
     }
 
     /**
@@ -830,7 +835,13 @@ object AppIconManager {
             deprecatedSlotIds = deprecatedIds,
             defaultSlotId = DEFAULT_SLOT_ID
         )
-        if (repairPlan.isEmpty()) return false
+        if (repairPlan.isEmpty()) {
+            val activeStates = AppIconStyle.entries.associateWith { style ->
+                statesBySlotId[style.slotId] ?: PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            }
+            cachedActiveStyle = resolveAppIconStyleFromStates(activeStates)
+            return false
+        }
 
         repairPlan.forEach { (slotId, desiredState) ->
             val meta = slotRegistry[slotId] ?: return@forEach
@@ -842,6 +853,7 @@ object AppIconManager {
                 )
             }
         }
+        cachedActiveStyle = AppIconStyle.HARA
         return true
     }
 
@@ -871,6 +883,7 @@ object AppIconManager {
             (targetState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
                 (effectiveTarget == AppIconStyle.HARA && targetState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT))
         ) {
+            cachedActiveStyle = effectiveTarget
             return false
         }
 
@@ -893,6 +906,7 @@ object AppIconManager {
                 }
             }
         }
+        cachedActiveStyle = effectiveTarget
         return true
     }
 }

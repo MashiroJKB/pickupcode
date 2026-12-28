@@ -25,6 +25,7 @@ import androidx.core.content.FileProvider
 import io.github.mashirojkb.pickupcode.MainActivity
 import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.util.AppLocalizer
+import io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -43,6 +44,7 @@ class ScreenCaptureProjectionService : Service() {
     private var captureHandler: Handler? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val handled = AtomicBoolean(false)
+    private val isCapturing = AtomicBoolean(false)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,12 +58,23 @@ class ScreenCaptureProjectionService : Service() {
         }
 
         if (resultCode != Activity.RESULT_OK || resultData == null) {
-            stopSelf()
+            if (!isCapturing.get()) {
+                stopSelf()
+            }
             return START_NOT_STICKY
         }
 
+        // 防重入：若已有截屏任务在运行，先完整释放旧资源避免 HandlerThread/ImageReader/VirtualDisplay 泄漏
+        if (!isCapturing.compareAndSet(false, true)) {
+            releaseCaptureResourcesOnly()
+            isCapturing.set(true)
+        }
+
         handled.set(false)
-        startShortForegroundNotification()
+        if (!startShortForegroundNotification()) {
+            cleanupAndStop()
+            return START_NOT_STICKY
+        }
 
         // 稍作等待，确保系统「开始录制或投射」弹窗彻底淡出后再抓取纯净目标画面
         mainHandler.postDelayed({
@@ -71,31 +84,38 @@ class ScreenCaptureProjectionService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startShortForegroundNotification() {
-        val lang = AppLocalizer.getCachedLanguage(this)
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
-            val ch = NotificationChannel(
-                CHANNEL_ID,
-                AppLocalizer.translate("截屏识别取件码", lang),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                setShowBadge(false)
+    private fun startShortForegroundNotification(): Boolean {
+        return try {
+            val lang = AppLocalizer.getCachedLanguage(this)
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    AppLocalizer.translate("截屏识别取件码", lang),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
             }
-            nm.createNotificationChannel(ch)
-        }
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_pickup_box)
-            .setContentTitle(AppLocalizer.translate("正在截屏识别取件码…", lang))
-            .setOngoing(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+            val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_pickup_box)
+                .setContentTitle(AppLocalizer.translate("正在截屏识别取件码…", lang))
+                .setOngoing(true)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -215,10 +235,11 @@ class ScreenCaptureProjectionService : Service() {
     }
 
     private fun launchMainActivityForOcr(uri: android.net.Uri, tempFilePath: String) {
+        val token = TempCaptureFileGuard.register(tempFilePath)
         val intent = Intent(this, MainActivity::class.java).apply {
             action = ACTION_PROCESS_CAPTURED_SCREENSHOT
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(EXTRA_TEMP_CAPTURE_FILE, tempFilePath)
+            putExtra(EXTRA_TEMP_CAPTURE_TOKEN, token)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -238,7 +259,7 @@ class ScreenCaptureProjectionService : Service() {
         cleanupAndStop()
     }
 
-    private fun cleanupAndStop() {
+    private fun releaseCaptureResourcesOnly() {
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
@@ -250,11 +271,18 @@ class ScreenCaptureProjectionService : Service() {
         runCatching { captureThread?.quitSafely() }
         captureThread = null
         captureHandler = null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
+    }
+
+    private fun cleanupAndStop() {
+        releaseCaptureResourcesOnly()
+        isCapturing.set(false)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
         }
         stopSelf()
     }
@@ -269,7 +297,7 @@ class ScreenCaptureProjectionService : Service() {
             "io.github.mashirojkb.pickupcode.action.PROCESS_CAPTURED_SCREENSHOT"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
-        const val EXTRA_TEMP_CAPTURE_FILE = "extra_temp_capture_file"
+        const val EXTRA_TEMP_CAPTURE_TOKEN = "extra_temp_capture_token"
         private const val CHANNEL_ID = "pickup_screen_capture_channel"
         private const val NOTIFICATION_ID = 37020
     }

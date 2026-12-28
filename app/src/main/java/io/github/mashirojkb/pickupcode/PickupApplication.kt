@@ -10,6 +10,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.room.withTransaction
+import io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager
 import io.github.mashirojkb.pickupcode.data.local.PickupDatabase
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
@@ -17,6 +19,7 @@ import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.SmsContentObserver
 import io.github.mashirojkb.pickupcode.util.AppIconManager
 import io.github.mashirojkb.pickupcode.widget.WidgetLaunchBridgeActivity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,12 +38,15 @@ class PickupApplication : Application() {
     val repository: PickupRepository by lazy {
         PickupRepository(
             pickupDao = database.pickupDao(),
-            settingsDataStore = settingsDataStore
+            settingsDataStore = settingsDataStore,
+            runInDbTransaction = { block -> database.withTransaction { block() } }
         )
     }
 
     private var smsContentObserver: SmsContentObserver? = null
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val appScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
     private val mainHandler = Handler(Looper.getMainLooper())
     private var startedForegroundActivityCount = 0
 
@@ -50,16 +56,19 @@ class PickupApplication : Application() {
 
     private val backgroundIconSwitchRunnable = Runnable {
         if (startedForegroundActivityCount == 0) {
-            AppIconManager.consumeAndApplyPendingIfBackground(
-                context = applicationContext,
-                isAppInForeground = false
-            ) { req, _ ->
-                val dateKey = req.dailyRotateDateKey
-                appScope.launch {
-                    if (!dateKey.isNullOrBlank()) {
-                        runCatching { settingsDataStore.markDailyIconRotated(dateKey) }
+            appScope.launch(Dispatchers.IO) {
+                if (startedForegroundActivityCount != 0) return@launch
+                AppIconManager.consumeAndApplyPendingIfBackground(
+                    context = applicationContext,
+                    isAppInForeground = false
+                ) { req, _ ->
+                    val dateKey = req.dailyRotateDateKey
+                    appScope.launch {
+                        if (!dateKey.isNullOrBlank()) {
+                            runCatching { settingsDataStore.markDailyIconRotated(dateKey) }
+                        }
+                        PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext)
                     }
-                    PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext)
                 }
             }
         }
@@ -71,8 +80,12 @@ class PickupApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // 启动兜底自愈：防止部分国产 ROM 拦截 MY_PACKAGE_REPLACED 静态广播导致无有效桌面入口
-        AppIconManager.ensureValidLauncherIconEnabled(applicationContext)
+        // 启动兜底自愈与中断恢复检查全部调度到 IO 线程，消除冷启动主线程 126 次 PackageManager Binder IPC
+        appScope.launch(Dispatchers.IO) {
+            runCatching { AppIconManager.ensureValidLauncherIconEnabled(applicationContext) }
+            runCatching { AppIconManager.getActiveIconStyle(applicationContext) }
+            runCatching { LocalBackupManager.recoverInterruptedRestoreIfNeeded(applicationContext) }
+        }
         // Phase 6：注册全局前后台监听，确保每日自动换图标 / 手动换图标仅在应用完全退至后台后延迟 1.5s 无感执行
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mashirojkb.pickupcode.data.backup.LocalBackupPayload
 import io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule
+import io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.util.AppLanguage
 import io.github.mashirojkb.pickupcode.util.AppLocalizer
@@ -430,9 +431,10 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun addCustomSubLocationRule(pattern: String, stationNumber: Int?, isRegex: Boolean): Boolean {
-        val cleanPattern = pattern.trim().take(64)
-        if (cleanPattern.isEmpty()) return false
-        if (isRegex && runCatching { Regex(cleanPattern) }.isFailure) return false
+        val maxLen = if (isRegex) SubLocationExtractor.MAX_CUSTOM_REGEX_LENGTH else 64
+        val cleanPattern = pattern.trim()
+        if (cleanPattern.isEmpty() || cleanPattern.length > maxLen) return false
+        if (isRegex && !SubLocationExtractor.isSafeCustomRegex(cleanPattern)) return false
         var added = false
         context.dataStore.edit { prefs ->
             val current = parseCustomSubLocationRulesJson(prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON])
@@ -909,7 +911,7 @@ class SettingsDataStore(private val context: Context) {
     suspend fun findOrCreateStationForAutoLearn(
         candidateName: String,
         candidateKeywords: List<String>
-    ): Pair<StationRule, List<StationRule>> {
+    ): Pair<StationRule?, List<StationRule>> {
         val trimmedName = candidateName.trim()
         val cleanedKeywords = candidateKeywords
             .map { it.trim() }
@@ -934,9 +936,13 @@ class SettingsDataStore(private val context: Context) {
                 return@edit
             }
 
-            val usedNumbers = currentRules.map { it.stationNumber }.toSet()
-            val assignedNum = (1..100).firstOrNull { it !in usedNumbers }
-                ?: ((usedNumbers.maxOrNull() ?: 20) + 1)
+            val assignedNum = allocateNextStationNumber(currentRules)
+            if (assignedNum == null) {
+                // 已达 1..100 编号上限，不再分配 101 越界编号，交由上层归入待分类快递房
+                resolvedRule = null
+                latestRules = currentRules
+                return@edit
+            }
             val finalName = trimmedName.ifEmpty { "${assignedNum}号快递房" }
             val mergedKeywords = when {
                 cleanedKeywords.isNotEmpty() -> cleanedKeywords
@@ -955,34 +961,38 @@ class SettingsDataStore(private val context: Context) {
             latestRules = updated
         }
 
-        return (resolvedRule ?: StationRule(1, trimmedName.ifEmpty { "1号快递房" }, cleanedKeywords, null)) to latestRules
+        return resolvedRule to latestRules
     }
 
     /**
-     * 新增快递房规则（追加至末尾，支持自定义序号或留空实心圆）
+     * 新增快递房规则（追加至末尾，支持自定义序号或留空实心圆；达到 100 个上限时返回 0）
      */
     suspend fun addStationRule(
         customName: String,
         badgeNumber: Int?,
         initialKeywords: List<String>
     ): Int {
-        var assignedNum = 1
+        var assignedNum = 0
         context.dataStore.edit { prefs ->
             val currentRules = prefs[KEY_STATION_RULES_JSON]
                 ?.let { parseStationRulesJson(it) }
                 ?: defaultStationRules()
             val usedNumbers = currentRules.map { it.stationNumber }.toSet()
-            assignedNum = if (badgeNumber != null && badgeNumber in 1..20 && badgeNumber !in usedNumbers) {
+            val nextNum = if (badgeNumber != null && badgeNumber in 1..20 && badgeNumber !in usedNumbers) {
                 badgeNumber
             } else {
-                (1..100).firstOrNull { it !in usedNumbers }
-                    ?: ((usedNumbers.maxOrNull() ?: 20) + 1)
+                allocateNextStationNumber(currentRules)
             }
+            if (nextNum == null) {
+                assignedNum = 0
+                return@edit
+            }
+            assignedNum = nextNum
 
             val trimmedCustomName = customName.trim()
             val finalName = trimmedCustomName.ifEmpty { "${assignedNum}号快递房" }
             val validBadge = badgeNumber?.takeIf { it in 1..20 }
-            val extractedNameNum = Regex("""^(\d{1,2})号""")
+            val extractedNameNum = NAME_NUMBER_PREFIX_REGEX
                 .find(trimmedCustomName)
                 ?.groupValues
                 ?.getOrNull(1)
@@ -1564,6 +1574,15 @@ class SettingsDataStore(private val context: Context) {
             }
         }
 
+        const val MAX_STATION_NUMBER = 100
+        private val WHITESPACE_REGEX = Regex("""\s+""")
+        private val NAME_NUMBER_PREFIX_REGEX = Regex("""^(\d{1,2})号""")
+
+        internal fun allocateNextStationNumber(currentRules: List<StationRule>): Int? {
+            val usedNumbers = currentRules.map { it.stationNumber }.toSet()
+            return (1..MAX_STATION_NUMBER).firstOrNull { it !in usedNumbers }
+        }
+
         internal fun findMatchingRuleForAutoLearn(
             currentRules: List<StationRule>,
             candidateName: String,
@@ -1576,21 +1595,21 @@ class SettingsDataStore(private val context: Context) {
                 if (matched.first > 0) {
                     currentRules.firstOrNull { it.stationNumber == matched.first }?.let { return it }
                 }
-                val normName = cleanName.lowercase().replace(Regex("""\s+"""), "")
+                val normName = cleanName.lowercase().replace(WHITESPACE_REGEX, "")
                 currentRules.firstOrNull { rule ->
-                    rule.displayName.trim().lowercase().replace(Regex("""\s+"""), "") == normName
+                    rule.displayName.trim().lowercase().replace(WHITESPACE_REGEX, "") == normName
                 }?.let { return it }
             }
             val normCandidateKws = candidateKeywords
-                .map { it.trim().lowercase().replace(Regex("""\s+"""), "") }
+                .map { it.trim().lowercase().replace(WHITESPACE_REGEX, "") }
                 .filter { it.isNotEmpty() }
                 .toSet()
             if (normCandidateKws.isNotEmpty()) {
                 currentRules.firstOrNull { rule ->
                     val ruleTokens = buildSet {
-                        add(rule.displayName.trim().lowercase().replace(Regex("""\s+"""), ""))
+                        add(rule.displayName.trim().lowercase().replace(WHITESPACE_REGEX, ""))
                         rule.keywords.forEach { kw ->
-                            add(kw.trim().lowercase().replace(Regex("""\s+"""), ""))
+                            add(kw.trim().lowercase().replace(WHITESPACE_REGEX, ""))
                         }
                     }
                     normCandidateKws.any { it in ruleTokens }

@@ -95,10 +95,11 @@ class PickupViewModel(
     fun scanRecentSmsOnAppOpen(context: Context) {
         val now = System.currentTimeMillis()
         if (isSmsScanRunning || now - lastSmsScanCompletedAtMs < 1200L) return
+        val appContext = context.applicationContext
         isSmsScanRunning = true
         viewModelScope.launch {
             try {
-                val count = repository.scanRecentSmsInbox(context)
+                val count = repository.scanRecentSmsInbox(appContext)
                 lastSmsScanCompletedAtMs = System.currentTimeMillis()
                 if (count > 0) {
                     showToast("已自动同步 $count 条新取件码")
@@ -470,6 +471,8 @@ class PickupViewModel(
                     showToast("未在截图中识别到新的有效取件码")
                 }
                 onFinished(count, recognizedText)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 showToast("截图识别失败，请换一张清晰截图重试")
                 onFinished(0, "")
@@ -624,12 +627,13 @@ class PickupViewModel(
         context: Context,
         language: io.github.mashirojkb.pickupcode.util.AppLanguage
     ) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setAppLanguage(language)
-            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(context)
-            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateAsync(context)
+            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(appContext)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateAsync(appContext)
             io.github.mashirojkb.pickupcode.util.AppShortcutsManager.syncDynamicShortcuts(
-                context = context,
+                context = appContext,
                 selectedIds = settingsState.value.appShortcutIds,
                 useOriginalBrandIcons = settingsState.value.useOriginalBrandIcons
             )
@@ -766,32 +770,36 @@ class PickupViewModel(
     }
 
     fun setClosingReminderEnabled(context: Context, enabled: Boolean) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setClosingReminderEnabled(enabled)
-            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
             showToast(if (enabled) "已开启打烊前提醒" else "已关闭打烊前提醒")
         }
     }
 
     fun setClosingReminderLeadMinutes(context: Context, leadMinutes: Int) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setClosingReminderLeadMinutes(leadMinutes)
-            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
         }
     }
 
     fun setGlobalBusinessHours(context: Context, hours: io.github.mashirojkb.pickupcode.data.local.StationBusinessHours) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setGlobalBusinessHours(hours)
-            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
             showToast("已保存营业时间段")
         }
     }
 
     fun setPerStationBusinessHoursEnabled(context: Context, enabled: Boolean) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setPerStationBusinessHoursEnabled(enabled)
-            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
             showToast(if (enabled) "已开启按快递房单独设置" else "已切回统一使用全局营业时间")
         }
     }
@@ -801,9 +809,10 @@ class PickupViewModel(
         stationNumber: Int,
         hours: io.github.mashirojkb.pickupcode.data.local.StationBusinessHours?
     ) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setStationCustomBusinessHours(stationNumber, hours)
-            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
             showToast(if (hours != null && hours.enabled) "已保存独立营业时间段" else "已恢复跟随全局营业时间")
         }
     }
@@ -816,9 +825,10 @@ class PickupViewModel(
     }
 
     fun setElderModeEnabled(context: Context, enabled: Boolean) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setElderModeEnabled(enabled)
-            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(context)
+            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(appContext)
             showToast(if (enabled) "已开启长辈模式" else "已关闭长辈模式")
         }
     }
@@ -838,26 +848,29 @@ class PickupViewModel(
     }
 
     fun setLiveUpdateEnabled(context: Context, enabled: Boolean) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setLiveUpdateEnabled(enabled)
-            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
-            val name = if (isIslandTerminology(context)) "灵动岛提醒" else "实况通知"
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
+            val name = if (isIslandTerminology(appContext)) "灵动岛提醒" else "实况通知"
             showToast(if (enabled) "已开启$name" else "已关闭$name")
         }
     }
 
     fun setLiveUpdateMode(context: Context, mode: io.github.mashirojkb.pickupcode.data.local.LiveUpdateMode) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setLiveUpdateMode(mode)
-            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
             showToast("已切换为：${mode.displayName}")
         }
     }
 
     fun setLiveUpdateSchedule(context: Context, startMinute: Int, endMinute: Int) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setLiveUpdateSchedule(startMinute, endMinute)
-            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
             val startText = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.formatMinuteOfDay(startMinute)
             val endText = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.formatMinuteOfDay(endMinute)
             showToast("显示时段已更新：$startText ～ $endText")
@@ -865,17 +878,19 @@ class PickupViewModel(
     }
 
     fun setLiveUpdateLockscreenPersistent(context: Context, enabled: Boolean) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setLiveUpdateLockscreenPersistent(enabled)
-            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
             showToast(if (enabled) "已开启锁屏常驻显示" else "已关闭锁屏常驻显示")
         }
     }
 
     fun setExcludeFromRecents(context: Context, exclude: Boolean) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setExcludeFromRecents(exclude)
-            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.applyExcludeFromRecents(context, exclude)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.applyExcludeFromRecents(appContext, exclude)
             showToast(if (exclude) "已在最近任务中隐藏" else "已恢复最近任务显示")
         }
     }
@@ -887,19 +902,21 @@ class PickupViewModel(
     }
 
     fun setOverdueAlertEnabled(context: Context, enabled: Boolean) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setOverdueAlertEnabled(enabled)
-            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
-            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(context)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
+            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(appContext)
             showToast(if (enabled) "已开启超期滞留预警" else "已关闭超期滞留预警")
         }
     }
 
     fun setOverdueAlertDays(context: Context, days: Int) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             settingsDataStore.setOverdueAlertDays(days)
-            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(context)
-            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(context)
+            io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
+            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChanged(appContext)
             showToast("超期提醒阈值已设为 $days 天")
         }
     }
@@ -949,11 +966,12 @@ class PickupViewModel(
     }
 
     fun setAppShortcutIds(context: Context, ids: List<String>) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             val normalized = io.github.mashirojkb.pickupcode.util.AppShortcutsManager.normalizeShortcutIds(ids)
             settingsDataStore.setAppShortcutIds(normalized)
             io.github.mashirojkb.pickupcode.util.AppShortcutsManager.syncDynamicShortcuts(
-                context = context,
+                context = appContext,
                 selectedIds = normalized,
                 useOriginalBrandIcons = settingsState.value.useOriginalBrandIcons
             )
@@ -969,11 +987,12 @@ class PickupViewModel(
         currentlyActive: Boolean,
         onCompleted: (Boolean) -> Unit = {}
     ) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
-            val isIsland = isIslandTerminology(context)
+            val isIsland = isIslandTerminology(appContext)
             val name = if (isIsland) "灵动岛" else "实况通知"
             if (currentlyActive) {
-                io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.stopManualPreview(context)
+                io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.stopManualPreview(appContext)
                 showToast("已收起$name")
                 onCompleted(false)
             } else {
@@ -983,12 +1002,12 @@ class PickupViewModel(
                     onCompleted(false)
                     return@launch
                 }
-                if (!io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.hasPostNotificationsPermission(context)) {
+                if (!io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.hasPostNotificationsPermission(appContext)) {
                     showToast("请先开启通知权限")
                     onCompleted(false)
                     return@launch
                 }
-                val shown = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.triggerManualShowNow(context)
+                val shown = io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.triggerManualShowNow(appContext)
                 if (shown) {
                     showToast(if (isIsland) "已上岛显示" else "已显示实况通知")
                 } else {
@@ -1035,6 +1054,10 @@ class PickupViewModel(
     fun addStationRule(displayName: String, badgeNumber: Int?, keywords: List<String>) {
         viewModelScope.launch {
             val num = settingsDataStore.addStationRule(displayName, badgeNumber, keywords)
+            if (num <= 0) {
+                showToast("快递房数量已达上限（100 个）")
+                return@launch
+            }
             repository.reapplyStationRules()
             val trimmedName = displayName.trim().ifEmpty { "${num}号快递房" }
             showToast("已添加 $trimmedName")

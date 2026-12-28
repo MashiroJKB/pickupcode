@@ -115,79 +115,8 @@ class PickupWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    private fun handleShortcutLaunchBroadcast(
-        context: Context,
-        type: IdentityCodeType
-    ) {
-        var hadFallbackToast = false
-        TaobaoDeepLinkLauncher.launchIdentityCode(
-            context = context,
-            type = type,
-            onFeedbackMessage = { msg ->
-                hadFallbackToast = true
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-            }
-        )
-        if (!hadFallbackToast) {
-            val appContext = context.applicationContext
-            val pendingResult = goAsync()
-            widgetRefreshScope.launch {
-                try {
-                    notifyWidgetDataChangedSync(appContext)
-                } finally {
-                    pendingResult.finish()
-                }
-            }
-        }
-    }
-
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        when (intent.action) {
-            ACTION_LAUNCH_CAINIAO_APP -> handleShortcutLaunchBroadcast(context, IdentityCodeType.CAINIAO_APP)
-            ACTION_LAUNCH_CAINIAO -> handleShortcutLaunchBroadcast(context, IdentityCodeType.CAINIAO)
-            ACTION_LAUNCH_TAOBAO -> handleShortcutLaunchBroadcast(context, IdentityCodeType.TAOBAO)
-            ACTION_LAUNCH_PINDUODUO -> handleShortcutLaunchBroadcast(context, IdentityCodeType.PINDUODUO)
-            ACTION_LAUNCH_JD -> handleShortcutLaunchBroadcast(context, IdentityCodeType.JD)
-            ACTION_LAUNCH_JD_ORDER -> handleShortcutLaunchBroadcast(context, IdentityCodeType.JD_ORDER)
-            ACTION_LAUNCH_DOUYIN -> handleShortcutLaunchBroadcast(context, IdentityCodeType.DOUYIN)
-            ACTION_LAUNCH_IDENTITY -> {
-                val typeName = intent.getStringExtra(EXTRA_IDENTITY_TYPE)
-                val type = typeName?.let { runCatching { IdentityCodeType.valueOf(it) }.getOrNull() }
-                if (type != null) {
-                    handleShortcutLaunchBroadcast(context, type)
-                }
-            }
-
-            ACTION_ITEM_CLICK -> {
-                val itemId = intent.getLongExtra(EXTRA_ITEM_ID, -1L)
-                val isMarkDone = intent.getBooleanExtra(EXTRA_MARK_DONE, false)
-                if (isMarkDone && itemId > 0L) {
-                    val app = context.applicationContext as? PickupApplication ?: return
-                    val pendingResult = goAsync()
-                    widgetRefreshScope.launch {
-                        try {
-                            app.repository.confirmPickedUpBatch(listOf(itemId))
-                            notifyWidgetDataChangedSync(context)
-                            PickupLiveUpdateManager.syncLiveUpdateSync(context)
-                            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(context)
-                        } finally {
-                            pendingResult.finish()
-                        }
-                    }
-                } else {
-                    val openIntent = Intent(context, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    }
-                    try {
-                        context.startActivity(openIntent)
-                    } catch (_: Exception) {
-                    }
-                }
-            }
-        }
     }
 
     companion object {
@@ -234,7 +163,9 @@ class PickupWidgetProvider : AppWidgetProvider() {
             return if (pkgTime > 0L) pkgTime else fallbackLaunchMillis
         }
 
-        internal val widgetRefreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        internal val widgetRefreshScope = CoroutineScope(
+            SupervisorJob() + Dispatchers.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, _ -> }
+        )
         internal val widgetUpdateMutex = Mutex()
         private val iconCacheLock = Any()
 
@@ -282,7 +213,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
             type: IdentityCodeType,
             requestCode: Int
         ): PendingIntent {
-            val broadcastIntent = Intent(context, PickupWidgetProvider::class.java).apply {
+            val broadcastIntent = Intent(context, PickupWidgetActionReceiver::class.java).apply {
                 action = ACTION_LAUNCH_IDENTITY
                 putExtra(EXTRA_IDENTITY_TYPE, type.name)
             }
@@ -757,7 +688,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 views.setEmptyView(R.id.widget_list_view, R.id.widget_empty_view)
             }
 
-            val itemClickIntent = Intent(context, PickupWidgetProvider::class.java).apply {
+            val itemClickIntent = Intent(context, PickupWidgetActionReceiver::class.java).apply {
                 action = ACTION_ITEM_CLICK
             }
             val itemClickPendingIntent = PendingIntent.getBroadcast(
@@ -839,7 +770,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 )
             }
 
-            val broadcastIntent = Intent(context, PickupWidgetProvider::class.java).apply {
+            val broadcastIntent = Intent(context, PickupWidgetActionReceiver::class.java).apply {
                 action = fallbackBroadcastAction
             }
             return PendingIntent.getBroadcast(
@@ -890,8 +821,8 @@ class PickupWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            // 未安装目标 App 时通过广播弹出轻提示
-            val broadcastIntent = Intent(context, PickupWidgetProvider::class.java).apply {
+            // 未安装目标 App 时通过内部广播弹出轻提示
+            val broadcastIntent = Intent(context, PickupWidgetActionReceiver::class.java).apply {
                 action = fallbackBroadcastAction
             }
             return PendingIntent.getBroadcast(
@@ -908,14 +839,14 @@ class PickupWidgetProvider : AppWidgetProvider() {
         fun notifyWidgetDataChanged(context: Context) {
             val appContext = context.applicationContext
             widgetRefreshScope.launch {
-                notifyWidgetDataChangedSync(appContext)
+                notifyWidgetDataChangedSuspend(appContext)
             }
         }
 
         /**
-         * 在后台线程同步刷新所有桌面小组件（串行化防乱序回写，且始终以最新快照计数为准保证顶栏与列表原子一致）
+         * 在挂起协程内安全刷新所有桌面小组件（避免在 IO 协程内嵌套 runBlocking，且不吞掉 CancellationException）
          */
-        fun notifyWidgetDataChangedSync(context: Context) {
+        suspend fun notifyWidgetDataChangedSuspend(context: Context) {
             try {
                 val appContext = context.applicationContext
                 val manager = AppWidgetManager.getInstance(appContext)
@@ -936,33 +867,46 @@ class PickupWidgetProvider : AppWidgetProvider() {
                     shortcut3x1Ids.isNotEmpty()
 
                 if (hasAnyWidget) {
-                    runBlocking(Dispatchers.IO) {
-                        widgetUpdateMutex.withLock {
-                            val snapshot = loadWidgetSnapshot(appContext)
-                            val count = snapshot.totalPendingCount
-                            for (id in standard4x4Ids) {
-                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.STANDARD_4X4_TWO_COL)
-                            }
-                            for (id in pure4x3Ids) {
-                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_TWO_COL)
-                            }
-                            for (id in pure4x2Ids) {
-                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_TWO_COL)
-                            }
-                            for (id in pure3x3Ids) {
-                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_SINGLE_COL)
-                            }
-                            for (id in pure3x2Ids) {
-                                updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_SINGLE_COL)
-                            }
-                            for (id in shortcut4x1Ids) {
-                                updateShortcutWidgetWithSnapshot(appContext, manager, id, snapshot, isThreeCell = false)
-                            }
-                            for (id in shortcut3x1Ids) {
-                                updateShortcutWidgetWithSnapshot(appContext, manager, id, snapshot, isThreeCell = true)
-                            }
+                    widgetUpdateMutex.withLock {
+                        val snapshot = loadWidgetSnapshot(appContext)
+                        val count = snapshot.totalPendingCount
+                        for (id in standard4x4Ids) {
+                            updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.STANDARD_4X4_TWO_COL)
+                        }
+                        for (id in pure4x3Ids) {
+                            updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_TWO_COL)
+                        }
+                        for (id in pure4x2Ids) {
+                            updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_TWO_COL)
+                        }
+                        for (id in pure3x3Ids) {
+                            updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_SINGLE_COL)
+                        }
+                        for (id in pure3x2Ids) {
+                            updateAppWidgetWithSnapshot(appContext, manager, id, snapshot, count, WidgetDisplayMode.PURE_SINGLE_COL)
+                        }
+                        for (id in shortcut4x1Ids) {
+                            updateShortcutWidgetWithSnapshot(appContext, manager, id, snapshot, isThreeCell = false)
+                        }
+                        for (id in shortcut3x1Ids) {
+                            updateShortcutWidgetWithSnapshot(appContext, manager, id, snapshot, isThreeCell = true)
                         }
                     }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+
+        /**
+         * 同步兼容入口（供非协程回调使用）
+         */
+        fun notifyWidgetDataChangedSync(context: Context) {
+            val appContext = context.applicationContext
+            try {
+                runBlocking(Dispatchers.IO) {
+                    notifyWidgetDataChangedSuspend(appContext)
                 }
             } catch (_: Exception) {
             }

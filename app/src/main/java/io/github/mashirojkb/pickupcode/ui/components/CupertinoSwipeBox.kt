@@ -312,6 +312,46 @@ fun CupertinoDismissibleSwipeRow(
                     animationSpec = tween(durationMillis = 215, easing = FastOutSlowInEasing)
                 )
             }
+        } else if (!isExternalExiting && !isCommitted) {
+            // 若用户在 200ms 延迟落库窗口内秒点「撤销」，原行并未离开组合：
+            // 必须立即平滑恢复高度、透明度与纵向缩放并解除布局动画锁，避免该行保持透明或折叠不可点击。
+            val needsCancelRecovery = isExternalExitCollapsing ||
+                rowAlpha.value < 0.999f ||
+                collapseProgress.value < 0.999f ||
+                restoreScaleY.value < 0.999f
+            if (needsCancelRecovery) {
+                try {
+                    if (reducedMotion) {
+                        collapseProgress.snapTo(1f)
+                        rowAlpha.snapTo(1f)
+                        restoreScaleY.snapTo(1f)
+                    } else {
+                        val heightJob = launch {
+                            collapseProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(dampingRatio = 0.96f, stiffness = 460f)
+                            )
+                        }
+                        val alphaJob = launch {
+                            rowAlpha.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 160, easing = LinearOutSlowInEasing)
+                            )
+                        }
+                        val scaleJob = launch {
+                            restoreScaleY.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(dampingRatio = 0.88f, stiffness = 460f)
+                            )
+                        }
+                        heightJob.join()
+                        alphaJob.join()
+                        scaleJob.join()
+                    }
+                } finally {
+                    isExternalExitCollapsing = false
+                }
+            }
         }
     }
 

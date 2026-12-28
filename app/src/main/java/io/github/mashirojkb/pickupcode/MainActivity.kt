@@ -68,7 +68,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +103,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
@@ -270,13 +270,20 @@ class MainActivity : ComponentActivity() {
 
     private fun dispatchIncomingSharedImage(incomingIntent: Intent?) {
         val uri = extractSharedImageUri(incomingIntent) ?: return
+        val isCaptured = incomingIntent?.action == ScreenCaptureProjectionService.ACTION_PROCESS_CAPTURED_SCREENSHOT
         sharedImageUri = uri
-        sharedImageTempFilePath = incomingIntent?.getStringExtra(
-            ScreenCaptureProjectionService.EXTRA_TEMP_CAPTURE_FILE
-        )
+        // 仅允许通过内部截屏动作 + 一次性进程内随机令牌换取临时文件路径，彻底杜绝外部伪造路径删除私有文件
+        sharedImageTempFilePath = if (isCaptured) {
+            val token = incomingIntent?.getStringExtra(
+                ScreenCaptureProjectionService.EXTRA_TEMP_CAPTURE_TOKEN
+            )
+            io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.consume(token)
+        } else {
+            null
+        }
         sharedImageSignal++
         incomingIntent?.removeExtra(Intent.EXTRA_STREAM)
-        incomingIntent?.removeExtra(ScreenCaptureProjectionService.EXTRA_TEMP_CAPTURE_FILE)
+        incomingIntent?.removeExtra(ScreenCaptureProjectionService.EXTRA_TEMP_CAPTURE_TOKEN)
     }
 
     private fun extractSharedImageUri(incomingIntent: Intent?): Uri? {
@@ -365,13 +372,13 @@ fun PickupMainApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     val isDark = isSystemInDarkTheme()
 
-    val items by viewModel.itemsState.collectAsState()
-    val isItemsLoaded by viewModel.isItemsLoaded.collectAsState()
-    val settings by viewModel.settingsState.collectAsState()
-    val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsState()
-    val selectedItemIds by viewModel.selectedItemIds.collectAsState()
-    val isRecognizingScreenshot by viewModel.isRecognizingScreenshot.collectAsState()
-    val pendingScreenshotAssign by viewModel.pendingScreenshotAssign.collectAsState()
+    val items by viewModel.itemsState.collectAsStateWithLifecycle()
+    val isItemsLoaded by viewModel.isItemsLoaded.collectAsStateWithLifecycle()
+    val settings by viewModel.settingsState.collectAsStateWithLifecycle()
+    val isSettingsLoaded by viewModel.isSettingsLoaded.collectAsStateWithLifecycle()
+    val selectedItemIds by viewModel.selectedItemIds.collectAsStateWithLifecycle()
+    val isRecognizingScreenshot by viewModel.isRecognizingScreenshot.collectAsStateWithLifecycle()
+    val pendingScreenshotAssign by viewModel.pendingScreenshotAssign.collectAsStateWithLifecycle()
     val latestItemsLoaded by rememberUpdatedState(isItemsLoaded)
     val latestSettings by rememberUpdatedState(settings)
 
@@ -390,8 +397,14 @@ fun PickupMainApp(
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     val showSettingsScreen = currentTab == AppTab.SETTINGS
     var showAppIconPickerScreen by rememberSaveable { mutableStateOf(false) }
-    var activeAppIconStyle by remember(context) {
-        mutableStateOf(AppIconManager.getActiveIconStyle(context))
+    var activeAppIconStyle by remember {
+        mutableStateOf(AppIconManager.getCachedActiveIconStyle())
+    }
+    LaunchedEffect(Unit) {
+        val resolved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AppIconManager.getActiveIconStyle(context.applicationContext)
+        }
+        activeAppIconStyle = AppIconManager.getPendingIconSwitch()?.target ?: resolved
     }
     var isShareSelectionMode by remember { mutableStateOf(false) }
     var shareSelectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -479,8 +492,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "3.8.5" }
-        }.getOrDefault("3.8.5")
+            info.versionName.orEmpty().ifBlank { "4.0.5" }
+        }.getOrDefault("4.0.5")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -770,7 +783,7 @@ fun PickupMainApp(
         val tempFilePath = sharedImageTempFilePath
         onConsumeSharedImage()
         if (!ScreenshotOcrHelper.isSupported) {
-            tempFilePath?.let { path -> runCatching { java.io.File(path).delete() } }
+            io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.deleteTempCaptureFileSafely(context, tempFilePath)
             viewModel.showToast("轻量版不含离线截图识别，请安装完整版")
             return@LaunchedEffect
         }
@@ -783,7 +796,7 @@ fun PickupMainApp(
             if (addedCount == -1) {
                 // 等待用户确认目标快递房后再清理临时文件或提示删除原图
             } else if (tempFilePath != null) {
-                runCatching { java.io.File(tempFilePath).delete() }
+                io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.deleteTempCaptureFileSafely(context, tempFilePath)
             } else if (addedCount > 0) {
                 maybeDeleteScreenshotAfterOcr(uri)
             }
@@ -2088,22 +2101,27 @@ fun PickupMainApp(
             onConfirm = {
                 if (isApplyingBackupRestore) return@BackupRestoreConfirmDialog
                 isApplyingBackupRestore = true
-                coroutineScope.launch {
-                    val res = LocalBackupManager.applyRestorePayload(context, backupPreview.payload)
-                    isApplyingBackupRestore = false
-                    pendingBackupRestorePreview = null
-                    res.onSuccess { summary ->
-                        activeAppIconStyle = AppIconManager.getPendingIconSwitch()?.target
-                            ?: AppIconManager.getActiveIconStyle(context)
-                        if (summary.refreshWarnings.isEmpty()) {
-                            viewModel.showToast("恢复完成：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则")
-                        } else {
-                            viewModel.showToast(
-                                "数据已恢复（${summary.itemCount} 条包裹），但${summary.refreshWarnings.joinToString("、")}，可稍后重试"
-                            )
+                val app = context.applicationContext as PickupApplication
+                // 使用独立于界面的 Application 级作用域执行恢复，避免旋屏/切后台/销毁 Activity 打断写入与补偿回滚
+                app.appScope.launch {
+                    val res = LocalBackupManager.applyRestorePayload(app, backupPreview.payload)
+                    val refreshedIcon = AppIconManager.getPendingIconSwitch()?.target
+                        ?: AppIconManager.getActiveIconStyle(app)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        isApplyingBackupRestore = false
+                        pendingBackupRestorePreview = null
+                        res.onSuccess { summary ->
+                            activeAppIconStyle = refreshedIcon
+                            if (summary.refreshWarnings.isEmpty()) {
+                                viewModel.showToast("恢复完成：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则")
+                            } else {
+                                viewModel.showToast(
+                                    "数据已恢复（${summary.itemCount} 条包裹），但${summary.refreshWarnings.joinToString("、")}，可稍后重试"
+                                )
+                            }
+                        }.onFailure { err ->
+                            viewModel.showToast("恢复失败：${err.message ?: "已保留原数据"}")
                         }
-                    }.onFailure { err ->
-                        viewModel.showToast("恢复失败：${err.message ?: "已保留原数据"}")
                     }
                 }
             }
@@ -2119,16 +2137,17 @@ fun PickupMainApp(
                 viewModel.confirmScreenshotStationAssign(assigned) { addedCount ->
                     val tempPath = screenshotAssign.tempFilePath
                     if (tempPath != null) {
-                        runCatching { java.io.File(tempPath).delete() }
+                        io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.deleteTempCaptureFileSafely(context, tempPath)
                     } else if (addedCount > 0) {
                         maybeDeleteScreenshotAfterOcr(screenshotAssign.sourceImageUri)
                     }
                 }
             },
             onDismiss = {
-                screenshotAssign.tempFilePath?.let { path ->
-                    runCatching { java.io.File(path).delete() }
-                }
+                io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.deleteTempCaptureFileSafely(
+                    context,
+                    screenshotAssign.tempFilePath
+                )
                 viewModel.dismissScreenshotStationAssign()
             }
         )

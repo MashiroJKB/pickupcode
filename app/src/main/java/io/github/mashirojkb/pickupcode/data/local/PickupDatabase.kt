@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
 
 @Database(
@@ -17,13 +18,125 @@ abstract class PickupDatabase : RoomDatabase() {
 
     abstract fun pickupDao(): PickupDao
 
+    internal data class LegacyMigrationRow(
+        val id: Long,
+        val code: String,
+        val rawMessage: String,
+        val source: String,
+        val createdAt: Long
+    )
+
+    internal data class LegacyMigrationResolved(
+        val id: Long,
+        val normalizedCode: String,
+        val subLocation: String,
+        val cleanRawMessage: String,
+        val originalCode: String,
+        val sourceFingerprint: String
+    )
+
     companion object {
         private const val DATABASE_NAME = "pickup_code_local.db"
 
         /**
+         * v1 升级 v2 与旧版 JSON 备份导入共用的原始取件码与来源指纹兼容还原器：
+         * - 若用户已在 v1 中修改过取件码，从短信/通知原文能唯一解析出原始码时还原 originalCode；
+         * - 同一条多码短信按 (cleanRawMessage, createdAt) 分组做确定性 1:1 剩余匹配，无法唯一对应时绝不猜测。
+         */
+        internal fun resolveLegacyRecordsForV2(rows: List<LegacyMigrationRow>): List<LegacyMigrationResolved> {
+            if (rows.isEmpty()) return emptyList()
+
+            data class PreRow(
+                val row: LegacyMigrationRow,
+                val normalizedCode: String,
+                val subLocation: String,
+                val cleanRawMessage: String,
+                val isAutoSource: Boolean
+            )
+
+            val preRows = rows.map { r ->
+                val normCode = ProcessedSourceEntity.normalizeCode(r.code)
+                val extractedSubLoc = SubLocationExtractor.extractManualSubLocation(r.rawMessage)
+                val cleanRaw = if (extractedSubLoc.isNotEmpty()) {
+                    SubLocationExtractor.stripManualSubLocationTag(r.rawMessage)
+                } else {
+                    r.rawMessage
+                }
+                val isAuto = r.source == PickupItemEntity.SOURCE_SMS ||
+                    r.source == PickupItemEntity.SOURCE_NOTIFICATION
+                PreRow(r, normCode, extractedSubLoc, cleanRaw, isAuto)
+            }
+
+            // 按 (cleanRawMessage, createdAt) 分组，支持一信多码精确配对，避免对多码短信误配
+            val originalCodeById = HashMap<Long, String>(preRows.size)
+            val autoGroups = preRows
+                .filter { it.isAutoSource && it.cleanRawMessage.isNotBlank() }
+                .groupBy { it.cleanRawMessage to it.row.createdAt }
+
+            for ((groupKey, groupRows) in autoGroups) {
+                val rawText = groupKey.first
+                val parsedCodes = runCatching {
+                    PickupMessageParser.parse(rawText = rawText, stationRules = emptyList())
+                        .map { ProcessedSourceEntity.normalizeCode(it.code) }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                }.getOrDefault(emptyList())
+
+                if (parsedCodes.isEmpty()) {
+                    groupRows.forEach { originalCodeById[it.row.id] = it.normalizedCode }
+                    continue
+                }
+
+                if (parsedCodes.size == 1 && groupRows.size == 1) {
+                    // 单信单码：即便用户在 v1 改过展示码，也用原文唯一解析出的原始码还原 originalCode
+                    originalCodeById[groupRows.first().row.id] = parsedCodes.first()
+                    continue
+                }
+
+                val remainingCodes = parsedCodes.toMutableList()
+                val unmatchedRows = mutableListOf<PreRow>()
+                for (entry in groupRows) {
+                    if (remainingCodes.remove(entry.normalizedCode)) {
+                        originalCodeById[entry.row.id] = entry.normalizedCode
+                    } else {
+                        unmatchedRows.add(entry)
+                    }
+                }
+                if (unmatchedRows.size == 1 && remainingCodes.size == 1) {
+                    // 一信多码中仅剩 1 条被改码的记录与 1 个未配对原始码，确定性 1:1 配对
+                    originalCodeById[unmatchedRows.first().row.id] = remainingCodes.first()
+                } else {
+                    // 无法唯一对应时绝不猜测，回退保留当前规范码
+                    unmatchedRows.forEach { originalCodeById[it.row.id] = it.normalizedCode }
+                }
+            }
+
+            return preRows.map { entry ->
+                val resolvedOriginal = originalCodeById[entry.row.id] ?: entry.normalizedCode
+                val fingerprint = if (entry.isAutoSource) {
+                    ProcessedSourceEntity.computeParcelSourceFingerprint(
+                        rawMessage = entry.cleanRawMessage,
+                        createdAt = entry.row.createdAt,
+                        originalCode = resolvedOriginal
+                    )
+                } else {
+                    ""
+                }
+                LegacyMigrationResolved(
+                    id = entry.row.id,
+                    normalizedCode = entry.normalizedCode,
+                    subLocation = entry.subLocation,
+                    cleanRawMessage = entry.cleanRawMessage,
+                    originalCode = resolvedOriginal,
+                    sourceFingerprint = fingerprint
+                )
+            }
+        }
+
+        /**
          * 非破坏性迁移 v1 -> v2：
          * 1. 新增 normalized_code、sub_location、original_code、source_fingerprint 四列；
-         * 2. 回填历史记录的规范化取件码、剥离旧 [SUB_LOC:...] 到独立 sub_location 列、并计算短信/通知来源指纹；
+         * 2. 回填历史记录的规范化取件码、剥离旧 [SUB_LOC:...] 到独立 sub_location 列、并按原文安全还原 original_code 与来源指纹；
          * 3. 创建 (normalized_code, created_at) 与 (source_fingerprint) 索引消除高频全表扫描；
          * 4. 创建轻量化 processed_sources 墓碑表（不存短信原文），防止删历史或重复签收通知回流误操作。
          */
@@ -34,57 +147,44 @@ abstract class PickupDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `pickup_items` ADD COLUMN `original_code` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `pickup_items` ADD COLUMN `source_fingerprint` TEXT NOT NULL DEFAULT ''")
 
+                val legacyRows = mutableListOf<LegacyMigrationRow>()
                 val cursor = db.query(
                     "SELECT `id`, `code`, `raw_message`, `source`, `created_at` FROM `pickup_items`"
                 )
                 cursor.use { c ->
                     while (c.moveToNext()) {
-                        val id = c.getLong(0)
-                        val code = c.getString(1).orEmpty()
-                        val rawMessage = c.getString(2).orEmpty()
-                        val source = c.getString(3).orEmpty()
-                        val createdAt = c.getLong(4)
-
-                        val normalizedCode = ProcessedSourceEntity.normalizeCode(code)
-                        val extractedSubLoc = SubLocationExtractor.extractManualSubLocation(rawMessage)
-                        val cleanRawMessage = if (extractedSubLoc.isNotEmpty()) {
-                            SubLocationExtractor.stripManualSubLocationTag(rawMessage)
-                        } else {
-                            rawMessage
-                        }
-                        val fingerprint = if (
-                            source == PickupItemEntity.SOURCE_SMS ||
-                            source == PickupItemEntity.SOURCE_NOTIFICATION
-                        ) {
-                            ProcessedSourceEntity.computeParcelSourceFingerprint(
-                                rawMessage = cleanRawMessage,
-                                createdAt = createdAt,
-                                originalCode = normalizedCode
-                            )
-                        } else {
-                            ""
-                        }
-
-                        db.execSQL(
-                            """
-                            UPDATE `pickup_items`
-                            SET `normalized_code` = ?,
-                                `sub_location` = ?,
-                                `raw_message` = ?,
-                                `original_code` = ?,
-                                `source_fingerprint` = ?
-                            WHERE `id` = ?
-                            """.trimIndent(),
-                            arrayOf<Any>(
-                                normalizedCode,
-                                extractedSubLoc,
-                                cleanRawMessage,
-                                normalizedCode,
-                                fingerprint,
-                                id
+                        legacyRows.add(
+                            LegacyMigrationRow(
+                                id = c.getLong(0),
+                                code = c.getString(1).orEmpty(),
+                                rawMessage = c.getString(2).orEmpty(),
+                                source = c.getString(3).orEmpty(),
+                                createdAt = c.getLong(4)
                             )
                         )
                     }
+                }
+
+                for (resolved in resolveLegacyRecordsForV2(legacyRows)) {
+                    db.execSQL(
+                        """
+                        UPDATE `pickup_items`
+                        SET `normalized_code` = ?,
+                            `sub_location` = ?,
+                            `raw_message` = ?,
+                            `original_code` = ?,
+                            `source_fingerprint` = ?
+                        WHERE `id` = ?
+                        """.trimIndent(),
+                        arrayOf<Any>(
+                            resolved.normalizedCode,
+                            resolved.subLocation,
+                            resolved.cleanRawMessage,
+                            resolved.originalCode,
+                            resolved.sourceFingerprint,
+                            resolved.id
+                        )
+                    )
                 }
 
                 db.execSQL(

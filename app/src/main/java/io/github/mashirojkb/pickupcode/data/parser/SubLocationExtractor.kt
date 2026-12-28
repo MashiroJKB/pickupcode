@@ -27,7 +27,48 @@ object SubLocationExtractor {
 
     private const val MANUAL_SUB_LOC_PREFIX = "[SUB_LOC:"
     private const val MANUAL_SUB_LOC_SUFFIX = "]"
+    const val MAX_CUSTOM_REGEX_LENGTH = 80
+    private const val CUSTOM_REGEX_CACHE_CAPACITY = 32
     private val MANUAL_SUB_LOC_REGEX = Regex("""\[SUB_LOC:([^\]\n]{1,24})]""")
+    private val NORMALIZE_COMPARE_KEY_REGEX = Regex("""[\s\-_#·•,，。:：()（）\[\]【】]""")
+    private val NUM_CABINET_REGEX = Regex("""^(\d{1,3})号柜$""")
+    private val NUM_HOST_REGEX = Regex("""^(\d{1,3})号主机$""")
+    private val CUSTOM_SEP_AFTER_REGEX = Regex("""^([\u4e00-\u9fa5A-Za-z0-9\-]{1,12})""")
+    // 拦截常见嵌套量词（如 (.+)+、(.*)*、(a+){2,}、(a|aa)+）避免自定义正则触发回溯卡顿
+    private val NESTED_QUANTIFIER_REGEX = Regex("""\([^()]*[+*][^()]*\)\s*[+*{]""")
+    private val REPEATED_QUANTIFIER_REGEX = Regex("""[+*]\s*[+*]""")
+    private val BACKREFERENCE_REGEX = Regex("""\\[1-9]""")
+
+    private val customRegexCacheLock = Any()
+    private val customRegexCache = object : LinkedHashMap<String, Regex>(CUSTOM_REGEX_CACHE_CAPACITY + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Regex>?): Boolean {
+            return size > CUSTOM_REGEX_CACHE_CAPACITY
+        }
+    }
+
+    /**
+     * 校验用户自定义正则表达式安全性：限制长度 <= 80、拒绝嵌套量词/反向引用并确认可编译。
+     */
+    fun isSafeCustomRegex(pattern: String): Boolean {
+        val trimmed = pattern.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_CUSTOM_REGEX_LENGTH) return false
+        if (NESTED_QUANTIFIER_REGEX.containsMatchIn(trimmed)) return false
+        if (REPEATED_QUANTIFIER_REGEX.containsMatchIn(trimmed)) return false
+        if (BACKREFERENCE_REGEX.containsMatchIn(trimmed)) return false
+        return runCatching { Regex(trimmed, RegexOption.IGNORE_CASE) }.isSuccess
+    }
+
+    private fun getOrCompileCustomRegex(pattern: String): Regex? {
+        if (!isSafeCustomRegex(pattern)) return null
+        synchronized(customRegexCacheLock) {
+            customRegexCache[pattern]?.let { return it }
+        }
+        val compiled = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull() ?: return null
+        synchronized(customRegexCacheLock) {
+            customRegexCache[pattern] = compiled
+        }
+        return compiled
+    }
 
     private val CHINESE_NUM_MAP = mapOf(
         "一" to "1", "二" to "2", "两" to "2", "三" to "3", "四" to "4", "五" to "5",
@@ -136,7 +177,7 @@ object SubLocationExtractor {
 
     private fun normalizeCompareKey(text: String): String =
         normalizeText(text)
-            .replace(Regex("""[\s\-_#·•,，。:：()（）\[\]【】]"""), "")
+            .replace(NORMALIZE_COMPARE_KEY_REGEX, "")
             .uppercase()
 
     /**
@@ -157,8 +198,8 @@ object SubLocationExtractor {
         val codeKey = normalizeCompareKey(code)
         if (codeKey.isNotEmpty() && codeKey.startsWith(candKey)) return true
 
-        val numCabinetMatch = Regex("""^(\d{1,3})号柜$""").matchEntire(candKey)
-        val numHostMatch = Regex("""^(\d{1,3})号主机$""").matchEntire(candKey)
+        val numCabinetMatch = NUM_CABINET_REGEX.matchEntire(candKey)
+        val numHostMatch = NUM_HOST_REGEX.matchEntire(candKey)
         val candVariants = buildSet {
             add(candKey)
             if (numCabinetMatch != null) {
@@ -227,7 +268,8 @@ object SubLocationExtractor {
             if (pat.isEmpty()) continue
             val matched = if (rule.isRegex) {
                 runCatching {
-                    val m = Regex(pat, RegexOption.IGNORE_CASE).find(rawNorm)
+                    val compiled = getOrCompileCustomRegex(pat) ?: return@runCatching ""
+                    val m = compiled.find(rawNorm)
                     if (m != null) {
                         val g1 = if (m.groupValues.size > 1) m.groupValues[1].trim() else ""
                         g1.ifEmpty { m.value.trim() }
@@ -242,7 +284,7 @@ object SubLocationExtractor {
                     // 支持「分隔符」写法（如以 "-" / "：" 结尾）时取后面连续位置词
                     if (normPat.endsWith("-") || normPat.endsWith(":") || normPat.endsWith("：")) {
                         val after = rawNorm.substring(idx + normPat.length).trim()
-                        Regex("""^([\u4e00-\u9fa5A-Za-z0-9\-]{1,12})""").find(after)?.groupValues?.get(1).orEmpty()
+                        CUSTOM_SEP_AFTER_REGEX.find(after)?.groupValues?.get(1).orEmpty()
                     } else {
                         normPat
                     }

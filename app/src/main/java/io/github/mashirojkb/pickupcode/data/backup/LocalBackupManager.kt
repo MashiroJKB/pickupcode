@@ -1,5 +1,6 @@
 package io.github.mashirojkb.pickupcode.data.backup
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
@@ -7,6 +8,7 @@ import io.github.mashirojkb.pickupcode.PickupApplication
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
 import io.github.mashirojkb.pickupcode.data.local.LiveUpdateMode
+import io.github.mashirojkb.pickupcode.data.local.PickupDatabase
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.ProcessedSourceEntity
@@ -16,16 +18,24 @@ import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule
 import io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
+import io.github.mashirojkb.pickupcode.service.StationClosingReminderManager
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.util.AppIconManager
 import io.github.mashirojkb.pickupcode.util.AppIconStyle
 import io.github.mashirojkb.pickupcode.util.AppLanguage
+import io.github.mashirojkb.pickupcode.util.AppShortcutsManager
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.InputStream
+import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -75,7 +85,9 @@ data class LocalBackupPayload(
     val stationRules: List<StationRule>,
     val excludedTokens: List<String>,
     val preferences: LocalBackupPreferences,
-    val pickupItems: List<PickupItemEntity>
+    val pickupItems: List<PickupItemEntity>,
+    val processedSources: List<ProcessedSourceEntity> = emptyList(),
+    val hasProcessedSources: Boolean = false
 )
 
 data class BackupRestorePreview(
@@ -97,13 +109,21 @@ data class BackupRestoreSummary(
 
 /**
  * 零存储权限本地全量 JSON 备份与恢复管理器（基于系统 SAF CreateDocument / OpenDocument）。
- * - 严格按版本校验根对象、必需数组及每条记录，拒绝不完整或损坏文件；
- * - 保留合法空规则/空包裹列表，覆盖前支持对比预览；
- * - Room 与 DataStore 串行写入并在失败时自动回滚快照，避免分裂状态。
+ * - schemaVersion = 2 附带未过期防重墓碑记录（processedSources），并完全向下兼容 v1 旧备份；
+ * - 严格按版本校验根对象、必需数组及每条记录，限制读取体积防 OOM，拒绝不完整或损坏文件；
+ * - 覆盖前落盘临时保险副本并在 NonCancellable 区间内原子写入/回滚，彻底防止协程取消或进程异常中断导致数据分裂。
  */
 object LocalBackupManager {
 
-    const val CURRENT_SCHEMA_VERSION = 1
+    const val CURRENT_SCHEMA_VERSION = 2
+    const val MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024
+    private const val RESTORE_JOURNAL_FILE_NAME = "restore_rollback_journal.json"
+    private val ALLOWED_PROCESSED_KINDS = setOf(
+        ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+        ProcessedSourceEntity.KIND_DONE_SIGNAL,
+        ProcessedSourceEntity.KIND_DONE_SIGNAL_AMBIGUOUS,
+        ProcessedSourceEntity.KIND_DONE_SIGNAL_CHANNEL
+    )
     private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd")
 
     fun defaultBackupFileName(
@@ -114,11 +134,34 @@ object LocalBackupManager {
         return "pickupcode-backup-$dateStr.json"
     }
 
+    /**
+     * 带字节上限的 UTF-8 读取，避免选中超大非备份文件触发 OOM。
+     */
+    internal fun readUtf8WithLimit(
+        input: InputStream,
+        maxBytes: Int = MAX_BACKUP_FILE_BYTES
+    ): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) {
+                error("备份文件过大（超过 ${maxBytes / (1024 * 1024)} MB），请确认选择了正确的 JSON 备份文件")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     fun serialize(
         settings: AppSettings,
         items: List<PickupItemEntity>,
         activeIconKey: String = AppIconStyle.HARA.name,
-        exportedAtMillis: Long = System.currentTimeMillis()
+        exportedAtMillis: Long = System.currentTimeMillis(),
+        processedSources: List<ProcessedSourceEntity> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -224,6 +267,19 @@ object LocalBackupManager {
             itemsArr.put(obj)
         }
         root.put("pickupItems", itemsArr)
+
+        val sourcesArr = JSONArray()
+        for (src in processedSources) {
+            if (src.fingerprint.isBlank() || src.expiresAt <= exportedAtMillis) continue
+            val obj = JSONObject().apply {
+                put("fingerprint", src.fingerprint)
+                put("kind", src.kind)
+                put("createdAt", src.createdAt)
+                put("expiresAt", src.expiresAt)
+            }
+            sourcesArr.put(obj)
+        }
+        root.put("processedSources", sourcesArr)
 
         return root.toString(2)
     }
@@ -447,26 +503,14 @@ object LocalBackupManager {
                 val createdAt = optionalLong(obj, "createdAt", "pickupItems[$i]") ?: now
                 val updatedAt = optionalLong(obj, "updatedAt", "pickupItems[$i]") ?: createdAt
                 val normCode = ProcessedSourceEntity.normalizeCode(code)
-                val originalCode = (optionalString(obj, "originalCode", "pickupItems[$i]") ?: "")
+                val explicitOriginal = (optionalString(obj, "originalCode", "pickupItems[$i]") ?: "")
                     .trim()
                     .uppercase()
-                    .ifEmpty { normCode }
                 val explicitFp = (optionalString(obj, "sourceFingerprint", "pickupItems[$i]") ?: "").trim()
-                val fingerprint = explicitFp.ifEmpty {
-                    if (source == PickupItemEntity.SOURCE_SMS || source == PickupItemEntity.SOURCE_NOTIFICATION) {
-                        ProcessedSourceEntity.computeParcelSourceFingerprint(
-                            rawMessage = cleanRawMessage,
-                            createdAt = createdAt,
-                            originalCode = originalCode
-                        )
-                    } else {
-                        ""
-                    }
-                }
 
                 items.add(
                     PickupItemEntity(
-                        id = 0L,
+                        id = i.toLong() + 1L,
                         code = code,
                         normalizedCode = normCode,
                         stationNumber = stationNumber,
@@ -478,14 +522,90 @@ object LocalBackupManager {
                         rawMessage = cleanRawMessage,
                         source = source,
                         senderOrPackage = optionalString(obj, "senderOrPackage", "pickupItems[$i]") ?: "",
-                        originalCode = originalCode,
-                        sourceFingerprint = fingerprint,
+                        originalCode = explicitOriginal,
+                        sourceFingerprint = explicitFp,
                         isPickedUp = isPickedUp,
                         pickedUpAt = pickedUpAt,
                         createdAt = createdAt,
                         updatedAt = updatedAt
                     )
                 )
+            }
+
+            // 对缺少显式 originalCode / sourceFingerprint 的旧备份条目，复用 v1->v2 兼容逻辑安全还原原始码与指纹
+            val legacyCandidates = items.filter { it.originalCode.isEmpty() || (it.sourceFingerprint.isEmpty() && (it.source == PickupItemEntity.SOURCE_SMS || it.source == PickupItemEntity.SOURCE_NOTIFICATION)) }
+            val legacyResolvedById = if (legacyCandidates.isNotEmpty()) {
+                PickupDatabase.resolveLegacyRecordsForV2(
+                    legacyCandidates.map {
+                        PickupDatabase.LegacyMigrationRow(
+                            id = it.id,
+                            code = it.code,
+                            rawMessage = it.rawMessage,
+                            source = it.source,
+                            createdAt = it.createdAt
+                        )
+                    }
+                ).associateBy { it.id }
+            } else {
+                emptyMap()
+            }
+
+            val finalizedItems = items.map { item ->
+                val resolved = legacyResolvedById[item.id]
+                val finalOrig = item.originalCode.ifEmpty { resolved?.originalCode ?: item.normalizedCode }
+                val finalFp = item.sourceFingerprint.ifEmpty {
+                    if (resolved != null && item.originalCode.isEmpty()) {
+                        resolved.sourceFingerprint
+                    } else if (item.source == PickupItemEntity.SOURCE_SMS || item.source == PickupItemEntity.SOURCE_NOTIFICATION) {
+                        ProcessedSourceEntity.computeParcelSourceFingerprint(
+                            rawMessage = item.rawMessage,
+                            createdAt = item.createdAt,
+                            originalCode = finalOrig
+                        )
+                    } else {
+                        ""
+                    }
+                }
+                item.copy(
+                    id = 0L,
+                    originalCode = finalOrig,
+                    sourceFingerprint = finalFp
+                )
+            }
+
+            // 解析未过期防重墓碑记录（v2 必含，v1 可选向下兼容）
+            val hasProcessedSources = root.has("processedSources") && !root.isNull("processedSources")
+            val parsedProcessedSources = mutableListOf<ProcessedSourceEntity>()
+            if (hasProcessedSources) {
+                val srcArr = root.opt("processedSources") as? JSONArray
+                    ?: error("processedSources 必须是数组")
+                val seenFps = hashSetOf<String>()
+                for (i in 0 until srcArr.length()) {
+                    val obj = srcArr.opt(i) as? JSONObject
+                        ?: error("processedSources[$i] 必须是对象")
+                    val fp = (optionalString(obj, "fingerprint", "processedSources[$i]") ?: "").trim()
+                    if (fp.isEmpty()) error("processedSources[$i].fingerprint 不能为空")
+                    val kind = (optionalString(obj, "kind", "processedSources[$i]") ?: "").trim()
+                    if (kind !in ALLOWED_PROCESSED_KINDS) {
+                        error("processedSources[$i].kind 不受支持（$kind）")
+                    }
+                    val createdAt = optionalLong(obj, "createdAt", "processedSources[$i]")
+                        ?: error("processedSources[$i].createdAt 缺失")
+                    val expiresAt = optionalLong(obj, "expiresAt", "processedSources[$i]")
+                        ?: error("processedSources[$i].expiresAt 缺失")
+                    if (expiresAt > now && seenFps.add(fp)) {
+                        parsedProcessedSources.add(
+                            ProcessedSourceEntity(
+                                fingerprint = fp,
+                                kind = kind,
+                                createdAt = createdAt,
+                                expiresAt = expiresAt
+                            )
+                        )
+                    }
+                }
+            } else if (schemaVersion >= 2) {
+                error("缺少必需字段 processedSources")
             }
 
             // 严格保留合法的空规则列表，绝不擅自替换为默认 8 个快递房
@@ -495,7 +615,9 @@ object LocalBackupManager {
                 stationRules = rules,
                 excludedTokens = excluded.distinct(),
                 preferences = prefs,
-                pickupItems = items
+                pickupItems = finalizedItems,
+                processedSources = parsedProcessedSources,
+                hasProcessedSources = hasProcessedSources
             )
         }
     }
@@ -504,33 +626,140 @@ object LocalBackupManager {
 
     /**
      * 原子化恢复协调器（核心可测试函数）：
-     * 1. 先执行 Room 写入；
-     * 2. 再执行 DataStore 写入；
-     * 3. 若 DataStore 写入失败，立即用快照回滚 Room，杜绝“新包裹配旧规则”分裂状态。
+     * - 整个写入与必要回滚运行在 NonCancellable 区间，避免界面销毁或协程取消打断补偿；
+     * - 先落盘临时保险副本（若提供），全部成功后清除；
+     * - 若 DataStore 写入失败，立即回滚 Room（以及设置），并保留原始异常及任何回滚异常（addSuppressed）。
      */
     internal suspend fun executeRestoreWithRollback(
         writeDatabase: suspend () -> Unit,
         writeSettings: suspend () -> Unit,
-        rollbackDatabase: suspend () -> Unit
+        rollbackDatabase: suspend () -> Unit,
+        persistJournal: (suspend () -> Unit)? = null,
+        clearJournal: (suspend () -> Unit)? = null
     ) {
-        writeDatabase()
-        try {
-            writeSettings()
-        } catch (settingsErr: Throwable) {
-            runCatching { rollbackDatabase() }
-            throw settingsErr
+        withContext(NonCancellable) {
+            persistJournal?.invoke()
+            var dbWritten = false
+            try {
+                writeDatabase()
+                dbWritten = true
+                writeSettings()
+                runCatching { clearJournal?.invoke() }
+            } catch (primaryErr: Throwable) {
+                if (dbWritten) {
+                    try {
+                        rollbackDatabase()
+                        runCatching { clearJournal?.invoke() }
+                    } catch (rollbackErr: Throwable) {
+                        // 回滚也失败时保留磁盘保险副本，待下次冷启动自动补偿；
+                        // 同时合并原错与回滚错信息，防止协程跨边界 stacktrace recovery 复制异常时丢失 suppressed 列表。
+                        primaryErr.addSuppressed(rollbackErr)
+                        if (primaryErr is kotlinx.coroutines.CancellationException) {
+                            throw primaryErr
+                        }
+                        val combined = IllegalStateException(
+                            "${primaryErr.message ?: "恢复失败"}（回滚同时失败：${rollbackErr.message ?: rollbackErr.javaClass.simpleName}）",
+                            primaryErr
+                        )
+                        combined.addSuppressed(rollbackErr)
+                        throw combined
+                    }
+                } else {
+                    runCatching { clearJournal?.invoke() }
+                }
+                throw primaryErr
+            }
         }
+    }
+
+    private fun openTruncatingOutputStream(contentResolver: ContentResolver, targetUri: Uri): OutputStream? {
+        return try {
+            contentResolver.openOutputStream(targetUri, "wt")
+        } catch (_: UnsupportedOperationException) {
+            contentResolver.openOutputStream(targetUri, "w")
+        } catch (_: IllegalArgumentException) {
+            contentResolver.openOutputStream(targetUri, "w")
+        } catch (_: FileNotFoundException) {
+            contentResolver.openOutputStream(targetUri, "w")
+        }
+    }
+
+    private fun journalFile(context: Context): File =
+        File(context.applicationContext.filesDir, RESTORE_JOURNAL_FILE_NAME)
+
+    internal fun writeRestoreJournalAtomic(file: File, jsonContent: String) {
+        val parent = file.parentFile
+        if (parent != null && !parent.exists()) parent.mkdirs()
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        tmp.writeText(jsonContent, Charsets.UTF_8)
+        if (!tmp.renameTo(file)) {
+            file.writeText(jsonContent, Charsets.UTF_8)
+            runCatching { tmp.delete() }
+        }
+    }
+
+    /**
+     * 冷启动自愈检查：若上次恢复写入中途发生进程被杀或异常断电导致临时保险副本残留，
+     * 自动按该副本还原旧数据库与旧设置后再清理副本。
+     */
+    suspend fun recoverInterruptedRestoreIfNeeded(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val app = context.applicationContext as? PickupApplication ?: return@withContext false
+        val file = journalFile(app)
+        if (!file.exists() || !file.isFile) return@withContext false
+
+        val payload = runCatching {
+            val raw = file.inputStream().use { readUtf8WithLimit(it) }
+            parseStrict(raw).getOrThrow()
+        }.getOrNull()
+        if (payload == null) {
+            runCatching { file.delete() }
+            return@withContext false
+        }
+
+        val recovered = runCatching {
+            app.repository.withIngestLock {
+                withContext(NonCancellable) {
+                    val dao = app.database.pickupDao()
+                    app.database.withTransaction {
+                        dao.deleteAllItems()
+                        dao.deleteAllProcessedSources()
+                        if (payload.pickupItems.isNotEmpty()) {
+                            dao.insertAll(payload.pickupItems)
+                        }
+                        if (payload.processedSources.isNotEmpty()) {
+                            dao.insertProcessedSources(payload.processedSources)
+                        }
+                    }
+                    app.settingsDataStore.restoreFromBackup(payload)
+                    runCatching { file.delete() }
+                }
+            }
+            true
+        }.getOrDefault(false)
+        recovered
     }
 
     suspend fun exportToUri(context: Context, targetUri: Uri): Result<BackupRestoreSummary> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val app = context.applicationContext as PickupApplication
-                val settings = app.settingsDataStore.settingsFlow.first()
-                val items = app.database.pickupDao().getAllItemsSnapshot()
+                val now = System.currentTimeMillis()
+                val (settings, items, sources) = app.repository.withIngestLock {
+                    val dao = app.database.pickupDao()
+                    val currentSettings = app.settingsDataStore.settingsFlow.first()
+                    val currentItems = dao.getAllItemsSnapshot()
+                    val activeSources = dao.getAllProcessedSourcesSnapshot().filter { it.expiresAt > now }
+                    Triple(currentSettings, currentItems, activeSources)
+                }
                 val activeIcon = AppIconManager.getActiveIconStyle(app).name
-                val json = serialize(settings = settings, items = items, activeIconKey = activeIcon)
-                app.contentResolver.openOutputStream(targetUri)?.use { out ->
+                val json = serialize(
+                    settings = settings,
+                    items = items,
+                    activeIconKey = activeIcon,
+                    exportedAtMillis = now,
+                    processedSources = sources
+                )
+                openTruncatingOutputStream(app.contentResolver, targetUri)?.use { out ->
                     out.write(json.toByteArray(Charsets.UTF_8))
                     out.flush()
                 } ?: error("无法写入目标文件")
@@ -550,7 +779,7 @@ object LocalBackupManager {
             runCatching {
                 val app = context.applicationContext as PickupApplication
                 val rawJson = app.contentResolver.openInputStream(sourceUri)?.use { input ->
-                    input.bufferedReader(Charsets.UTF_8).readText()
+                    readUtf8WithLimit(input, MAX_BACKUP_FILE_BYTES)
                 } ?: error("无法读取备份文件")
                 val payload = parseStrict(rawJson).getOrThrow()
 
@@ -571,8 +800,8 @@ object LocalBackupManager {
     /**
      * 用户确认后执行串行覆盖恢复：
      * - 持有 repository 入库互斥锁，阻止恢复期间短信/通知并发写库；
-     * - Room 提交后若 DataStore 写入失败则自动回滚 Room 快照；
-     * - 图标、桌面组件与实况通知刷新隔离容错，失败返回告警不破坏已落库数据。
+     * - 写库前原子落盘临时保险副本，NonCancellable 区间内串行提交 Room + DataStore 并在失败时完整回滚；
+     * - 图标、桌面组件、实况通知、打烊提醒与快捷方式刷新隔离容错，失败返回告警不破坏已落库数据。
      */
     suspend fun applyRestorePayload(
         context: Context,
@@ -580,18 +809,35 @@ object LocalBackupManager {
     ): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
         runCatching {
             val app = context.applicationContext as PickupApplication
+            val file = journalFile(app)
             app.repository.withIngestLock {
                 val dao = app.database.pickupDao()
+                val now = System.currentTimeMillis()
+                val previousSettings = app.settingsDataStore.settingsFlow.first()
                 val previousItems = dao.getAllItemsSnapshot()
-                val previousSources = dao.getAllProcessedSourcesSnapshot()
+                val previousSources = dao.getAllProcessedSourcesSnapshot().filter { it.expiresAt > now }
+                val previousIconKey = AppIconManager.getCachedActiveIconStyle().name
+                val journalJson = serialize(
+                    settings = previousSettings,
+                    items = previousItems,
+                    activeIconKey = previousIconKey,
+                    exportedAtMillis = now,
+                    processedSources = previousSources
+                )
 
                 executeRestoreWithRollback(
+                    persistJournal = {
+                        writeRestoreJournalAtomic(file, journalJson)
+                    },
                     writeDatabase = {
                         app.database.withTransaction {
                             dao.deleteAllItems()
                             dao.deleteAllProcessedSources()
                             if (payload.pickupItems.isNotEmpty()) {
                                 dao.insertAll(payload.pickupItems)
+                            }
+                            if (payload.processedSources.isNotEmpty()) {
+                                dao.insertProcessedSources(payload.processedSources)
                             }
                         }
                     },
@@ -609,6 +855,9 @@ object LocalBackupManager {
                                 dao.insertProcessedSources(previousSources)
                             }
                         }
+                    },
+                    clearJournal = {
+                        file.delete()
                     }
                 )
             }
@@ -628,7 +877,7 @@ object LocalBackupManager {
                 warnings.add("后台任务卡设置刷新失败")
             }
             runCatching {
-                PickupWidgetProvider.notifyWidgetDataChangedSync(app)
+                PickupWidgetProvider.notifyWidgetDataChangedSuspend(app)
             }.onFailure {
                 warnings.add("桌面组件刷新失败")
             }
@@ -636,6 +885,20 @@ object LocalBackupManager {
                 PickupLiveUpdateManager.syncLiveUpdateSync(app)
             }.onFailure {
                 warnings.add("通知刷新失败")
+            }
+            runCatching {
+                StationClosingReminderManager.syncClosingReminderSync(app)
+            }.onFailure {
+                warnings.add("打烊提醒刷新失败")
+            }
+            runCatching {
+                AppShortcutsManager.syncDynamicShortcuts(
+                    context = app,
+                    selectedIds = payload.preferences.appShortcutIds,
+                    useOriginalBrandIcons = payload.preferences.useOriginalBrandIcons
+                )
+            }.onFailure {
+                warnings.add("快捷方式刷新失败")
             }
 
             BackupRestoreSummary(

@@ -74,6 +74,41 @@ class PickupDatabaseMigrationTest {
         )
     }
 
+    @Test
+    fun legacyV1EditedRecordResolvesOriginalCodeAndHandlesMultiCodeSafely() {
+        val ts = 1_760_000_000_000L
+        // 场景 A：单信单码，v1 中用户已把 1-2-3045 改为 1-2-3046 -> 应还原 originalCode = 1-2-3045
+        val singleSms = "【1号快递房】您的包裹已到，取件码1-2-3045，请及时取件"
+        val resolvedSingle = PickupDatabase.resolveLegacyRecordsForV2(
+            listOf(
+                PickupDatabase.LegacyMigrationRow(
+                    id = 1L,
+                    code = "1-2-3046",
+                    rawMessage = singleSms,
+                    source = PickupItemEntity.SOURCE_SMS,
+                    createdAt = ts
+                )
+            )
+        ).single()
+        assertEquals("1-2-3046", resolvedSingle.normalizedCode)
+        assertEquals("1-2-3045", resolvedSingle.originalCode)
+        assertEquals(
+            ProcessedSourceEntity.computeParcelSourceFingerprint(singleSms, ts, "1-2-3045"),
+            resolvedSingle.sourceFingerprint
+        )
+
+        // 场景 B：一信多码，其中一条未改、另一条被改码 -> 确定性 1:1 还原被改那条的原始码
+        val multiSms = "【菜鸟驿站】您有2个包裹，取件码11-1-1001、11-1-1002，请凭码领取"
+        val resolvedMulti = PickupDatabase.resolveLegacyRecordsForV2(
+            listOf(
+                PickupDatabase.LegacyMigrationRow(10L, "11-1-1001", multiSms, PickupItemEntity.SOURCE_SMS, ts),
+                PickupDatabase.LegacyMigrationRow(11L, "11-1-9999", multiSms, PickupItemEntity.SOURCE_SMS, ts)
+            )
+        ).associateBy { it.id }
+        assertEquals("11-1-1001", resolvedMulti[10L]!!.originalCode)
+        assertEquals("11-1-1002", resolvedMulti[11L]!!.originalCode)
+    }
+
     private fun resolveSchemaFile(fileName: String): File {
         val candidates = listOf(
             File("schemas/io.github.mashirojkb.pickupcode.data.local.PickupDatabase/$fileName"),

@@ -221,6 +221,7 @@ data class PickupItemEntity(
 
         fun stationCircleSymbolFor(number: Int): String = when (number) {
             in 1..20 -> (0x2460 + number - 1).toChar().toString() // ① ~ ⑳
+            in 21..100 -> "#$number"
             else -> "？"
         }
     }

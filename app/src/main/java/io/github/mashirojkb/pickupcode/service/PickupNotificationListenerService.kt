@@ -11,6 +11,7 @@ import android.service.notification.StatusBarNotification
 import io.github.mashirojkb.pickupcode.PickupApplication
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +28,9 @@ import kotlinx.coroutines.launch
  */
 class PickupNotificationListenerService : NotificationListenerService() {
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serviceScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+    )
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -87,7 +90,7 @@ class PickupNotificationListenerService : NotificationListenerService() {
             )
         }
         if (totalAffected > 0) {
-            PickupWidgetProvider.notifyWidgetDataChanged(applicationContext)
+            PickupWidgetProvider.notifyWidgetDataChangedSuspend(applicationContext)
             PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext, newParcelArrived = true)
             StationClosingReminderManager.syncClosingReminderSync(applicationContext)
         }
@@ -109,10 +112,11 @@ class PickupNotificationListenerService : NotificationListenerService() {
             senderOrPackage = senderPackage,
             messageTimestamp = postTime,
             preloadedStationRules = settings.stationRules,
-            preloadedExcludedTokens = settings.excludedCodeTokens
+            preloadedExcludedTokens = settings.excludedCodeTokens,
+            preloadedSettings = settings
         )
         if (affected > 0) {
-            PickupWidgetProvider.notifyWidgetDataChanged(applicationContext)
+            PickupWidgetProvider.notifyWidgetDataChangedSuspend(applicationContext)
             PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext, newParcelArrived = true)
             StationClosingReminderManager.syncClosingReminderSync(applicationContext)
         }

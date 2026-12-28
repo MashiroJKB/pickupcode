@@ -4,6 +4,8 @@ import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import io.github.mashirojkb.pickupcode.PickupApplication
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,9 +23,10 @@ class LiveUpdateReceiver : BroadcastReceiver() {
         if (context == null || intent == null) return
         val action = intent.action ?: return
         val appContext = context.applicationContext
+        val scope = (appContext as? PickupApplication)?.appScope ?: fallbackScope
         val pendingResult = goAsync()
 
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        scope.launch {
             try {
                 when (action) {
                     PickupLiveUpdateManager.ACTION_ALARM_START -> {
@@ -46,9 +49,16 @@ class LiveUpdateReceiver : BroadcastReceiver() {
                         StationClosingReminderManager.syncClosingReminderSync(appContext)
                     }
                 }
+            } catch (_: Throwable) {
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+
+    companion object {
+        private val fallbackScope = CoroutineScope(
+            SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
+        )
     }
 }

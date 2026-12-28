@@ -259,6 +259,190 @@ class ReviewFixesRegressionTest {
         assertEquals(9, matchedByKeyword!!.stationNumber)
     }
 
+    // ─── v4.0.5 P0/P1/P2 安全、防误核销、防回流与边界全覆盖回归 ───────────────────
+
+    @Test
+    fun tempCaptureFileGuardRejectsPathTraversalDirectoryAndInvalidToken() {
+        val tempRoot = File.createTempFile("pickup_guard_test", "").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            val cacheDir = File(tempRoot, "cache").apply { mkdirs() }
+            val sharedDir = File(cacheDir, "shared_images").apply { mkdirs() }
+            val dbDir = File(tempRoot, "databases").apply { mkdirs() }
+            val dbFile = File(dbDir, "pickup_code_local.db").apply { writeText("secret_db") }
+            val validImg = File(sharedDir, "qs_capture_1.png").apply { writeText("png") }
+
+            val traversalPath = File(sharedDir, "../../databases/pickup_code_local.db").path
+            assertFalse(
+                "路径穿越必须被拒绝",
+                io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.deleteTempCaptureFileSafely(cacheDir, traversalPath)
+            )
+            assertTrue("私有数据库文件必须安然无恙", dbFile.exists())
+
+            assertFalse(
+                "目录路径必须被拒绝",
+                io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.deleteTempCaptureFileSafely(cacheDir, sharedDir.path)
+            )
+            assertTrue(sharedDir.exists())
+
+            assertTrue(
+                "shared_images 目录内普通文件允许删除",
+                io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.deleteTempCaptureFileSafely(cacheDir, validImg.path)
+            )
+            assertFalse(validImg.exists())
+
+            io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.clearForTest()
+            val token = io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.register(validImg.absolutePath)
+            assertEquals(validImg.absolutePath, io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.consume(token))
+            assertEquals(null, io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.consume(token))
+            assertEquals(null, io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard.consume("forged-token"))
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun manifestTightensWidgetBroadcastExposureAndPreservesNoInternetRedline() {
+        val manifest = resolveProjectFile("app/src/main/AndroidManifest.xml").readText(Charsets.UTF_8)
+        assertFalse("零网络红线：严禁引入 INTERNET 权限", manifest.contains("android.permission.INTERNET"))
+        assertFalse(
+            "Manifest 不得再在 exported PickupWidgetProvider 中暴露 ACTION_ITEM_CLICK",
+            manifest.contains("io.github.mashirojkb.pickupcode.widget.ACTION_ITEM_CLICK")
+        )
+        assertFalse(
+            "Manifest 不得再暴露 ACTION_LAUNCH_IDENTITY",
+            manifest.contains("io.github.mashirojkb.pickupcode.widget.ACTION_LAUNCH_IDENTITY")
+        )
+        assertTrue(
+            "必须声明非导出的 PickupWidgetActionReceiver",
+            manifest.contains("""android:name=".widget.PickupWidgetActionReceiver"""") &&
+                manifest.contains("""android:exported="false"""")
+        )
+    }
+
+    @Test
+    fun ambiguousDoneSignalDoesNotReMarkRemainingParcelAndCrossChannelUndoStaysPending() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val t0 = System.currentTimeMillis() - 60_000L
+        val tDone = t0 + 30_000L
+
+        val id1 = dao.insert(
+            PickupItemEntity(
+                code = "1-2-3045",
+                normalizedCode = "1-2-3045",
+                stationNumber = 1,
+                rawMessage = "【1号房】取件码1-2-3045",
+                source = PickupItemEntity.SOURCE_SMS,
+                createdAt = t0
+            )
+        )
+        val id2 = dao.insert(
+            PickupItemEntity(
+                code = "1-2-3045",
+                normalizedCode = "1-2-3045",
+                stationNumber = 2,
+                rawMessage = "【2号房】取件码1-2-3045",
+                source = PickupItemEntity.SOURCE_SMS,
+                createdAt = t0
+            )
+        )
+
+        val ambiguousSms = "【菜鸟】您的取件码1-2-3045包裹已签收"
+        val ambiguousSignal = PickedUpDoneSignal(codes = listOf("1-2-3045"), stationNumber = 0, matchedDoneKeyword = "已签收")
+
+        // 借助 InMemoryPickupDao 验证核心判定与歧义封存：通过真实 PickupRepository 实例（仅需调用 applyPickedUpDoneSignal）
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val repo = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
+
+        // 1. 首次收到无站点歧义签收 -> 两件保持待取，且写入歧义封存标记
+        assertEquals(0, repo.applyPickedUpDoneSignal(ambiguousSms, ambiguousSignal, tDone))
+        assertFalse(dao.findById(id1)!!.isPickedUp)
+        assertFalse(dao.findById(id2)!!.isPickedUp)
+
+        // 2. 用户手动核销 1 号房后，按原文+原时间戳重放同一歧义签收 -> 2 号房仍必须保持待取
+        dao.updatePickedUpStatusBatch(listOf(id1), isPickedUp = true, pickedUpAt = tDone + 5_000L)
+        assertEquals(0, repo.applyPickedUpDoneSignal(ambiguousSms, ambiguousSignal, tDone))
+        assertFalse("重放旧歧义签收绝不能误核销剩下的 2 号房包裹", dao.findById(id2)!!.isPickedUp)
+
+        // 3. 收到带明确站点「2号房」的新签收短信 -> 正常核销 2 号房
+        val clearSms = "【2号房】您的取件码1-2-3045包裹已签收"
+        val clearSignal = PickedUpDoneSignal(codes = listOf("1-2-3045"), stationNumber = 2, matchedDoneKeyword = "已签收")
+        assertEquals(1, repo.applyPickedUpDoneSignal(clearSms, clearSignal, tDone + 10_000L))
+        assertTrue(dao.findById(id2)!!.isPickedUp)
+
+        // 4. 用户撤销 2 号房后，收件箱扫描到相差 1 秒的同正文签收短信 -> 10 分钟跨渠道窗内拦截，保持待取
+        dao.updatePickedUpStatusBatch(listOf(id2), isPickedUp = false, pickedUpAt = null)
+        assertEquals(0, repo.applyPickedUpDoneSignal(clearSms, clearSignal, tDone + 11_000L))
+        assertFalse("撤销后 1 秒重扫同文签收应保持待取", dao.findById(id2)!!.isPickedUp)
+    }
+
+    @Test
+    fun mergeExistingRecordPreservesExpressCompanyAndManualMergedDeleteRecordsTombstone() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val now = System.currentTimeMillis()
+        val smsText = "【3号房】您的顺丰包裹已到，取件码1-2-3045"
+        val fp = ProcessedSourceEntity.computeParcelSourceFingerprint(smsText, now, "1-2-3045")
+
+        val existing = PickupItemEntity(
+            id = 1L,
+            code = "1-2-3045",
+            normalizedCode = "1-2-3045",
+            stationNumber = 3,
+            expressCompany = "顺丰速运",
+            productName = "",
+            rawMessage = smsText,
+            source = PickupItemEntity.SOURCE_MANUAL,
+            sourceFingerprint = fp,
+            createdAt = now
+        )
+        val merged = PickupRepository.mergeExistingRecordWithParsed(
+            existing = existing,
+            parsedStationNumber = 3,
+            parsedStationRawName = "3号房",
+            parsedProductName = "键盘",
+            parsedExpressCompany = "",
+            parsedRawMessage = smsText,
+            parsedSource = PickupItemEntity.SOURCE_SMS
+        )
+        assertEquals("合并备注时不得清空已有 expressCompany", "顺丰速运", merged.expressCompany)
+        assertEquals("键盘", merged.productName)
+
+        // 手动录入后合并了短信指纹的记录，删除时仍必须登记防回流墓碑
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val repo = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
+
+        val insertedId = dao.insert(merged)
+        repo.deleteItem(insertedId)
+        val tombstone = dao.findProcessedSource(fp)
+        assertNotNull("手动+短信合并记录删除后必须保留墓碑指纹防止重扫回流", tombstone)
+        assertEquals(ProcessedSourceEntity.KIND_DISMISSED_PARCEL, tombstone!!.kind)
+    }
+
+    @Test
+    fun stationAllocationCapAt100CustomRegexSafetyAndCircleSymbols() {
+        val full100 = (1..SettingsDataStore.MAX_STATION_NUMBER).map { n ->
+            StationRule(n, "${n}号快递房", listOf("${n}号快递房"), null)
+        }
+        assertEquals(null, SettingsDataStore.allocateNextStationNumber(full100))
+
+        assertTrue(SubLocationExtractor.isSafeCustomRegex("""(\d+号柜)"""))
+        assertFalse(SubLocationExtractor.isSafeCustomRegex("""(.+)+"""))
+        assertFalse(SubLocationExtractor.isSafeCustomRegex("""(a+)+"""))
+        assertFalse(SubLocationExtractor.isSafeCustomRegex("a".repeat(81)))
+
+        assertEquals("①", PickupItemEntity.stationCircleSymbolFor(1))
+        assertEquals("⑳", PickupItemEntity.stationCircleSymbolFor(20))
+        assertEquals("#21", PickupItemEntity.stationCircleSymbolFor(21))
+        assertEquals("#100", PickupItemEntity.stationCircleSymbolFor(100))
+        assertEquals("？", PickupItemEntity.stationCircleSymbolFor(0))
+    }
+
     private fun resolveProjectFile(relativeFromRepoRoot: String): File {
         val direct = File(relativeFromRepoRoot)
         if (direct.exists()) return direct
