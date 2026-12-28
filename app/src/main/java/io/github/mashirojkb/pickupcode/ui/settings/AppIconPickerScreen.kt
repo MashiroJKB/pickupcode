@@ -862,10 +862,11 @@ private fun AppIconGalleryTile(
     modifier: Modifier = Modifier
 ) {
     val tileShape = remember { AppleContinuousCornerShape(AppleCorners.InnerCard) }
+    val previewGrayBorder = if (isDark) Color(0xFFAEAEB2) else Color(0xFF8E8E93)
     val bg by animateColorAsState(
         targetValue = when {
-            isPreviewed -> blueAccent.copy(alpha = if (isDark) 0.18f else 0.09f)
-            isActive -> greenAccent.copy(alpha = if (isDark) 0.12f else 0.06f)
+            isActive -> greenAccent.copy(alpha = if (isDark) 0.14f else 0.08f)
+            isPreviewed -> if (isDark) Color.White.copy(alpha = 0.13f) else Color(0xFF8E8E93).copy(alpha = 0.11f)
             else -> if (isDark) Color(0xFF1C1C1E) else Color.White
         },
         animationSpec = tween(180),
@@ -873,8 +874,8 @@ private fun AppIconGalleryTile(
     )
     val border by animateColorAsState(
         targetValue = when {
-            isPreviewed -> blueAccent
-            isActive -> greenAccent.copy(alpha = 0.65f)
+            isActive -> greenAccent.copy(alpha = 0.80f)
+            isPreviewed -> previewGrayBorder
             else -> if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
         },
         animationSpec = tween(180),
@@ -893,37 +894,6 @@ private fun AppIconGalleryTile(
             .appleBounceClick(pressedScale = 0.955f, highlightAlpha = 0.04f, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 11.dp)
     ) {
-        // 右上角生效标记（桌面当前使用中为绿色对勾，仅预览中为蓝色圆点）
-        AnimatedVisibility(
-            visible = isActive || isPreviewed,
-            enter = scaleIn(initialScale = 0.6f, animationSpec = CONTROL_POP_SPRING) + fadeIn(tween(140)),
-            exit = scaleOut(targetScale = 0.6f, animationSpec = tween(110)) + fadeOut(tween(110)),
-            modifier = Modifier.align(Alignment.TopEnd)
-        ) {
-            if (isActive) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .background(color = greenAccent, shape = CircleShape)
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Check,
-                        contentDescription = "使用中",
-                        tint = Color.White,
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 2.dp, end = 2.dp)
-                        .size(8.dp)
-                        .background(color = blueAccent, shape = CircleShape)
-                )
-            }
-        }
-
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth()

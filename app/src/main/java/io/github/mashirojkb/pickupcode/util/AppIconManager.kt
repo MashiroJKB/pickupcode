@@ -629,6 +629,98 @@ internal fun pickNextRandomAppIconStyle(
     return candidates[random.nextInt(candidates.size)]
 }
 
+/**
+ * 构建 63 款图标的无重复洗牌袋（Shuffle Bag）：
+ * - 对所有有效图标做 Fisher-Yates 洗牌；
+ * - 做一次相邻同流派错开调整，避免连续两天出现同流派图标；
+ * - 保证队首不等于 [avoidFirst]，防止跨轮边界首尾相撞。
+ */
+internal fun buildDailyIconShuffleDeck(
+    avoidFirst: AppIconStyle? = null,
+    excludeStyle: AppIconStyle? = null,
+    random: Random = Random.Default
+): List<AppIconStyle> {
+    val deck = AppIconStyle.entries
+        .filter { !it.deprecated && it != excludeStyle }
+        .toMutableList()
+    if (deck.size <= 1) return deck
+
+    // Fisher-Yates 洗牌
+    for (i in deck.lastIndex downTo 1) {
+        val j = random.nextInt(i + 1)
+        val tmp = deck[i]
+        deck[i] = deck[j]
+        deck[j] = tmp
+    }
+
+    // 跨轮首张避开当前正在用的图标（且优先不同流派）
+    if (avoidFirst != null && deck.size > 1) {
+        val badFirst = deck[0] == avoidFirst || deck[0].category == avoidFirst.category
+        if (badFirst) {
+            val swapIdx = (1..deck.lastIndex).firstOrNull {
+                deck[it] != avoidFirst && deck[it].category != avoidFirst.category
+            } ?: (1..deck.lastIndex).firstOrNull { deck[it] != avoidFirst }
+            if (swapIdx != null) {
+                val tmp = deck[0]
+                deck[0] = deck[swapIdx]
+                deck[swapIdx] = tmp
+            }
+        }
+    }
+
+    // 轻量相邻同流派错开，保持 100% 全排列无遗漏
+    for (i in 1 until deck.size) {
+        if (deck[i].category == deck[i - 1].category) {
+            val swapIdx = (i + 1 until deck.size).firstOrNull { deck[it].category != deck[i - 1].category }
+            if (swapIdx != null) {
+                val tmp = deck[i]
+                deck[i] = deck[swapIdx]
+                deck[swapIdx] = tmp
+            }
+        }
+    }
+    return deck
+}
+
+/**
+ * 从持久化洗牌袋抽取下一款每日轮换图标：
+ * - 一轮 63 天绝不重复；
+ * - 队列抽空后自动洗一副新的 63 张牌，且新轮首张避开当前正在用的图标；
+ * - 返回 (今日目标图标, 写回持久化的剩余 slotId 队列)。
+ */
+internal fun drawNextDailyIconFromShuffleBag(
+    current: AppIconStyle,
+    savedQueueSlotIds: List<String>,
+    random: Random = Random.Default
+): Pair<AppIconStyle, List<String>> {
+    val activeAll = AppIconStyle.entries.filter { !it.deprecated }
+    if (activeAll.size <= 1) return current to emptyList()
+
+    val remaining = ArrayList<AppIconStyle>(savedQueueSlotIds.size)
+    val seen = HashSet<AppIconStyle>(savedQueueSlotIds.size)
+    for (slotId in savedQueueSlotIds) {
+        val style = AppIconManager.metaBySlotId(slotId)?.style ?: continue
+        if (!style.deprecated && style != current && seen.add(style)) {
+            remaining.add(style)
+        }
+    }
+
+    if (remaining.isEmpty()) {
+        // 首次启动建袋或上一轮已全部抽完：重洗一副不含当前款的完整牌（含其余全部 62 款），保证完整周期零重复
+        remaining.addAll(
+            buildDailyIconShuffleDeck(
+                avoidFirst = current,
+                excludeStyle = current,
+                random = random
+            )
+        )
+    }
+
+    if (remaining.isEmpty()) return current to emptyList()
+    val nextStyle = remaining.removeAt(0)
+    return nextStyle to remaining.map { it.slotId }
+}
+
 internal fun resolveAppIconStyleFromStates(states: Map<AppIconStyle, Int>): AppIconStyle {
     AppIconStyle.entries.firstOrNull { style ->
         !style.deprecated && states[style] == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
@@ -712,7 +804,8 @@ object AppIconManager {
      */
     data class PendingIconSwitchRequest(
         val target: AppIconStyle,
-        val dailyRotateDateKey: String? = null
+        val dailyRotateDateKey: String? = null,
+        val updatedShuffleQueueSlotIds: List<String>? = null
     )
 
     private val pendingLock = Any()
@@ -722,13 +815,15 @@ object AppIconManager {
 
     fun schedulePendingIconSwitch(
         target: AppIconStyle,
-        dailyRotateDateKey: String? = null
+        dailyRotateDateKey: String? = null,
+        updatedShuffleQueueSlotIds: List<String>? = null
     ) {
         val effectiveTarget = if (target.deprecated) AppIconStyle.HARA else target
         synchronized(pendingLock) {
             pendingSwitchRequest = PendingIconSwitchRequest(
                 target = effectiveTarget,
-                dailyRotateDateKey = dailyRotateDateKey
+                dailyRotateDateKey = dailyRotateDateKey,
+                updatedShuffleQueueSlotIds = updatedShuffleQueueSlotIds
             )
         }
     }

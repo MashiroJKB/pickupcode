@@ -161,7 +161,7 @@ import io.github.mashirojkb.pickupcode.util.LocalAppLanguage
 import io.github.mashirojkb.pickupcode.util.AppShortcutsManager
 import io.github.mashirojkb.pickupcode.util.PickupShareHelper
 import io.github.mashirojkb.pickupcode.util.StationRuleQrHelper
-import io.github.mashirojkb.pickupcode.util.pickNextRandomAppIconStyle
+import io.github.mashirojkb.pickupcode.util.drawNextDailyIconFromShuffleBag
 import io.github.mashirojkb.pickupcode.util.shouldRotateDailyAppIcon
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsHelper
 import io.github.mashirojkb.pickupcode.util.RestrictedSettingsState
@@ -492,8 +492,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.6" }
-        }.getOrDefault("4.0.6")
+            info.versionName.orEmpty().ifBlank { "4.0.7" }
+        }.getOrDefault("4.0.7")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -1100,36 +1100,58 @@ fun PickupMainApp(
     // Phase 6：每日随机轮换图标严禁在前台/冷启动期间调用 setComponentEnabledSetting，
     // 仅计算并暂存 pending 目标图标，由 PickupApplication 在确认完全退至后台 1.5s 后无感执行
     var rotatedDateInSession by rememberSaveable { mutableStateOf("") }
-    fun maybeRotateDailyIconNow(dailyEnabled: Boolean, lastRotateDate: String) {
+    fun maybeRotateDailyIconNow(
+        dailyEnabled: Boolean,
+        lastRotateDate: String,
+        shuffleQueue: List<String>
+    ) {
         val todayKey = AppIconManager.currentLocalDateKey()
         if (rotatedDateInSession == todayKey) return
         if (shouldRotateDailyAppIcon(dailyEnabled, lastRotateDate, todayKey)) {
             rotatedDateInSession = todayKey
             val currentStyle = AppIconManager.getPendingIconSwitch()?.target
                 ?: AppIconManager.getActiveIconStyle(context)
-            val nextStyle = pickNextRandomAppIconStyle(currentStyle)
+            val (nextStyle, remainingQueue) = drawNextDailyIconFromShuffleBag(
+                current = currentStyle,
+                savedQueueSlotIds = shuffleQueue
+            )
             AppIconManager.schedulePendingIconSwitch(
                 target = nextStyle,
-                dailyRotateDateKey = todayKey
+                dailyRotateDateKey = todayKey,
+                updatedShuffleQueueSlotIds = remainingQueue
             )
             activeAppIconStyle = nextStyle
         }
     }
 
-    LaunchedEffect(isSettingsLoaded, settings.dailyRandomAppIcon, settings.lastDailyIconRotateDate) {
+    LaunchedEffect(
+        isSettingsLoaded,
+        settings.dailyRandomAppIcon,
+        settings.lastDailyIconRotateDate,
+        settings.dailyIconShuffleQueue
+    ) {
         if (!isSettingsLoaded) return@LaunchedEffect
-        maybeRotateDailyIconNow(settings.dailyRandomAppIcon, settings.lastDailyIconRotateDate)
+        maybeRotateDailyIconNow(
+            dailyEnabled = settings.dailyRandomAppIcon,
+            lastRotateDate = settings.lastDailyIconRotateDate,
+            shuffleQueue = settings.dailyIconShuffleQueue
+        )
     }
 
-    // 每次返回应用刷新短信/通知权限与受限设置状态：自动衔接下一步或收起弹窗，并在跨日回到前台时触发每日随机轮换
+    // 每次返回应用刷新短信/通知权限与受限设置状态：自动衔接下一步或收起弹窗，并在跨日回到前台时触发每日洗牌轮换
     val latestDailyRandomEnabled by rememberUpdatedState(settings.dailyRandomAppIcon)
     val latestLastRotateDate by rememberUpdatedState(settings.lastDailyIconRotateDate)
+    val latestDailyShuffleQueue by rememberUpdatedState(settings.dailyIconShuffleQueue)
     val latestSettingsLoaded by rememberUpdatedState(isSettingsLoaded)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 if (latestSettingsLoaded) {
-                    maybeRotateDailyIconNow(latestDailyRandomEnabled, latestLastRotateDate)
+                    maybeRotateDailyIconNow(
+                        dailyEnabled = latestDailyRandomEnabled,
+                        lastRotateDate = latestLastRotateDate,
+                        shuffleQueue = latestDailyShuffleQueue
+                    )
                 }
                 activeAppIconStyle = AppIconManager.getPendingIconSwitch()?.target
                     ?: AppIconManager.getActiveIconStyle(context)

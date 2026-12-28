@@ -120,6 +120,7 @@ import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.AppleAnimatedCheckCircle
+import io.github.mashirojkb.pickupcode.ui.components.AppleLinearProgressBar
 import io.github.mashirojkb.pickupcode.ui.components.RollingCounterText
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
@@ -138,6 +139,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
+import io.github.mashirojkb.pickupcode.ui.theme.horizontalScrollEdgeFade
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import io.github.mashirojkb.pickupcode.util.RomRestrictedGuide
@@ -166,6 +168,7 @@ fun AddOrPastePickupDialog(
     onManualAdd: (code: String, stationNumber: Int, productName: String, subLocation: String) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     // 默认 tabIndex = 0 即「手动输入」
@@ -216,55 +219,50 @@ fun AddOrPastePickupDialog(
         }
     }
 
-    SpringGlassDialog(onDismissRequest = onDismiss) {
+    SpringGlassDialog(
+        onDismissRequest = onDismiss,
+        dismissEnabled = !isRecognizingScreenshot
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "添加取件码",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                    if (targetStationName != null && initialStationNumber != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                Text(
+                    text = "添加取件码",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                if (targetStationName != null && initialStationNumber != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .background(groupedSurface, AppleCorners.PillShape)
+                            .clip(AppleCorners.PillShape)
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .weight(1f, fill = false)
-                                .background(groupedSurface, AppleCorners.PillShape)
-                                .clip(AppleCorners.PillShape)
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(3.5.dp)
-                                    .height(11.dp)
-                                    .background(targetStationAccent, AppleCorners.PillShape)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = targetStationName,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                                .width(3.5.dp)
+                                .height(11.dp)
+                                .background(targetStationAccent, AppleCorners.PillShape)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = targetStationName,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                DialogCloseCircleButton(onClick = { dismiss() })
             }
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -301,11 +299,18 @@ fun AddOrPastePickupDialog(
                 },
                 label = "add_dialog_tab_transition"
             ) { currentTab ->
-                Column(
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
+                val fixedTabModifier = if (currentTab == 0) {
+                    Modifier
                         .fillMaxWidth()
                         .heightIn(min = 276.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .height(276.dp)
+                }
+                Column(
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    modifier = fixedTabModifier
                 ) {
                     if (currentTab == 0) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -329,7 +334,12 @@ fun AddOrPastePickupDialog(
                             LazyRow(
                                 state = stationListState,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScrollEdgeFade(
+                                        startFadeWidth = if (stationListState.canScrollBackward) 18.dp else 0.dp,
+                                        endFadeWidth = if (stationListState.canScrollForward) 18.dp else 0.dp
+                                    )
                             ) {
                                 items(
                                     items = stationRules,
@@ -434,7 +444,11 @@ fun AddOrPastePickupDialog(
                             }
                         }
                     } else if (currentTab == 1) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
                             Text(
                                 text = if (targetStationName != null) {
                                     "粘贴短信解析后将直接归入「$targetStationName」"
@@ -453,10 +467,10 @@ fun AddOrPastePickupDialog(
                                 placeholder = {
                                     Text("粘贴快递短信或取件码（如 AB-12）...")
                                 },
-                                minLines = 4,
-                                maxLines = 5,
                                 shape = RoundedCornerShape(AppleCorners.InnerCard),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
                             )
                         }
 
@@ -515,17 +529,20 @@ fun AddOrPastePickupDialog(
                             verticalArrangement = Arrangement.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .weight(1f)
                                 .background(groupedSurface, AppleCorners.InnerCardShape)
                                 .clip(AppleCorners.InnerCardShape)
-                                .padding(horizontal = 18.dp, vertical = 26.dp)
+                                .appleBounceClick(
+                                    enabled = !isRecognizingScreenshot,
+                                    pressedScale = 0.985f,
+                                    role = Role.Button
+                                ) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onPickScreenshot(initialStationNumber)
+                                }
+                                .padding(horizontal = 22.dp, vertical = 20.dp)
                         ) {
                             if (isRecognizingScreenshot) {
-                                CircularProgressIndicator(
-                                    color = primaryColor,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(34.dp)
-                                )
-                                Spacer(modifier = Modifier.height(14.dp))
                                 Text(
                                     text = "正在本地离线识别截图…",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -533,7 +550,15 @@ fun AddOrPastePickupDialog(
                                     textAlign = TextAlign.Center,
                                     maxLines = 1
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
+                                AppleLinearProgressBar(
+                                    progress = null,
+                                    accentColor = primaryColor,
+                                    trackColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color(0xFF1C1C1E).copy(alpha = 0.08f),
+                                    height = 5.dp,
+                                    modifier = Modifier.width(180.dp)
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Text(
                                     text = "纯本地识别，图片不会上传",
                                     style = MaterialTheme.typography.bodySmall,
@@ -544,9 +569,11 @@ fun AddOrPastePickupDialog(
                             } else {
                                 DialogSquircleIconBadge(
                                     icon = AppIcons.Image,
-                                    containerColor = primaryColor
+                                    containerColor = primaryColor,
+                                    size = 44.dp,
+                                    iconSize = 23.dp
                                 )
-                                Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
                                 Text(
                                     text = if (targetStationName != null) {
                                         "识别截图并归入「$targetStationName」"
@@ -559,7 +586,7 @@ fun AddOrPastePickupDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(5.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = "支持离线识图与相册直接分享导入",
                                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),

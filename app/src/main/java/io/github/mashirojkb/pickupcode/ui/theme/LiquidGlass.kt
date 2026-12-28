@@ -1268,3 +1268,63 @@ fun Modifier.scrollEdgeFade(
             }
         }
     }
+
+/**
+ * 横向滚动列表左右边缘柔和渐隐（Apple HIG Scroll Edge Effect）：
+ * 仅在传入的 start/end 宽度 > 0 时绘制对应侧渐隐，消除横向芯片栏边缘硬裁切。
+ */
+fun Modifier.horizontalScrollEdgeFade(
+    startFadeWidth: Dp,
+    endFadeWidth: Dp
+): Modifier = this
+    .graphicsLayer {
+        compositingStrategy = CompositingStrategy.Offscreen
+    }
+    .drawWithCache {
+        val startPx = startFadeWidth.toPx().coerceIn(0f, size.width * 0.35f)
+        val endPx = endFadeWidth.toPx().coerceIn(0f, size.width * 0.35f)
+        val startBrush = if (startPx > 1f) {
+            Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.35f to Color.Black.copy(alpha = 0.32f),
+                0.78f to Color.Black.copy(alpha = 0.85f),
+                1f to Color.Black,
+                startX = 0f,
+                endX = startPx
+            )
+        } else {
+            null
+        }
+        val endBrush = if (endPx > 1f && size.width > endPx) {
+            val endStartX = size.width - endPx
+            Brush.horizontalGradient(
+                0f to Color.Black,
+                0.22f to Color.Black.copy(alpha = 0.85f),
+                0.65f to Color.Black.copy(alpha = 0.32f),
+                1f to Color.Transparent,
+                startX = endStartX,
+                endX = size.width
+            )
+        } else {
+            null
+        }
+        onDrawWithContent {
+            drawContent()
+            if (startBrush != null) {
+                drawRect(
+                    brush = startBrush,
+                    topLeft = Offset.Zero,
+                    size = Size(startPx, size.height),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+            if (endBrush != null) {
+                drawRect(
+                    brush = endBrush,
+                    topLeft = Offset(size.width - endPx, 0f),
+                    size = Size(endPx, size.height),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+        }
+    }

@@ -181,6 +181,7 @@ data class AppSettings(
     val christmasThemeEnabled: Boolean = true,
     val dailyRandomAppIcon: Boolean = false,
     val lastDailyIconRotateDate: String = "",
+    val dailyIconShuffleQueue: List<String> = emptyList(),
     val liveUpdateEnabled: Boolean = true,
     val liveUpdateMode: LiveUpdateMode = LiveUpdateMode.SCHEDULED,
     val liveUpdateStartMinute: Int = SettingsDataStore.DEFAULT_LIVE_UPDATE_START_MINUTE,
@@ -281,6 +282,11 @@ class SettingsDataStore(private val context: Context) {
         val christmasThemeEnabled = prefs[KEY_CHRISTMAS_THEME_ENABLED] ?: true
         val dailyRandomAppIcon = prefs[KEY_DAILY_RANDOM_APP_ICON] ?: false
         val lastDailyIconRotateDate = prefs[KEY_LAST_DAILY_ICON_ROTATE_DATE].orEmpty()
+        val dailyIconShuffleQueue = prefs[KEY_DAILY_ICON_SHUFFLE_QUEUE]
+            .orEmpty()
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
         val liveUpdateEnabled = prefs[KEY_LIVE_UPDATE_ENABLED] ?: true
         val liveUpdateMode = LiveUpdateMode.fromKey(prefs[KEY_LIVE_UPDATE_MODE])
         val liveUpdateStartMinute = (prefs[KEY_LIVE_UPDATE_START_MINUTE] ?: DEFAULT_LIVE_UPDATE_START_MINUTE).coerceIn(0, 1439)
@@ -348,6 +354,7 @@ class SettingsDataStore(private val context: Context) {
             christmasThemeEnabled = christmasThemeEnabled,
             dailyRandomAppIcon = dailyRandomAppIcon,
             lastDailyIconRotateDate = lastDailyIconRotateDate,
+            dailyIconShuffleQueue = dailyIconShuffleQueue,
             liveUpdateEnabled = liveUpdateEnabled,
             liveUpdateMode = liveUpdateMode,
             liveUpdateStartMinute = liveUpdateStartMinute,
@@ -857,10 +864,33 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun markDailyIconRotated(todayDate: String) {
+    suspend fun markDailyIconRotated(
+        todayDate: String,
+        remainingShuffleQueueSlotIds: List<String>? = null
+    ) {
         if (todayDate.isBlank()) return
         context.dataStore.edit { prefs ->
             prefs[KEY_LAST_DAILY_ICON_ROTATE_DATE] = todayDate
+            if (remainingShuffleQueueSlotIds != null) {
+                prefs[KEY_DAILY_ICON_SHUFFLE_QUEUE] = remainingShuffleQueueSlotIds.joinToString(",")
+            }
+        }
+    }
+
+    /**
+     * 用户手动切换到某款图标时，同步将其从本轮剩余洗牌袋移除，防止短期内自动轮换再次撞上
+     */
+    suspend fun consumeIconFromDailyShuffleQueue(slotId: String) {
+        val clean = slotId.trim()
+        if (clean.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val raw = prefs[KEY_DAILY_ICON_SHUFFLE_QUEUE].orEmpty()
+            if (raw.isNotEmpty()) {
+                val filtered = raw.split(',')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && it != clean }
+                prefs[KEY_DAILY_ICON_SHUFFLE_QUEUE] = filtered.joinToString(",")
+            }
         }
     }
 
@@ -1173,6 +1203,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_CHRISTMAS_THEME_ENABLED = booleanPreferencesKey("christmas_theme_enabled_v1")
         private val KEY_DAILY_RANDOM_APP_ICON = booleanPreferencesKey("daily_random_app_icon_v1")
         private val KEY_LAST_DAILY_ICON_ROTATE_DATE = stringPreferencesKey("last_daily_icon_rotate_date_v1")
+        private val KEY_DAILY_ICON_SHUFFLE_QUEUE = stringPreferencesKey("daily_icon_shuffle_queue_v1")
         private val KEY_LIVE_UPDATE_ENABLED = booleanPreferencesKey("live_update_enabled_v1")
         private val KEY_LIVE_UPDATE_MODE = stringPreferencesKey("live_update_mode_v1")
         private val KEY_LIVE_UPDATE_START_MINUTE = intPreferencesKey("live_update_start_minute_v1")

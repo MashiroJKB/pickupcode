@@ -63,9 +63,20 @@ class PickupApplication : Application() {
                     isAppInForeground = false
                 ) { req, _ ->
                     val dateKey = req.dailyRotateDateKey
+                    val remainingQueue = req.updatedShuffleQueueSlotIds
                     appScope.launch {
                         if (!dateKey.isNullOrBlank()) {
-                            runCatching { settingsDataStore.markDailyIconRotated(dateKey) }
+                            runCatching {
+                                settingsDataStore.markDailyIconRotated(
+                                    todayDate = dateKey,
+                                    remainingShuffleQueueSlotIds = remainingQueue
+                                )
+                            }
+                        }
+                        if (remainingQueue == null) {
+                            runCatching {
+                                settingsDataStore.consumeIconFromDailyShuffleQueue(req.target.slotId)
+                            }
                         }
                         PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext)
                     }

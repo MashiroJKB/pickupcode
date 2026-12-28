@@ -8,6 +8,9 @@ import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.PickedUpDoneSignal
 import io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
+import io.github.mashirojkb.pickupcode.util.AppIconStyle
+import io.github.mashirojkb.pickupcode.util.drawNextDailyIconFromShuffleBag
+import kotlin.random.Random
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -626,6 +629,40 @@ class ReviewFixesRegressionTest {
         )
         assertEquals(0, duplicate.addedHistoryCount)
         assertEquals(1, dao.getPickedUpItemsSnapshot().size)
+    }
+
+    @Test
+    fun dailyIconShuffleBagCoversAll63IconsWithoutShortTermRepeatsAndAvoidsBoundaryCollision() {
+        val rng = Random(20261229)
+        var current = AppIconStyle.HARA
+        var queue = emptyList<String>()
+
+        // 连续抽满一整轮（其余 62 款），加上初始款恰好覆盖全部 63 款，绝不重复
+        val firstCycle = mutableListOf(current)
+        val totalValid = AppIconStyle.entries.count { !it.deprecated }
+        repeat(totalValid - 1) {
+            val (next, remaining) = drawNextDailyIconFromShuffleBag(
+                current = current,
+                savedQueueSlotIds = queue,
+                random = rng
+            )
+            assertNotEquals("相邻两天绝不能抽到同一款图标", current, next)
+            firstCycle.add(next)
+            current = next
+            queue = remaining
+        }
+
+        assertEquals("一整轮必须正好覆盖全部有效图标且零重复", totalValid, firstCycle.toSet().size)
+        assertTrue("一整轮抽完后队列应为空以触发下一轮重洗", queue.isEmpty())
+
+        // 跨入下一轮第 1 天：必须重新洗牌且不与上一轮最后 1 天撞车
+        val (secondCycleFirst, secondRemaining) = drawNextDailyIconFromShuffleBag(
+            current = current,
+            savedQueueSlotIds = queue,
+            random = rng
+        )
+        assertNotEquals("跨轮首日不得与上一轮最后一天撞车", current, secondCycleFirst)
+        assertEquals(totalValid - 2, secondRemaining.size)
     }
 
     private fun resolveProjectFile(relativeFromRepoRoot: String): File {
