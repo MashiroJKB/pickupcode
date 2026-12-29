@@ -684,8 +684,10 @@ internal fun buildDailyIconShuffleDeck(
 
 /**
  * 从持久化洗牌袋抽取下一款每日轮换图标：
- * - 一轮 63 天绝不重复；
- * - 队列抽空后自动洗一副新的 63 张牌，且新轮首张避开当前正在用的图标；
+ * - 首轮初始化（队列为空）将当前正在使用的图标视为本轮第 1 天，洗其余 62 款，保证首轮 63 天全覆盖；
+ * - 抽走本轮最后 1 款后，立即用全部 63 款预洗下一轮完整牌堆（且新轮首张避开刚抽出的末张并尽量错开流派），
+ *   确保后续每一个 63 天周期都完整覆盖全部 63 款且跨轮相邻绝不重复；
+ * - 读取已有队列时只去重/去弃用而不剔除 current，若队首意外与 current 撞车则与后续款交换位置；
  * - 返回 (今日目标图标, 写回持久化的剩余 slotId 队列)。
  */
 internal fun drawNextDailyIconFromShuffleBag(
@@ -700,13 +702,13 @@ internal fun drawNextDailyIconFromShuffleBag(
     val seen = HashSet<AppIconStyle>(savedQueueSlotIds.size)
     for (slotId in savedQueueSlotIds) {
         val style = AppIconManager.metaBySlotId(slotId)?.style ?: continue
-        if (!style.deprecated && style != current && seen.add(style)) {
+        if (!style.deprecated && seen.add(style)) {
             remaining.add(style)
         }
     }
 
     if (remaining.isEmpty()) {
-        // 首次启动建袋或上一轮已全部抽完：重洗一副不含当前款的完整牌（含其余全部 62 款），保证完整周期零重复
+        // 首次建袋：将当前正在用的图标算作首轮第 1 天，其余 62 款洗入本轮剩余队列
         remaining.addAll(
             buildDailyIconShuffleDeck(
                 avoidFirst = current,
@@ -714,11 +716,42 @@ internal fun drawNextDailyIconFromShuffleBag(
                 random = random
             )
         )
+    } else if (remaining[0] == current) {
+        // 若队首因外部手动切换等原因与 current 撞车，与后面首个非 current（优先不同流派）换位而非丢弃
+        val swapIdx = (1..remaining.lastIndex).firstOrNull {
+            remaining[it] != current && remaining[it].category != current.category
+        } ?: (1..remaining.lastIndex).firstOrNull { remaining[it] != current }
+        if (swapIdx != null) {
+            val tmp = remaining[0]
+            remaining[0] = remaining[swapIdx]
+            remaining[swapIdx] = tmp
+        } else {
+            // 队列中仅剩与 current 相同的唯一项：直接开启完整 63 款新一轮
+            remaining.clear()
+            remaining.addAll(
+                buildDailyIconShuffleDeck(
+                    avoidFirst = current,
+                    excludeStyle = null,
+                    random = random
+                )
+            )
+        }
     }
 
     if (remaining.isEmpty()) return current to emptyList()
     val nextStyle = remaining.removeAt(0)
-    return nextStyle to remaining.map { it.slotId }
+
+    // 本轮抽空后立即预洗下一轮完整的 63 款牌堆（首张避开刚抽出的 nextStyle），保证每轮恒满 63 款且跨轮不撞车
+    val nextPersistedQueue = if (remaining.isEmpty()) {
+        buildDailyIconShuffleDeck(
+            avoidFirst = nextStyle,
+            excludeStyle = null,
+            random = random
+        )
+    } else {
+        remaining
+    }
+    return nextStyle to nextPersistedQueue.map { it.slotId }
 }
 
 internal fun resolveAppIconStyleFromStates(states: Map<AppIconStyle, Int>): AppIconStyle {
@@ -756,11 +789,16 @@ internal fun buildIconAliasSwitchPlan(target: AppIconStyle): List<Pair<AppIconSt
  * - 异常态（全禁用 / 仅启用已弃用槽位）优先启用 defaultSlotId，再禁用其余已启用/弃用槽位。
  * - 重复启用态（多个有效槽位同时启用）保留首个有效槽位，禁用多余已启用槽位。
  */
-internal fun computeLauncherIconRepairPlan(
+internal data class LauncherIconRepairResult(
+    val retainedSlotId: String,
+    val actions: List<Pair<String, Int>>
+)
+
+internal fun computeLauncherIconRepairResult(
     states: Map<String, Int>,
     deprecatedSlotIds: Set<String> = emptySet(),
     defaultSlotId: String = AppIconManager.DEFAULT_SLOT_ID
-): List<Pair<String, Int>> {
+): LauncherIconRepairResult {
     fun isEffectivelyEnabled(slotId: String, state: Int): Boolean {
         return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
             (slotId == defaultSlotId && state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
@@ -773,7 +811,10 @@ internal fun computeLauncherIconRepairPlan(
     val activeDeprecatedSlots = effectivelyEnabledSlots.filter { it in deprecatedSlotIds }
 
     if (activeValidSlots.size == 1 && activeDeprecatedSlots.isEmpty()) {
-        return emptyList()
+        return LauncherIconRepairResult(
+            retainedSlotId = activeValidSlots.first(),
+            actions = emptyList()
+        )
     }
 
     val targetSlotId = if (activeValidSlots.isEmpty()) {
@@ -792,8 +833,21 @@ internal fun computeLauncherIconRepairPlan(
             actions.add(slotId to PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
         }
     }
-    return actions
+    return LauncherIconRepairResult(
+        retainedSlotId = targetSlotId,
+        actions = actions
+    )
 }
+
+internal fun computeLauncherIconRepairPlan(
+    states: Map<String, Int>,
+    deprecatedSlotIds: Set<String> = emptySet(),
+    defaultSlotId: String = AppIconManager.DEFAULT_SLOT_ID
+): List<Pair<String, Int>> = computeLauncherIconRepairResult(
+    states = states,
+    deprecatedSlotIds = deprecatedSlotIds,
+    defaultSlotId = defaultSlotId
+).actions
 
 object AppIconManager {
 
@@ -905,9 +959,38 @@ object AppIconManager {
     }
 
     /**
+     * 核心自愈执行器（便于 JVM 单测直接验证多槽位修复后的 cachedActiveStyle 一致性）。
+     */
+    internal fun applyLauncherIconRepairWithStates(
+        statesBySlotId: Map<String, Int>,
+        deprecatedIds: Set<String> = emptySet(),
+        applyComponentState: (slotId: String, desiredState: Int) -> Unit
+    ): Boolean {
+        val repairResult = computeLauncherIconRepairResult(
+            states = statesBySlotId,
+            deprecatedSlotIds = deprecatedIds,
+            defaultSlotId = DEFAULT_SLOT_ID
+        )
+        if (repairResult.actions.isEmpty()) {
+            val activeStates = AppIconStyle.entries.associateWith { style ->
+                statesBySlotId[style.slotId] ?: PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            }
+            cachedActiveStyle = resolveAppIconStyleFromStates(activeStates)
+            return false
+        }
+
+        repairResult.actions.forEach { (slotId, desiredState) ->
+            applyComponentState(slotId, desiredState)
+        }
+        // 按修复计划实际保留的目标槽位同步更新内存缓存，避免多槽位修复后错写为 HARA
+        cachedActiveStyle = metaBySlotId(repairResult.retainedSlotId)?.style ?: AppIconStyle.HARA
+        return true
+    }
+
+    /**
      * 运行时与覆盖升级自愈兜底：
-     * 遍历 .LauncherDefault 与全部 IconSlot，若检测到无有效启用入口或启用了已弃用槽位，
-     * 立即先启用 .LauncherDefault 再禁用无效槽位。
+     * 遍历 .LauncherDefault 与全部 IconSlot，若检测到无有效启用入口、启用了已弃用槽位或多个有效槽位同时启用，
+     * 按计划修复并同步刷新 cachedActiveStyle。
      * @return true 表示执行了自愈修复；false 表示当前图标入口已健康。
      */
     fun ensureValidLauncherIconEnabled(
@@ -925,21 +1008,11 @@ object AppIconManager {
             }.getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
         }
 
-        val repairPlan = computeLauncherIconRepairPlan(
-            states = statesBySlotId,
-            deprecatedSlotIds = deprecatedIds,
-            defaultSlotId = DEFAULT_SLOT_ID
-        )
-        if (repairPlan.isEmpty()) {
-            val activeStates = AppIconStyle.entries.associateWith { style ->
-                statesBySlotId[style.slotId] ?: PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-            }
-            cachedActiveStyle = resolveAppIconStyleFromStates(activeStates)
-            return false
-        }
-
-        repairPlan.forEach { (slotId, desiredState) ->
-            val meta = slotRegistry[slotId] ?: return@forEach
+        return applyLauncherIconRepairWithStates(
+            statesBySlotId = statesBySlotId,
+            deprecatedIds = deprecatedIds
+        ) { slotId, desiredState ->
+            val meta = slotRegistry[slotId] ?: return@applyLauncherIconRepairWithStates
             runCatching {
                 pm.setComponentEnabledSetting(
                     ComponentName(pkg, meta.aliasClassName),
@@ -948,8 +1021,6 @@ object AppIconManager {
                 )
             }
         }
-        cachedActiveStyle = AppIconStyle.HARA
-        return true
     }
 
     /**

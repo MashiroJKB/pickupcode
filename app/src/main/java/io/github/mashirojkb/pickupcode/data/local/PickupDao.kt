@@ -97,6 +97,7 @@ interface PickupDao {
         UPDATE pickup_items
         SET is_picked_up = :isPickedUp,
             picked_up_at = :pickedUpAt,
+            is_auto_archived = 0,
             updated_at = :updatedAt
         WHERE id IN (:ids)
         """

@@ -9,8 +9,10 @@ import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.PickedUpDoneSignal
 import io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
 import io.github.mashirojkb.pickupcode.util.AppIconStyle
+import io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard
 import io.github.mashirojkb.pickupcode.util.drawNextDailyIconFromShuffleBag
 import kotlin.random.Random
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -632,37 +634,290 @@ class ReviewFixesRegressionTest {
     }
 
     @Test
-    fun dailyIconShuffleBagCoversAll63IconsWithoutShortTermRepeatsAndAvoidsBoundaryCollision() {
+    fun dailyIconShuffleBagCoversAll63IconsAcrossThreeConsecutiveCyclesWithoutBoundaryCollision() {
         val rng = Random(20261229)
         var current = AppIconStyle.HARA
         var queue = emptyList<String>()
-
-        // 连续抽满一整轮（其余 62 款），加上初始款恰好覆盖全部 63 款，绝不重复
-        val firstCycle = mutableListOf(current)
         val totalValid = AppIconStyle.entries.count { !it.deprecated }
-        repeat(totalValid - 1) {
+
+        // 连续模拟 3 个完整 63 天周期（189 天）：第 0 天为初始 HARA，后续 188 次每日轮换
+        val history = mutableListOf(current)
+        repeat(totalValid * 3 - 1) {
             val (next, remaining) = drawNextDailyIconFromShuffleBag(
                 current = current,
                 savedQueueSlotIds = queue,
                 random = rng
             )
             assertNotEquals("相邻两天绝不能抽到同一款图标", current, next)
-            firstCycle.add(next)
+            history.add(next)
             current = next
             queue = remaining
         }
 
-        assertEquals("一整轮必须正好覆盖全部有效图标且零重复", totalValid, firstCycle.toSet().size)
-        assertTrue("一整轮抽完后队列应为空以触发下一轮重洗", queue.isEmpty())
+        assertEquals(totalValid * 3, history.size)
+        for (cycle in 0 until 3) {
+            val group = history.subList(cycle * totalValid, (cycle + 1) * totalValid)
+            assertEquals("第 ${cycle + 1} 轮 63 天必须完整覆盖全部 $totalValid 款且零重复", totalValid, group.toSet().size)
+        }
+    }
 
-        // 跨入下一轮第 1 天：必须重新洗牌且不与上一轮最后 1 天撞车
-        val (secondCycleFirst, secondRemaining) = drawNextDailyIconFromShuffleBag(
-            current = current,
-            savedQueueSlotIds = queue,
-            random = rng
+    @Test
+    fun allTimeScanRecordsSecondSourceFingerprintAndKeepsDismissedTombstonePast14Days() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val repo = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
+
+        val now = 1_760_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val sevenDaysCutoff = now - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val settings = AppSettings(stationRules = listOf(StationRule(1, "1号房", listOf("1号房"))))
+
+        // 场景 A：6 天前到件 + 5 天前同码催取 -> 合并为 1 条待取 -> 删除 -> 保持 includeDismissed=false 重扫不复活
+        val arrivalTs = now - 6L * dayMs
+        val reminderTs = now - 5L * dayMs
+        val arrivalSms = "【1号房】您的包裹已到1号房，凭取件码4-1-2025取件"
+        val reminderSms = "【1号房】温馨提醒：您的包裹已存放1天，凭取件码4-1-2025尽快取件"
+
+        val r1 = repo.ingestHistoryScanMessage(arrivalSms, "1069", arrivalTs, sevenDaysCutoff, now, settings, false)
+        val r2 = repo.ingestHistoryScanMessage(reminderSms, "1069", reminderTs, sevenDaysCutoff, now, settings, false)
+        assertEquals(1, r1.addedPendingCount)
+        assertEquals(0, r2.addedPendingCount)
+        val pendingItem = dao.getPendingItemsSnapshot().single()
+
+        repo.deleteItem(pendingItem.id)
+        assertTrue(dao.getAllItemsSnapshot().isEmpty())
+
+        val rescan1 = repo.ingestHistoryScanMessage(arrivalSms, "1069", arrivalTs, sevenDaysCutoff, now, settings, false)
+        val rescan2 = repo.ingestHistoryScanMessage(reminderSms, "1069", reminderTs, sevenDaysCutoff, now, settings, false)
+        assertEquals(0, rescan1.addedPendingCount)
+        assertEquals("第二条催取短信必须被关联登记，删除后重扫不得复活", 0, rescan2.addedPendingCount)
+        assertTrue(dao.getAllItemsSnapshot().isEmpty())
+
+        // 场景 B：清空 90 天前的历史包裹，模拟第 15 天执行过期清理后再全量扫描 -> 长期墓碑依然拦住不复活
+        val old90Ts = now - 90L * dayMs
+        val oldSms = "【1号房】您的包裹已到1号房，凭取件码8-8-9090取件"
+        repo.ingestHistoryScanMessage(oldSms, "1069", old90Ts, sevenDaysCutoff, now, settings, false)
+        assertEquals(1, dao.getPickedUpItemsSnapshot().size)
+        repo.clearAllPickedUpHistory()
+        assertTrue(dao.getAllItemsSnapshot().isEmpty())
+
+        val day15Later = now + 15L * dayMs
+        dao.pruneExpiredProcessedSources(day15Later)
+        val rescanOld = repo.ingestHistoryScanMessage(
+            oldSms, "1069", old90Ts, day15Later - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS, day15Later, settings, false
         )
-        assertNotEquals("跨轮首日不得与上一轮最后一天撞车", current, secondCycleFirst)
-        assertEquals(totalValid - 2, secondRemaining.size)
+        assertEquals("清空的历史记录 15 天后重扫不得复活", 0, rescanOld.addedHistoryCount)
+        assertTrue(dao.getAllItemsSnapshot().isEmpty())
+    }
+
+    @Test
+    fun allTimeScanSevenDayBoundaryIsOrderIndependentAndPreservesRealManualReuse() = runBlocking {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+
+        val now = 1_760_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val sevenDaysCutoff = now - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val settings = AppSettings(stationRules = listOf(StationRule(1, "1号房", listOf("1号房"))))
+
+        val t8DaysAgo = now - 8L * dayMs
+        val t6DaysAgo = now - 6L * dayMs
+        val arrivalSms = "【1号房】您的包裹已到1号房，取件码3-2-1088"
+        val reminderSms = "【1号房】提醒您及时领取取件码3-2-1088"
+
+        // 顺序 A：按短信升序先扫 8 天前到件，再扫 6 天前催取
+        val daoAsc = InMemoryPickupDao()
+        val repoAsc = PickupRepository(pickupDao = daoAsc, settingsDataStore = dummySettings)
+        val batchAsc = repoAsc.scanAllTimeMessagesBatch(
+            messages = listOf(
+                HistoryScanRawMessage(arrivalSms, "1069", t8DaysAgo),
+                HistoryScanRawMessage(reminderSms, "1069", t6DaysAgo)
+            ),
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals(0, batchAsc.addedHistoryCount)
+        assertEquals(1, batchAsc.addedPendingCount)
+        assertEquals(1, daoAsc.getPendingItemsSnapshot().size)
+        assertEquals(0, daoAsc.getPickedUpItemsSnapshot().size)
+
+        // 顺序 B：先有 6 天前催取，再补扫 8 天前到件
+        val daoDesc = InMemoryPickupDao()
+        val repoDesc = PickupRepository(pickupDao = daoDesc, settingsDataStore = dummySettings)
+        val batchDesc = repoDesc.scanAllTimeMessagesBatch(
+            messages = listOf(
+                HistoryScanRawMessage(reminderSms, "1069", t6DaysAgo),
+                HistoryScanRawMessage(arrivalSms, "1069", t8DaysAgo)
+            ),
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals(0, batchDesc.addedHistoryCount)
+        assertEquals(1, batchDesc.addedPendingCount)
+        assertEquals(1, daoDesc.getPendingItemsSnapshot().size)
+        assertEquals(0, daoDesc.getPickedUpItemsSnapshot().size)
+
+        // 对照场景 C：用户 8 天前真实手动核销（isAutoArchived=false）后，6 天前新包裹复用旧码 -> 保留旧已取 + 新增待取
+        val daoManual = InMemoryPickupDao()
+        val repoManual = PickupRepository(pickupDao = daoManual, settingsDataStore = dummySettings)
+        daoManual.insert(
+            PickupItemEntity(
+                code = "3-2-1088",
+                normalizedCode = "3-2-1088",
+                stationNumber = 1,
+                rawMessage = arrivalSms,
+                source = PickupItemEntity.SOURCE_SMS,
+                isPickedUp = true,
+                pickedUpAt = t8DaysAgo,
+                isAutoArchived = false,
+                createdAt = t8DaysAgo,
+                updatedAt = t8DaysAgo
+            )
+        )
+        val newParcelOutcome = repoManual.ingestHistoryScanMessage(
+            rawText = reminderSms,
+            senderOrPackage = "1069",
+            messageTimestamp = t6DaysAgo,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals(1, newParcelOutcome.addedPendingCount)
+        assertEquals(1, daoManual.getPickedUpItemsSnapshot().size)
+        assertEquals(1, daoManual.getPendingItemsSnapshot().size)
+    }
+
+    @Test
+    fun allTimeScanIsolatesParseErrorAbortsOnDbErrorAndPropagatesCancellation() = runBlocking {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val now = 1_760_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val sevenDaysCutoff = now - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val settings = AppSettings(stationRules = listOf(StationRule(1, "1号房", listOf("1号房"))))
+
+        val messages = (1..10).map { i ->
+            HistoryScanRawMessage(
+                rawText = "【1号房】您的包裹已到1号房，取件码1-1-${1000 + i}",
+                senderOrPackage = "1069",
+                messageTimestamp = now - (10L + i) * dayMs
+            )
+        }
+
+        // 1. 第 3 条单条解析异常：跳过并计数，其余 9 条正常入库且 isComplete = true
+        val daoParse = InMemoryPickupDao()
+        val repoParse = PickupRepository(pickupDao = daoParse, settingsDataStore = dummySettings)
+        val parseRes = repoParse.scanAllTimeMessagesBatch(
+            messages = messages,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false,
+            parserOverride = { raw, rules, excluded ->
+                if (raw.contains("1003")) throw IllegalArgumentException("simulated bad sms")
+                io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser.parse(raw, rules, excluded)
+            }
+        )
+        assertTrue(parseRes.isComplete)
+        assertEquals(10, parseRes.scannedMessages)
+        assertEquals(1, parseRes.failedMessages)
+        assertEquals(9, parseRes.addedHistoryCount)
+
+        // 2. 第 3 条持久化异常：立即中止扫描并汇报不完整状态与已入库数
+        val daoFail = object : InMemoryPickupDao() {
+            private var insertCount = 0
+            override suspend fun insert(item: PickupItemEntity): Long {
+                insertCount++
+                if (insertCount == 3) throw IllegalStateException("disk full")
+                return super.insert(item)
+            }
+        }
+        val repoFail = PickupRepository(pickupDao = daoFail, settingsDataStore = dummySettings)
+        val dbRes = repoFail.scanAllTimeMessagesBatch(
+            messages = messages,
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertFalse("数据库失败时绝不能标记为已完成", dbRes.isComplete)
+        assertNotNull(dbRes.errorMessage)
+        assertTrue(dbRes.errorMessage!!.contains("disk full"))
+        assertEquals(2, dbRes.addedHistoryCount)
+        assertEquals(2, dbRes.scannedMessages)
+
+        // 3. 中途协程取消：绝不吞掉 CancellationException
+        val daoCancel = InMemoryPickupDao()
+        val repoCancel = PickupRepository(pickupDao = daoCancel, settingsDataStore = dummySettings)
+        val cancelled = runCatching {
+            repoCancel.scanAllTimeMessagesBatch(
+                messages = messages,
+                sevenDaysCutoff = sevenDaysCutoff,
+                now = now,
+                settingsSnapshot = settings,
+                includeDismissed = false,
+                parserOverride = { raw, rules, excluded ->
+                    if (raw.contains("1004")) throw kotlinx.coroutines.CancellationException("user cancelled")
+                    io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser.parse(raw, rules, excluded)
+                }
+            )
+        }.exceptionOrNull()
+        assertTrue("取消必须原样抛出 CancellationException", cancelled is kotlinx.coroutines.CancellationException)
+    }
+
+    @Test
+    fun tempCaptureFileGuardEvictsOldestTokenWithoutClearingInFlightTokens() {
+        TempCaptureFileGuard.clearForTest()
+        val tokens = (1..TempCaptureFileGuard.MAX_PENDING_TOKENS + 1).map { i ->
+            TempCaptureFileGuard.register("/cache/shared_images/cap_$i.png")
+        }
+        assertEquals("满容时最旧的第 1 个 Token 应被淘汰", null, TempCaptureFileGuard.consume(tokens.first()))
+        for (i in 1 until tokens.size) {
+            assertEquals(
+                "第 ${i + 1} 个在途 Token 不应被连带清空",
+                "/cache/shared_images/cap_${i + 1}.png",
+                TempCaptureFileGuard.consume(tokens[i])
+            )
+        }
+        TempCaptureFileGuard.clearForTest()
+    }
+
+    @Test
+    fun repositoryWaitsForStartupRecoveryBeforeAcceptingConcurrentWrites() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val repo = PickupRepository(
+            pickupDao = dao,
+            settingsDataStore = dummySettings,
+            awaitStartupRecovery = { gate.await() }
+        )
+
+        val order = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val concurrentWrite = async(kotlinx.coroutines.Dispatchers.Default) {
+            repo.addManualPickupCode("9-9-9999", 1, "并发件")
+            order.add("write")
+        }
+        kotlinx.coroutines.delay(50)
+        assertTrue("启动恢复完成前并发写库必须被阻塞", order.isEmpty())
+
+        repo.withIngestLockForStartupRecovery {
+            order.add("recovery")
+        }
+        gate.complete(Unit)
+        concurrentWrite.await()
+        assertEquals(listOf("recovery", "write"), order)
     }
 
     private fun resolveProjectFile(relativeFromRepoRoot: String): File {
@@ -673,7 +928,7 @@ class ReviewFixesRegressionTest {
         error("无法定位文件: $relativeFromRepoRoot (cwd=${File(".").absolutePath})")
     }
 
-    private class InMemoryPickupDao : PickupDao {
+    private open class InMemoryPickupDao : PickupDao {
         private var nextId = 1L
         private val items = LinkedHashMap<Long, PickupItemEntity>()
         private val sources = LinkedHashMap<String, ProcessedSourceEntity>()
@@ -730,7 +985,12 @@ class ReviewFixesRegressionTest {
         ) {
             ids.forEach { id ->
                 items[id]?.let { cur ->
-                    items[id] = cur.copy(isPickedUp = isPickedUp, pickedUpAt = pickedUpAt, updatedAt = updatedAt)
+                    items[id] = cur.copy(
+                        isPickedUp = isPickedUp,
+                        pickedUpAt = pickedUpAt,
+                        isAutoArchived = false,
+                        updatedAt = updatedAt
+                    )
                 }
             }
             syncFlow()

@@ -70,6 +70,7 @@ fun DataBackupScreen(
     onImportBackup: () -> Unit,
     onRequestSmsPermission: () -> Unit,
     onStartAllTimeSmsScan: (includeDismissed: Boolean) -> Unit,
+    onStopAllTimeSmsScanJob: () -> Unit = {},
     onCancelAllTimeSmsScan: () -> Unit,
     onDismissAllTimeSmsScanResult: () -> Unit,
     onClearPickedUpHistory: () -> Unit,
@@ -300,7 +301,8 @@ fun DataBackupScreen(
                                     if (!isCancellingScan) {
                                         isCancellingScan = true
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        // 先锁定扫描态画面平滑退场，彻底退出后再复位状态，杜绝闪回确认页
+                                        // 立即中止后台扫描协程防止动画期间继续写库，同时冻结画面平滑退场后再复位 UI
+                                        onStopAllTimeSmsScanJob()
                                         dismiss {
                                             isCancellingScan = false
                                             showAllTimeScanDialog = false
@@ -323,16 +325,29 @@ fun DataBackupScreen(
 
                         AllTimeScanDialogStep.COMPLETED -> {
                             val res = finished
-                            val summaryText = when {
+                            val isIncomplete = res != null && !res.isComplete
+                            val baseSummary = when {
                                 res == null || res.totalAdded == 0 ->
-                                    "共扫描 ${res?.scannedMessages ?: 0} 条短信，未发现新的包裹记录。"
+                                    "已扫描 ${res?.scannedMessages ?: 0} 条短信，未发现新的包裹记录。"
                                 res.addedHistoryCount > 0 && res.addedPendingCount > 0 ->
-                                    "共扫描 ${res.scannedMessages} 条短信，补录 ${res.addedHistoryCount} 条历史包裹、${res.addedPendingCount} 条待取快递。"
+                                    "已扫描 ${res.scannedMessages} 条短信，补录 ${res.addedHistoryCount} 条历史包裹、${res.addedPendingCount} 条待取快递。"
                                 res.addedHistoryCount > 0 ->
-                                    "共扫描 ${res.scannedMessages} 条短信，补录 ${res.addedHistoryCount} 条历史包裹。"
+                                    "已扫描 ${res.scannedMessages} 条短信，补录 ${res.addedHistoryCount} 条历史包裹。"
                                 else ->
-                                    "共扫描 ${res.scannedMessages} 条短信，新增 ${res.addedPendingCount} 条待取快递。"
+                                    "已扫描 ${res.scannedMessages} 条短信，新增 ${res.addedPendingCount} 条待取快递。"
                             }
+                            val extraDetail = buildList {
+                                if (res != null && res.failedMessages > 0) {
+                                    add("跳过 ${res.failedMessages} 条解析异常短信。")
+                                }
+                                if (isIncomplete) {
+                                    val errMsg = res.errorMessage
+                                    if (!errMsg.isNullOrBlank()) {
+                                        add(errMsg)
+                                    }
+                                }
+                            }.joinToString(" ")
+                            val summaryText = if (extraDetail.isNotEmpty()) "$baseSummary $extraDetail" else baseSummary
                             var checkRevealed by remember { mutableStateOf(false) }
                             LaunchedEffect(Unit) {
                                 checkRevealed = true
@@ -342,17 +357,26 @@ fun DataBackupScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                AppleAnimatedCheckCircle(
-                                    isSelected = checkRevealed,
-                                    activeColor = greenAccent,
-                                    unselectedBorderColor = greenAccent.copy(alpha = 0.28f),
-                                    contentDescriptionText = "扫描完成",
-                                    onToggle = {},
-                                    size = 26.dp,
-                                    enabled = false
-                                )
+                                if (isIncomplete) {
+                                    androidx.compose.material3.Icon(
+                                        imageVector = AppIcons.Info,
+                                        contentDescription = "扫描未完整完成",
+                                        tint = orangeAccent,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                } else {
+                                    AppleAnimatedCheckCircle(
+                                        isSelected = checkRevealed,
+                                        activeColor = greenAccent,
+                                        unselectedBorderColor = greenAccent.copy(alpha = 0.28f),
+                                        contentDescriptionText = "扫描完成",
+                                        onToggle = {},
+                                        size = 26.dp,
+                                        enabled = false
+                                    )
+                                }
                                 Text(
-                                    text = "扫描完成",
+                                    text = if (isIncomplete) "扫描未完整完成" else "扫描完成",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )

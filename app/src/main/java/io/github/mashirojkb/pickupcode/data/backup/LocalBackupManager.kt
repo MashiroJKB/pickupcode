@@ -87,7 +87,8 @@ data class LocalBackupPayload(
     val preferences: LocalBackupPreferences,
     val pickupItems: List<PickupItemEntity>,
     val processedSources: List<ProcessedSourceEntity> = emptyList(),
-    val hasProcessedSources: Boolean = false
+    val hasProcessedSources: Boolean = false,
+    val normalizedOutOfRangeCount: Int = 0
 )
 
 data class BackupRestorePreview(
@@ -104,7 +105,21 @@ data class BackupRestoreSummary(
     val itemCount: Int,
     val ruleCount: Int,
     val excludedTokenCount: Int,
-    val refreshWarnings: List<String> = emptyList()
+    val refreshWarnings: List<String> = emptyList(),
+    val normalizedOutOfRangeCount: Int = 0
+)
+
+internal enum class RestoreJournalStatus {
+    NONE,
+    PREPARING,
+    COMMITTED
+}
+
+internal data class JournalRecoveryOutcome(
+    val rolledBack: Boolean,
+    val cleanedCommittedOnly: Boolean = false,
+    val preservedUnreadableJournal: Boolean = false,
+    val errorReason: String? = null
 )
 
 /**
@@ -116,8 +131,9 @@ data class BackupRestoreSummary(
 object LocalBackupManager {
 
     const val CURRENT_SCHEMA_VERSION = 2
-    const val MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024
+    const val MAX_BACKUP_FILE_BYTES = 50 * 1024 * 1024
     private const val RESTORE_JOURNAL_FILE_NAME = "restore_rollback_journal.json"
+    private const val RESTORE_JOURNAL_COMMITTED_MARKER_NAME = "restore_rollback_journal.committed"
     private val ALLOWED_PROCESSED_KINDS = setOf(
         ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
         ProcessedSourceEntity.KIND_DONE_SIGNAL,
@@ -156,6 +172,34 @@ object LocalBackupManager {
         return out.toString(Charsets.UTF_8.name())
     }
 
+    /**
+     * 校验待导出 UTF-8 载荷字节数不超过导入上限，确保导出的备份一定能被自身读回。
+     */
+    internal fun encodeUtf8WithinLimit(
+        json: String,
+        maxBytes: Int = MAX_BACKUP_FILE_BYTES
+    ): ByteArray {
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        if (bytes.size > maxBytes) {
+            error("导出数据过大（${bytes.size / (1024 * 1024)} MB，超过上限 ${maxBytes / (1024 * 1024)} MB），请先清理部分历史记录后再导出")
+        }
+        return bytes
+    }
+
+    /**
+     * 内部恢复日志专用无上限读取策略：严禁因旧库体量超过导入上限而误删唯一回滚副本。
+     */
+    internal fun readUtf8Unbounded(input: InputStream): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            out.write(buffer, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     fun serialize(
         settings: AppSettings,
         items: List<PickupItemEntity>,
@@ -169,6 +213,7 @@ object LocalBackupManager {
 
         val rulesArr = JSONArray()
         for (rule in settings.stationRules) {
+            if (rule.stationNumber !in 1..100) continue
             val obj = JSONObject()
             obj.put("stationNumber", rule.stationNumber)
             obj.put("displayName", rule.displayName)
@@ -242,9 +287,10 @@ object LocalBackupManager {
 
         val itemsArr = JSONArray()
         for (item in items) {
+            val safeStationNumber = if (item.stationNumber in 0..100) item.stationNumber else 0
             val obj = JSONObject().apply {
                 put("code", item.code)
-                put("stationNumber", item.stationNumber)
+                put("stationNumber", safeStationNumber)
                 put("stationRawName", item.stationRawName)
                 put("subLocation", SubLocationExtractor.resolveManualSubLocation(item))
                 put("expressCompany", item.expressCompany)
@@ -256,6 +302,9 @@ object LocalBackupManager {
                 put("originalCode", item.originalCode.ifEmpty { ProcessedSourceEntity.normalizeCode(item.code) })
                 put("sourceFingerprint", item.sourceFingerprint)
                 put("isPickedUp", item.isPickedUp)
+                if (item.isAutoArchived) {
+                    put("isAutoArchived", true)
+                }
                 if (item.pickedUpAt != null) {
                     put("pickedUpAt", item.pickedUpAt)
                 } else {
@@ -281,7 +330,8 @@ object LocalBackupManager {
         }
         root.put("processedSources", sourcesArr)
 
-        return root.toString(2)
+        // 使用紧凑 JSON（去缩进空白），可缩减约 30% 文件体积并显著降低导出/导入内存峰值
+        return root.toString()
     }
 
     /**
@@ -320,10 +370,20 @@ object LocalBackupManager {
 
             val rules = mutableListOf<StationRule>()
             val seenNums = hashSetOf<Int>()
+            var normalizedOutOfRangeCount = 0
             for (i in 0 until rulesArr.length()) {
                 val obj = rulesArr.opt(i) as? JSONObject
                     ?: error("stationRules[$i] 必须是对象")
-                val num = requireIntInRange(obj, "stationNumber", 1..100, "stationRules[$i]")
+                val rawNum = requireInt(obj, "stationNumber", "stationRules[$i]")
+                if (rawNum <= 0) {
+                    error("stationRules[$i].stationNumber 超出有效范围（$rawNum）")
+                }
+                if (rawNum > 100) {
+                    // 兼容旧版超 100 站点备份：忽略越界站点定义，归入待分类计数
+                    normalizedOutOfRangeCount++
+                    continue
+                }
+                val num = rawNum
                 if (!seenNums.add(num)) {
                     error("stationRules[$i] 存在重复快递房编号 $num")
                 }
@@ -478,7 +538,16 @@ object LocalBackupManager {
                     error("pickupItems[$i].code 不能为空")
                 }
                 val stationNumber = if (obj.has("stationNumber") && !obj.isNull("stationNumber")) {
-                    requireIntInRange(obj, "stationNumber", 0..100, "pickupItems[$i]")
+                    val rawStation = requireInt(obj, "stationNumber", "pickupItems[$i]")
+                    when {
+                        rawStation < 0 -> error("pickupItems[$i].stationNumber 超出有效范围（$rawStation）")
+                        rawStation > 100 -> {
+                            // 兼容历史遗留 101+ 越界站点包裹：优雅转为 0（待分类）并统计数量
+                            normalizedOutOfRangeCount++
+                            0
+                        }
+                        else -> rawStation
+                    }
                 } else {
                     0
                 }
@@ -493,6 +562,7 @@ object LocalBackupManager {
                 }
                 val source = optionalString(obj, "source", "pickupItems[$i]") ?: PickupItemEntity.SOURCE_MANUAL
                 val isPickedUp = optionalBoolean(obj, "isPickedUp", "pickupItems[$i]") ?: false
+                val isAutoArchived = optionalBoolean(obj, "isAutoArchived", "pickupItems[$i]") ?: false
                 val pickedUpAt = if (obj.has("pickedUpAt") && !obj.isNull("pickedUpAt")) {
                     val v = (obj.opt("pickedUpAt") as? Number)?.toLong()
                         ?: error("pickupItems[$i].pickedUpAt 类型无效")
@@ -526,6 +596,7 @@ object LocalBackupManager {
                         sourceFingerprint = explicitFp,
                         isPickedUp = isPickedUp,
                         pickedUpAt = pickedUpAt,
+                        isAutoArchived = isAutoArchived && isPickedUp,
                         createdAt = createdAt,
                         updatedAt = updatedAt
                     )
@@ -617,7 +688,8 @@ object LocalBackupManager {
                 preferences = prefs,
                 pickupItems = finalizedItems,
                 processedSources = parsedProcessedSources,
-                hasProcessedSources = hasProcessedSources
+                hasProcessedSources = hasProcessedSources,
+                normalizedOutOfRangeCount = normalizedOutOfRangeCount
             )
         }
     }
@@ -625,16 +697,19 @@ object LocalBackupManager {
     fun parse(rawJson: String): LocalBackupPayload? = parseStrict(rawJson).getOrNull()
 
     /**
-     * 原子化恢复协调器（核心可测试函数）：
-     * - 整个写入与必要回滚运行在 NonCancellable 区间，避免界面销毁或协程取消打断补偿；
-     * - 先落盘临时保险副本（若提供），全部成功后清除；
-     * - 若 DataStore 写入失败，立即回滚 Room（以及设置），并保留原始异常及任何回滚异常（addSuppressed）。
+     * 两阶段原子化恢复协调器（核心可测试函数）：
+     * 1. 落盘回滚快照日志（PREPARING）并确保其完整可读，随后再覆写 Room 与 DataStore；
+     * 2. 两份存储全部写入完成后，先可靠持久化 COMMITTED 标记，再尽力清理日志与标记；
+     *    即使清理抛异常或 File.delete() 返回 false，下次启动看到 COMMITTED 标记也只会清理文件，绝不回滚已提交数据；
+     * 3. 若 DataStore 写入失败，立即在 NonCancellable 区间回滚 Room 并可靠标记/清理日志；
+     *    若回滚同时失败则保留 PREPARING 日志供下次冷启动补偿，并保留原错与回滚错信息。
      */
     internal suspend fun executeRestoreWithRollback(
         writeDatabase: suspend () -> Unit,
         writeSettings: suspend () -> Unit,
         rollbackDatabase: suspend () -> Unit,
         persistJournal: (suspend () -> Unit)? = null,
+        markJournalCommitted: (suspend () -> Unit)? = null,
         clearJournal: (suspend () -> Unit)? = null
     ) {
         withContext(NonCancellable) {
@@ -644,14 +719,18 @@ object LocalBackupManager {
                 writeDatabase()
                 dbWritten = true
                 writeSettings()
+                // 先可靠标记已提交，再清理文件；即便后续清理抛错/失败，冷启动也不会撤回已提交恢复
+                markJournalCommitted?.invoke()
                 runCatching { clearJournal?.invoke() }
             } catch (primaryErr: Throwable) {
                 if (dbWritten) {
                     try {
                         rollbackDatabase()
+                        // 回滚已完整恢复旧数据：标记无需再次回滚后再尽力清理
+                        runCatching { markJournalCommitted?.invoke() }
                         runCatching { clearJournal?.invoke() }
                     } catch (rollbackErr: Throwable) {
-                        // 回滚也失败时保留磁盘保险副本，待下次冷启动自动补偿；
+                        // 回滚也失败时保留 PREPARING 磁盘保险副本，待下次冷启动自动补偿；
                         // 同时合并原错与回滚错信息，防止协程跨边界 stacktrace recovery 复制异常时丢失 suppressed 列表。
                         primaryErr.addSuppressed(rollbackErr)
                         if (primaryErr is kotlinx.coroutines.CancellationException) {
@@ -665,6 +744,7 @@ object LocalBackupManager {
                         throw combined
                     }
                 } else {
+                    runCatching { markJournalCommitted?.invoke() }
                     runCatching { clearJournal?.invoke() }
                 }
                 throw primaryErr
@@ -687,56 +767,186 @@ object LocalBackupManager {
     private fun journalFile(context: Context): File =
         File(context.applicationContext.filesDir, RESTORE_JOURNAL_FILE_NAME)
 
+    private fun journalCommittedMarkerFile(journal: File): File =
+        File(journal.parentFile, RESTORE_JOURNAL_COMMITTED_MARKER_NAME)
+
     internal fun writeRestoreJournalAtomic(file: File, jsonContent: String) {
         val parent = file.parentFile
         if (parent != null && !parent.exists()) parent.mkdirs()
-        val tmp = File(file.parentFile, "${file.name}.tmp")
+        // 写入新的 PREPARING 日志前必须先清除任何残留 COMMITTED 标记
+        val marker = journalCommittedMarkerFile(file)
+        if (marker.exists() && !marker.delete()) {
+            error("无法清除旧的恢复提交标记，已中止本次覆盖恢复")
+        }
+        val tmp = File(parent, "${file.name}.tmp")
         tmp.writeText(jsonContent, Charsets.UTF_8)
         if (!tmp.renameTo(file)) {
             file.writeText(jsonContent, Charsets.UTF_8)
             runCatching { tmp.delete() }
         }
+        // 覆盖数据库前立即校验回滚快照已落盘且可读可解析
+        val verifyRaw = file.inputStream().use { readUtf8Unbounded(it) }
+        parseStrict(verifyRaw).getOrThrow()
+    }
+
+    internal fun markRestoreJournalCommittedAtomic(journal: File) {
+        val parent = journal.parentFile
+        if (parent != null && !parent.exists()) parent.mkdirs()
+        val marker = journalCommittedMarkerFile(journal)
+        val tmp = File(parent, "${marker.name}.tmp")
+        tmp.writeText("COMMITTED\n", Charsets.UTF_8)
+        if (!tmp.renameTo(marker)) {
+            marker.writeText("COMMITTED\n", Charsets.UTF_8)
+            runCatching { tmp.delete() }
+        }
+    }
+
+    internal fun inspectRestoreJournalStatus(journal: File): RestoreJournalStatus {
+        val marker = journalCommittedMarkerFile(journal)
+        if (marker.exists()) return RestoreJournalStatus.COMMITTED
+        if (journal.exists() && journal.isFile) return RestoreJournalStatus.PREPARING
+        return RestoreJournalStatus.NONE
     }
 
     /**
-     * 冷启动自愈检查：若上次恢复写入中途发生进程被杀或异常断电导致临时保险副本残留，
-     * 自动按该副本还原旧数据库与旧设置后再清理副本。
+     * 清理日志与提交标记：先删日志本体再删 COMMITTED 标记。
+     * 若日志本体 delete() 返回 false，刻意保留 COMMITTED 标记以防下次冷启动误回滚。
+     */
+    internal fun clearRestoreJournalFiles(journal: File): Boolean {
+        val marker = journalCommittedMarkerFile(journal)
+        val journalDeleted = !journal.exists() || journal.delete()
+        if (!journalDeleted) {
+            return false
+        }
+        return !marker.exists() || marker.delete()
+    }
+
+    /**
+     * 可单测的恢复日志冷启动协调器：
+     * - COMMITTED：只清理文件，绝不回滚；
+     * - PREPARING：无上限读取并严格解析；无法读取/解析时保留原件绝不删除；
+     *   成功回滚后同步标记提交并清理文件。
+     */
+    internal suspend fun recoverJournalFile(
+        journal: File,
+        applyRollback: suspend (LocalBackupPayload) -> Unit
+    ): JournalRecoveryOutcome {
+        return when (inspectRestoreJournalStatus(journal)) {
+            RestoreJournalStatus.NONE -> JournalRecoveryOutcome(rolledBack = false)
+            RestoreJournalStatus.COMMITTED -> {
+                runCatching { clearRestoreJournalFiles(journal) }
+                JournalRecoveryOutcome(rolledBack = false, cleanedCommittedOnly = true)
+            }
+            RestoreJournalStatus.PREPARING -> {
+                val parsedResult = runCatching {
+                    val raw = journal.inputStream().use { readUtf8Unbounded(it) }
+                    parseStrict(raw).getOrThrow()
+                }
+                val payload = parsedResult.getOrElse { err ->
+                    // 严禁删除无法读取或解析失败的回滚日志，保留原件并汇报原因
+                    return JournalRecoveryOutcome(
+                        rolledBack = false,
+                        preservedUnreadableJournal = true,
+                        errorReason = err.message ?: err.javaClass.simpleName
+                    )
+                }
+                val rollbackResult = runCatching {
+                    withContext(NonCancellable) {
+                        applyRollback(payload)
+                        // 回滚完成后先写 COMMITTED 标记再删文件，防止删文件失败导致下次启动重复回滚
+                        runCatching { markRestoreJournalCommittedAtomic(journal) }
+                        runCatching { clearRestoreJournalFiles(journal) }
+                    }
+                }
+                rollbackResult.fold(
+                    onSuccess = { JournalRecoveryOutcome(rolledBack = true) },
+                    onFailure = { err ->
+                        JournalRecoveryOutcome(
+                            rolledBack = false,
+                            errorReason = err.message ?: err.javaClass.simpleName
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    private suspend fun syncExternalStateAfterRestore(
+        app: PickupApplication,
+        payload: LocalBackupPayload
+    ): List<String> {
+        val warnings = mutableListOf<String>()
+        runCatching {
+            val targetIcon = AppIconManager.resolveStyleByBackupKey(payload.preferences.activeIconKey)
+            if (targetIcon != null && targetIcon != AppIconManager.getActiveIconStyle(app)) {
+                AppIconManager.switchAppIcon(app, targetIcon)
+            }
+        }.onFailure {
+            warnings.add("应用图标刷新失败")
+        }
+        runCatching {
+            PickupLiveUpdateManager.applyExcludeFromRecents(app, payload.preferences.excludeFromRecents)
+        }.onFailure {
+            warnings.add("后台任务卡设置刷新失败")
+        }
+        runCatching {
+            PickupWidgetProvider.notifyWidgetDataChangedSuspend(app)
+        }.onFailure {
+            warnings.add("桌面组件刷新失败")
+        }
+        runCatching {
+            PickupLiveUpdateManager.syncLiveUpdateSync(app)
+        }.onFailure {
+            warnings.add("通知刷新失败")
+        }
+        runCatching {
+            StationClosingReminderManager.syncClosingReminderSync(app)
+        }.onFailure {
+            warnings.add("打烊提醒刷新失败")
+        }
+        runCatching {
+            AppShortcutsManager.syncDynamicShortcuts(
+                context = app,
+                selectedIds = payload.preferences.appShortcutIds,
+                useOriginalBrandIcons = payload.preferences.useOriginalBrandIcons
+            )
+        }.onFailure {
+            warnings.add("快捷方式刷新失败")
+        }
+        return warnings
+    }
+
+    /**
+     * 冷启动自愈检查：若上次恢复写入中途发生进程被杀或异常断电导致 PREPARING 临时保险副本残留，
+     * 自动按该副本还原旧数据库与旧设置、刷新外围系统状态后再清理副本；
+     * 若检测到 COMMITTED 残留副本则仅清理文件，绝不撤回已提交的恢复。
      */
     suspend fun recoverInterruptedRestoreIfNeeded(context: Context): Boolean = withContext(Dispatchers.IO) {
         val app = context.applicationContext as? PickupApplication ?: return@withContext false
         val file = journalFile(app)
-        if (!file.exists() || !file.isFile) return@withContext false
-
-        val payload = runCatching {
-            val raw = file.inputStream().use { readUtf8WithLimit(it) }
-            parseStrict(raw).getOrThrow()
-        }.getOrNull()
-        if (payload == null) {
-            runCatching { file.delete() }
-            return@withContext false
-        }
-
-        val recovered = runCatching {
-            app.repository.withIngestLock {
-                withContext(NonCancellable) {
-                    val dao = app.database.pickupDao()
-                    app.database.withTransaction {
-                        dao.deleteAllItems()
-                        dao.deleteAllProcessedSources()
-                        if (payload.pickupItems.isNotEmpty()) {
-                            dao.insertAll(payload.pickupItems)
-                        }
-                        if (payload.processedSources.isNotEmpty()) {
-                            dao.insertProcessedSources(payload.processedSources)
-                        }
+        var restoredPayload: LocalBackupPayload? = null
+        val outcome = recoverJournalFile(file) { payload ->
+            app.repository.withIngestLockForStartupRecovery {
+                val dao = app.database.pickupDao()
+                app.database.withTransaction {
+                    dao.deleteAllItems()
+                    dao.deleteAllProcessedSources()
+                    if (payload.pickupItems.isNotEmpty()) {
+                        dao.insertAll(payload.pickupItems)
                     }
-                    app.settingsDataStore.restoreFromBackup(payload)
-                    runCatching { file.delete() }
+                    if (payload.processedSources.isNotEmpty()) {
+                        dao.insertProcessedSources(payload.processedSources)
+                    }
                 }
+                app.settingsDataStore.restoreFromBackup(payload)
             }
-            true
-        }.getOrDefault(false)
-        recovered
+            restoredPayload = payload
+        }
+        val payloadToSync = restoredPayload
+        if (outcome.rolledBack && payloadToSync != null) {
+            syncExternalStateAfterRestore(app, payloadToSync)
+        }
+        outcome.rolledBack
     }
 
     suspend fun exportToUri(context: Context, targetUri: Uri): Result<BackupRestoreSummary> =
@@ -759,13 +969,15 @@ object LocalBackupManager {
                     exportedAtMillis = now,
                     processedSources = sources
                 )
+                // 在打开目标文件截断写入前校验 UTF-8 字节数，确保导出的备份一定不超过导入上限
+                val encodedBytes = encodeUtf8WithinLimit(json, MAX_BACKUP_FILE_BYTES)
                 openTruncatingOutputStream(app.contentResolver, targetUri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
+                    out.write(encodedBytes)
                     out.flush()
                 } ?: error("无法写入目标文件")
                 BackupRestoreSummary(
                     itemCount = items.size,
-                    ruleCount = settings.stationRules.size,
+                    ruleCount = settings.stationRules.count { it.stationNumber in 1..100 },
                     excludedTokenCount = settings.excludedCodeTokens.size
                 )
             }
@@ -778,6 +990,7 @@ object LocalBackupManager {
         withContext(Dispatchers.IO) {
             runCatching {
                 val app = context.applicationContext as PickupApplication
+                app.awaitStartupRecovery()
                 val rawJson = app.contentResolver.openInputStream(sourceUri)?.use { input ->
                     readUtf8WithLimit(input, MAX_BACKUP_FILE_BYTES)
                 } ?: error("无法读取备份文件")
@@ -800,7 +1013,8 @@ object LocalBackupManager {
     /**
      * 用户确认后执行串行覆盖恢复：
      * - 持有 repository 入库互斥锁，阻止恢复期间短信/通知并发写库；
-     * - 写库前原子落盘临时保险副本，NonCancellable 区间内串行提交 Room + DataStore 并在失败时完整回滚；
+     * - 写库前原子落盘临时保险副本（PREPARING），NonCancellable 区间内串行提交 Room + DataStore；
+     * - 两份存储全部成功后先可靠写入 COMMITTED 标记再清理文件，避免清理失败导致下次启动误回滚；
      * - 图标、桌面组件、实况通知、打烊提醒与快捷方式刷新隔离容错，失败返回告警不破坏已落库数据。
      */
     suspend fun applyRestorePayload(
@@ -816,7 +1030,7 @@ object LocalBackupManager {
                 val previousSettings = app.settingsDataStore.settingsFlow.first()
                 val previousItems = dao.getAllItemsSnapshot()
                 val previousSources = dao.getAllProcessedSourcesSnapshot().filter { it.expiresAt > now }
-                val previousIconKey = AppIconManager.getCachedActiveIconStyle().name
+                val previousIconKey = AppIconManager.getActiveIconStyle(app).name
                 val journalJson = serialize(
                     settings = previousSettings,
                     items = previousItems,
@@ -856,56 +1070,26 @@ object LocalBackupManager {
                             }
                         }
                     },
+                    markJournalCommitted = {
+                        markRestoreJournalCommittedAtomic(file)
+                    },
                     clearJournal = {
-                        file.delete()
+                        clearRestoreJournalFiles(file)
                     }
                 )
             }
 
-            val warnings = mutableListOf<String>()
-            runCatching {
-                val targetIcon = AppIconManager.resolveStyleByBackupKey(payload.preferences.activeIconKey)
-                if (targetIcon != null && targetIcon != AppIconManager.getActiveIconStyle(app)) {
-                    AppIconManager.switchAppIcon(app, targetIcon)
-                }
-            }.onFailure {
-                warnings.add("应用图标刷新失败")
-            }
-            runCatching {
-                PickupLiveUpdateManager.applyExcludeFromRecents(app, payload.preferences.excludeFromRecents)
-            }.onFailure {
-                warnings.add("后台任务卡设置刷新失败")
-            }
-            runCatching {
-                PickupWidgetProvider.notifyWidgetDataChangedSuspend(app)
-            }.onFailure {
-                warnings.add("桌面组件刷新失败")
-            }
-            runCatching {
-                PickupLiveUpdateManager.syncLiveUpdateSync(app)
-            }.onFailure {
-                warnings.add("通知刷新失败")
-            }
-            runCatching {
-                StationClosingReminderManager.syncClosingReminderSync(app)
-            }.onFailure {
-                warnings.add("打烊提醒刷新失败")
-            }
-            runCatching {
-                AppShortcutsManager.syncDynamicShortcuts(
-                    context = app,
-                    selectedIds = payload.preferences.appShortcutIds,
-                    useOriginalBrandIcons = payload.preferences.useOriginalBrandIcons
-                )
-            }.onFailure {
-                warnings.add("快捷方式刷新失败")
+            val warnings = syncExternalStateAfterRestore(app, payload).toMutableList()
+            if (payload.normalizedOutOfRangeCount > 0) {
+                warnings.add("已将 ${payload.normalizedOutOfRangeCount} 处越界快递房记录归入待分类")
             }
 
             BackupRestoreSummary(
                 itemCount = payload.pickupItems.size,
                 ruleCount = payload.stationRules.size,
                 excludedTokenCount = payload.excludedTokens.size,
-                refreshWarnings = warnings
+                refreshWarnings = warnings,
+                normalizedOutOfRangeCount = payload.normalizedOutOfRangeCount
             )
         }
     }
@@ -932,14 +1116,18 @@ object LocalBackupManager {
         return obj.opt(key) as? JSONObject ?: error("字段 $key 必须是对象")
     }
 
-    private fun requireIntInRange(obj: JSONObject, key: String, range: IntRange, path: String): Int {
+    private fun requireInt(obj: JSONObject, key: String, path: String): Int {
         if (!obj.has(key) || obj.isNull(key)) {
             error("$path.$key 缺失")
         }
-        val num = (obj.opt(key) as? Number)?.let { n ->
+        return (obj.opt(key) as? Number)?.let { n ->
             val d = n.toDouble()
             if (d == d.toInt().toDouble()) n.toInt() else null
         } ?: error("$path.$key 必须是整数")
+    }
+
+    private fun requireIntInRange(obj: JSONObject, key: String, range: IntRange, path: String): Int {
+        val num = requireInt(obj, key, path)
         if (num !in range) {
             error("$path.$key 超出有效范围（$num）")
         }

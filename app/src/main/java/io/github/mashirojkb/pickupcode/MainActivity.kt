@@ -492,8 +492,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.7" }
-        }.getOrDefault("4.0.7")
+            info.versionName.orEmpty().ifBlank { "4.0.8" }
+        }.getOrDefault("4.0.8")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -1110,7 +1110,7 @@ fun PickupMainApp(
         if (shouldRotateDailyAppIcon(dailyEnabled, lastRotateDate, todayKey)) {
             rotatedDateInSession = todayKey
             val currentStyle = AppIconManager.getPendingIconSwitch()?.target
-                ?: AppIconManager.getActiveIconStyle(context)
+                ?: AppIconManager.getCachedActiveIconStyle()
             val (nextStyle, remainingQueue) = drawNextDailyIconFromShuffleBag(
                 current = currentStyle,
                 savedQueueSlotIds = shuffleQueue
@@ -1154,7 +1154,13 @@ fun PickupMainApp(
                     )
                 }
                 activeAppIconStyle = AppIconManager.getPendingIconSwitch()?.target
-                    ?: AppIconManager.getActiveIconStyle(context)
+                    ?: AppIconManager.getCachedActiveIconStyle()
+                coroutineScope.launch {
+                    val resolved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        AppIconManager.getActiveIconStyle(context.applicationContext)
+                    }
+                    activeAppIconStyle = AppIconManager.getPendingIconSwitch()?.target ?: resolved
+                }
                 val smsNow = checkSmsPermission(context)
                 val wasSmsGranted = hasSmsPermission
                 hasSmsPermission = smsNow
@@ -1912,6 +1918,7 @@ fun PickupMainApp(
                         onStartAllTimeSmsScan = { includeDismissed ->
                             viewModel.startAllTimeSmsScan(context, includeDismissed)
                         },
+                        onStopAllTimeSmsScanJob = viewModel::stopAllTimeSmsScanJob,
                         onCancelAllTimeSmsScan = viewModel::cancelAllTimeSmsScan,
                         onDismissAllTimeSmsScanResult = viewModel::dismissAllTimeSmsScanResult,
                         onClearPickedUpHistory = viewModel::clearAllPickedUpHistory,
@@ -1989,7 +1996,7 @@ fun PickupMainApp(
                 onToggleDailyRandom = viewModel::setDailyRandomAppIcon,
                 onApplyStyle = { targetStyle ->
                     val currentEffective = AppIconManager.getPendingIconSwitch()?.target
-                        ?: AppIconManager.getActiveIconStyle(context)
+                        ?: AppIconManager.getCachedActiveIconStyle()
                     if (targetStyle != currentEffective) {
                         AppIconManager.schedulePendingIconSwitch(
                             target = targetStyle,

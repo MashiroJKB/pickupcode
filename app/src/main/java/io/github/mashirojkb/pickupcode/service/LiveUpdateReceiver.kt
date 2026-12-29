@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import io.github.mashirojkb.pickupcode.PickupApplication
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,9 @@ class LiveUpdateReceiver : BroadcastReceiver() {
                         StationClosingReminderManager.syncClosingReminderSync(appContext)
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 pendingResult.finish()
             }

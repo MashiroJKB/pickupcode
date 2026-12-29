@@ -80,6 +80,10 @@ data class PickupItemEntity(
     @ColumnInfo(name = "picked_up_at")
     val pickedUpAt: Long? = null,
 
+    /** 是否为全量历史扫描按 7 天规则推定归档（区别于用户手动/自动核销） */
+    @ColumnInfo(name = "is_auto_archived", defaultValue = "0")
+    val isAutoArchived: Boolean = false,
+
     /** 记录创建/短信接收时间戳 */
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis(),

@@ -10,6 +10,7 @@ import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.StationClosingReminderManager
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -38,7 +39,9 @@ class PickupWidgetActionReceiver : BroadcastReceiver() {
             PickupWidgetProvider.widgetRefreshScope.launch {
                 try {
                     PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
-                } catch (_: Throwable) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                 } finally {
                     pendingResult.finish()
                 }
@@ -84,7 +87,9 @@ class PickupWidgetActionReceiver : BroadcastReceiver() {
                             PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
                             PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
                             StationClosingReminderManager.syncClosingReminderSync(appContext)
-                        } catch (_: Throwable) {
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
                         } finally {
                             pendingResult.finish()
                         }

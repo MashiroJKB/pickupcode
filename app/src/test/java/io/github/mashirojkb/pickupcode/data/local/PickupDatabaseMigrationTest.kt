@@ -65,13 +65,35 @@ class PickupDatabaseMigrationTest {
     }
 
     @Test
-    fun migrationRegistryCoversV1ToV2NonDestructively() {
+    fun migrationRegistryCoversV1ToV3NonDestructively() {
         val migrations = PickupDatabase.ALL_MIGRATIONS
         assertTrue(migrations.all { it.endVersion > it.startVersion })
         assertTrue(
             "必须注册非破坏性 MIGRATION_1_2",
             migrations.any { it.startVersion == 1 && it.endVersion == 2 }
         )
+        assertTrue(
+            "必须注册非破坏性 MIGRATION_2_3",
+            migrations.any { it.startVersion == 2 && it.endVersion == 3 }
+        )
+    }
+
+    @Test
+    fun exportedSchemaV3ContainsIsAutoArchivedColumn() {
+        val schemaV3 = resolveSchemaFile("3.json")
+        val rootV3 = JSONObject(schemaV3.readText(Charsets.UTF_8))
+        val dbV3 = rootV3.getJSONObject("database")
+        assertEquals(3, dbV3.getInt("version"))
+
+        val entities = dbV3.getJSONArray("entities")
+        val pickupEntity = (0 until entities.length())
+            .map { entities.getJSONObject(it) }
+            .first { it.getString("tableName") == "pickup_items" }
+        val fields = pickupEntity.getJSONArray("fields")
+        val columnNames = (0 until fields.length())
+            .map { fields.getJSONObject(it).getString("columnName") }
+            .toSet()
+        assertTrue("Schema v3 缺少 is_auto_archived 列", "is_auto_archived" in columnNames)
     }
 
     @Test

@@ -4,34 +4,42 @@ import android.content.Context
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 截屏识别临时文件的进程内令牌注册表与安全删除守卫：
  * - 避免通过 exported Activity 的 Intent Extra 传递明文文件路径；
+ * - 使用 FIFO 有界 LinkedHashMap，满容时仅淘汰最旧单条，不作废其他仍在途的合法 Token；
  * - 严格校验 canonicalPath 位于 cacheDir/shared_images/ 目录内且非目录、非软链接后才允许删除。
  */
 object TempCaptureFileGuard {
     private const val SHARED_IMAGES_DIR_NAME = "shared_images"
-    private const val MAX_PENDING_TOKENS = 32
-    private val pendingTokens = ConcurrentHashMap<String, String>()
+    internal const val MAX_PENDING_TOKENS = 32
+    private val tokenLock = Any()
+    private val pendingTokens = LinkedHashMap<String, String>()
 
     fun register(filePath: String): String {
-        if (pendingTokens.size >= MAX_PENDING_TOKENS) {
-            pendingTokens.clear()
-        }
         val token = UUID.randomUUID().toString()
-        pendingTokens[token] = filePath
+        synchronized(tokenLock) {
+            while (pendingTokens.size >= MAX_PENDING_TOKENS) {
+                val oldestKey = pendingTokens.entries.iterator().next().key
+                pendingTokens.remove(oldestKey)
+            }
+            pendingTokens[token] = filePath
+        }
         return token
     }
 
     fun consume(token: String?): String? {
         if (token.isNullOrBlank()) return null
-        return pendingTokens.remove(token)
+        return synchronized(tokenLock) {
+            pendingTokens.remove(token)
+        }
     }
 
     internal fun clearForTest() {
-        pendingTokens.clear()
+        synchronized(tokenLock) {
+            pendingTokens.clear()
+        }
     }
 
     fun isSafeTempCapturePath(cacheDir: File, path: String?): Boolean {

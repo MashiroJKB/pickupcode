@@ -16,6 +16,8 @@ import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
 import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -98,6 +100,8 @@ class PickupViewModel(
     private val _allTimeSmsScanState = MutableStateFlow(AllTimeSmsScanUiState())
     val allTimeSmsScanState: StateFlow<AllTimeSmsScanUiState> = _allTimeSmsScanState.asStateFlow()
     private var allTimeSmsScanJob: Job? = null
+    @Volatile
+    private var isAwaitingScanDialogDismissReset: Boolean = false
 
     fun showToast(message: String) {
         if (message.isNotBlank()) {
@@ -382,13 +386,18 @@ class PickupViewModel(
     fun startAllTimeSmsScan(context: Context, includeDismissed: Boolean) {
         if (_allTimeSmsScanState.value.isScanning) return
         val appContext = context.applicationContext
+        isAwaitingScanDialogDismissReset = false
         _allTimeSmsScanState.value = AllTimeSmsScanUiState(isScanning = true)
+        var lastAddedHistory = 0
+        var lastAddedPending = 0
         allTimeSmsScanJob = viewModelScope.launch {
             try {
                 val result = repository.scanAllTimeSmsInbox(
                     context = appContext,
                     includeDismissed = includeDismissed,
                     onProgress = { progress ->
+                        lastAddedHistory = progress.addedHistoryCount
+                        lastAddedPending = progress.addedPendingCount
                         _allTimeSmsScanState.value = AllTimeSmsScanUiState(
                             isScanning = true,
                             scannedMessages = progress.scannedMessages,
@@ -407,6 +416,14 @@ class PickupViewModel(
                 if (result.totalAdded > 0) {
                     io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
                 }
+                if (result.addedPendingCount > 0) {
+                    runCatching {
+                        io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
+                    }
+                    runCatching {
+                        io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
+                    }
+                }
                 _allTimeSmsScanState.value = AllTimeSmsScanUiState(
                     isScanning = false,
                     scannedMessages = result.scannedMessages,
@@ -416,7 +433,36 @@ class PickupViewModel(
                     finishedResult = result
                 )
             } catch (e: CancellationException) {
-                _allTimeSmsScanState.value = AllTimeSmsScanUiState()
+                val partialHistory = lastAddedHistory
+                val partialPending = lastAddedPending
+                val partialTotal = partialHistory + partialPending
+                if (!isAwaitingScanDialogDismissReset) {
+                    _allTimeSmsScanState.value = AllTimeSmsScanUiState()
+                }
+                if (partialTotal > 0) {
+                    withContext(NonCancellable) {
+                        runCatching {
+                            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
+                        }
+                        if (partialPending > 0) {
+                            runCatching {
+                                io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext)
+                            }
+                            runCatching {
+                                io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
+                            }
+                        }
+                    }
+                    val partialMsg = when {
+                        partialHistory > 0 && partialPending > 0 ->
+                            "已取消扫描，保留已写入的 $partialHistory 条历史与 $partialPending 条待取"
+                        partialHistory > 0 ->
+                            "已取消扫描，保留已写入的 $partialHistory 条历史包裹"
+                        else ->
+                            "已取消扫描，保留已写入的 $partialPending 条待取快递"
+                    }
+                    showToast(partialMsg)
+                }
                 throw e
             } catch (_: Exception) {
                 _allTimeSmsScanState.value = AllTimeSmsScanUiState()
@@ -427,7 +473,18 @@ class PickupViewModel(
         }
     }
 
+    /**
+     * 立即中止后台全量扫描任务，但保持当前 UI 状态冻结至弹窗退场动画完成（防止闪回确认页）。
+     */
+    fun stopAllTimeSmsScanJob() {
+        isAwaitingScanDialogDismissReset = true
+        val job = allTimeSmsScanJob
+        allTimeSmsScanJob = null
+        job?.cancel()
+    }
+
     fun cancelAllTimeSmsScan() {
+        isAwaitingScanDialogDismissReset = false
         val job = allTimeSmsScanJob
         allTimeSmsScanJob = null
         job?.cancel()

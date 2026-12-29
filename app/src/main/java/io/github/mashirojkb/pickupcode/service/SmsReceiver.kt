@@ -15,6 +15,7 @@ import io.github.mashirojkb.pickupcode.PickupApplication
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +77,9 @@ class SmsReceiver : BroadcastReceiver() {
                     PickupLiveUpdateManager.syncLiveUpdateSync(appContext, newParcelArrived = true)
                     StationClosingReminderManager.syncClosingReminderSync(appContext)
                 }
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 pendingResult.finish()
             }

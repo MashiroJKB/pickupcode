@@ -41,8 +41,12 @@ data class ProcessedSourceEntity(
         const val KIND_DONE_SIGNAL_AMBIGUOUS = "DONE_SIGNAL_AMBIGUOUS"
         const val KIND_DONE_SIGNAL_CHANNEL = "DONE_SIGNAL_CHANNEL"
 
-        // 超过 7 天回扫窗口后留足余量（14 天）自动清理，避免长期膨胀
+        // 短期签收防重墓碑保留 14 天后自动清理，避免长期膨胀
         const val DEFAULT_TTL_MILLIS = 14L * 24L * 60L * 60L * 1000L
+
+        // 用户主动删除/清空的历史与待取件排除墓碑采用长期有效期，避免全量扫描在 15 天后重新导回已删记录
+        // 仅当用户显式勾选「重新导入已删除/清空的记录」时跳过并清除对应墓碑
+        const val DISMISSED_PARCEL_PERMANENT_EXPIRES_AT = Long.MAX_VALUE / 2L
 
         // 短信广播（发件时间）与收件箱扫描（入库时间）的跨渠道关联时间窗（10 分钟）：
         // 既避免撤销后因双渠道时间戳相差数秒被再次误核销，又保留未来同码新包裹正常使用。

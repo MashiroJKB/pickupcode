@@ -19,11 +19,13 @@ import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.SmsContentObserver
 import io.github.mashirojkb.pickupcode.util.AppIconManager
 import io.github.mashirojkb.pickupcode.widget.WidgetLaunchBridgeActivity
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 class PickupApplication : Application() {
 
@@ -35,11 +37,22 @@ class PickupApplication : Application() {
         SettingsDataStore(this)
     }
 
+    private val startupRecoveryDeferred = CompletableDeferred<Unit>()
+
+    /**
+     * 供仓库写入、广播接收器、通知监听与备份预览在冷启动时等待中断恢复完成，
+     * 避免并发入库先写入新数据后被后台恢复回滚覆盖。
+     */
+    suspend fun awaitStartupRecovery() {
+        startupRecoveryDeferred.await()
+    }
+
     val repository: PickupRepository by lazy {
         PickupRepository(
             pickupDao = database.pickupDao(),
             settingsDataStore = settingsDataStore,
-            runInDbTransaction = { block -> database.withTransaction { block() } }
+            runInDbTransaction = { block -> database.withTransaction { block() } },
+            awaitStartupRecovery = ::awaitStartupRecovery
         )
     }
 
@@ -48,16 +61,16 @@ class PickupApplication : Application() {
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> }
     )
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var startedForegroundActivityCount = 0
+    private val startedForegroundActivityCount = AtomicInteger(0)
 
     @Volatile
     var isAppInForeground: Boolean = false
         private set
 
     private val backgroundIconSwitchRunnable = Runnable {
-        if (startedForegroundActivityCount == 0) {
+        if (startedForegroundActivityCount.get() == 0) {
             appScope.launch(Dispatchers.IO) {
-                if (startedForegroundActivityCount != 0) return@launch
+                if (startedForegroundActivityCount.get() != 0) return@launch
                 AppIconManager.consumeAndApplyPendingIfBackground(
                     context = applicationContext,
                     isAppInForeground = false
@@ -91,18 +104,27 @@ class PickupApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // 启动兜底自愈与中断恢复检查全部调度到 IO 线程，消除冷启动主线程 126 次 PackageManager Binder IPC
+        // 启动兜底自愈与中断恢复检查全部调度到 IO 线程，消除冷启动主线程 PackageManager Binder IPC；
+        // ensureValidLauncherIconEnabled 已在无冲突和修复两条分支均准确更新 cachedActiveStyle，无需再做一次冗余 63 次查询。
         appScope.launch(Dispatchers.IO) {
-            runCatching { AppIconManager.ensureValidLauncherIconEnabled(applicationContext) }
-            runCatching { AppIconManager.getActiveIconStyle(applicationContext) }
-            runCatching { LocalBackupManager.recoverInterruptedRestoreIfNeeded(applicationContext) }
+            try {
+                runCatching { AppIconManager.ensureValidLauncherIconEnabled(applicationContext) }
+                runCatching { LocalBackupManager.recoverInterruptedRestoreIfNeeded(applicationContext) }
+            } finally {
+                startupRecoveryDeferred.complete(Unit)
+            }
+            // 等待中断恢复完全落盘后再同步实况通知与打烊提醒，避免读到半恢复态
+            runCatching { PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext) }
+            runCatching {
+                io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(applicationContext)
+            }
         }
         // Phase 6：注册全局前后台监听，确保每日自动换图标 / 手动换图标仅在应用完全退至后台后延迟 1.5s 无感执行
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) {
                 if (!isTrackedForegroundActivity(activity)) return
-                startedForegroundActivityCount++
+                startedForegroundActivityCount.incrementAndGet()
                 isAppInForeground = true
                 mainHandler.removeCallbacks(backgroundIconSwitchRunnable)
             }
@@ -110,8 +132,8 @@ class PickupApplication : Application() {
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivityStopped(activity: Activity) {
                 if (!isTrackedForegroundActivity(activity)) return
-                startedForegroundActivityCount = (startedForegroundActivityCount - 1).coerceAtLeast(0)
-                if (startedForegroundActivityCount == 0) {
+                val remaining = startedForegroundActivityCount.updateAndGet { (it - 1).coerceAtLeast(0) }
+                if (remaining == 0) {
                     isAppInForeground = false
                     if (AppIconManager.getPendingIconSwitch() != null) {
                         mainHandler.removeCallbacks(backgroundIconSwitchRunnable)
@@ -126,11 +148,9 @@ class PickupApplication : Application() {
         val observer = SmsContentObserver(applicationContext, repository)
         observer.register()
         smsContentObserver = observer
-        // 创建实况通知渠道并确保每日定时闹钟就绪（零常驻后台服务）
+        // 创建实况通知与打烊提醒渠道（实际状态同步已在上方等待中断恢复完成后执行）
         PickupLiveUpdateManager.ensureNotificationChannel(applicationContext)
-        PickupLiveUpdateManager.syncLiveUpdateAsync(applicationContext)
         io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.ensureNotificationChannel(applicationContext)
-        io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderAsync(applicationContext)
         // Phase 7：动态监听息屏与解锁事件（零额外权限）：
         // - 息屏时切为非 ongoing 公开版静音重投，绕开 OriginOS 等 ROM 的锁屏拦截；
         // - 解锁回到亮屏时无缝恢复 ONGOING + FLAG_NO_CLEAR 常驻态，避免在亮屏通知栏被一键清除。

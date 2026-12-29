@@ -41,14 +41,24 @@ data class AllTimeSmsScanResult(
     val totalMessages: Int,
     val addedHistoryCount: Int,
     val addedPendingCount: Int,
-    val permissionDenied: Boolean = false
+    val permissionDenied: Boolean = false,
+    val failedMessages: Int = 0,
+    val isComplete: Boolean = true,
+    val errorMessage: String? = null
 ) {
     val totalAdded: Int get() = addedHistoryCount + addedPendingCount
 }
 
+internal data class HistoryScanRawMessage(
+    val rawText: String,
+    val senderOrPackage: String,
+    val messageTimestamp: Long
+)
+
 internal data class HistorySmsIngestOutcome(
     val addedHistoryCount: Int = 0,
-    val addedPendingCount: Int = 0
+    val addedPendingCount: Int = 0,
+    val promotedFromAutoArchiveCount: Int = 0
 )
 
 /**
@@ -62,7 +72,8 @@ internal data class HistorySmsIngestOutcome(
 class PickupRepository(
     private val pickupDao: PickupDao,
     private val settingsDataStore: SettingsDataStore,
-    private val runInDbTransaction: (suspend (suspend () -> Unit) -> Unit)? = null
+    private val runInDbTransaction: (suspend (suspend () -> Unit) -> Unit)? = null,
+    private val awaitStartupRecovery: suspend () -> Unit = {}
 ) {
     private val ingestMutex = Mutex()
 
@@ -81,7 +92,16 @@ class PickupRepository(
     /**
      * 供本地备份恢复等全局操作与入库管线串行化，防止覆盖期间后台短信/通知并发写入。
      */
-    suspend fun <T> withIngestLock(block: suspend () -> T): T = ingestMutex.withLock { block() }
+    suspend fun <T> withIngestLock(block: suspend () -> T): T {
+        awaitStartupRecovery()
+        return ingestMutex.withLock { block() }
+    }
+
+    /**
+     * 仅供冷启动自愈恢复内部持锁使用，避免与 startupRecoveryDeferred 形成自锁。
+     */
+    internal suspend fun <T> withIngestLockForStartupRecovery(block: suspend () -> T): T =
+        ingestMutex.withLock { block() }
 
     /**
      * 截图 OCR 预解析（不立即写库）：
@@ -94,6 +114,7 @@ class PickupRepository(
         preferredStationNumber: Int? = null,
         ocrLines: List<OcrRecognizedLine> = emptyList()
     ): Pair<List<ParsedPickupResult>, List<StationRule>> = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         val settingsSnapshot = settingsDataStore.settingsFlow.first()
         var stationRules = settingsSnapshot.stationRules
         val excludedCodeTokens = settingsSnapshot.excludedCodeTokens
@@ -145,6 +166,7 @@ class PickupRepository(
         messageTimestamp: Long = System.currentTimeMillis(),
         forcePreferredStation: Boolean = false
     ): Int = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         if (items.isEmpty()) return@withContext 0
         val effectiveItems = if (forcePreferredStation) {
             items.map { parsed ->
@@ -184,6 +206,7 @@ class PickupRepository(
         preloadedSettings: AppSettings? = null,
         onStationRulesUpdated: ((List<StationRule>) -> Unit)? = null
     ): Int = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         val settingsSnapshot = preloadedSettings ?: settingsDataStore.settingsFlow.first()
         // 当存在最新规则且开启自动建站时，优先使用最新持久化规则（或调用方传入的最新批扫快照），避免重复建站
         var stationRules = if (preloadedStationRules != null) {
@@ -371,63 +394,62 @@ class PickupRepository(
             }
 
             if (matchedExisting != null) {
-                // 核心规则：若该取件码已被标记为「已取件」且本次短信并非取件后的新包裹，自动跳过排除；
-                // 同时将本次新命中的自动来源指纹（如通知/不同时间戳的同件短信）登记为已处理墓碑，
-                // 避免用户后续清空历史后第二条来源消息回流复活。
-                if (matchedExisting.isPickedUp) {
-                    if (sourceFingerprint.isNotEmpty() && sourceFingerprint != matchedExisting.sourceFingerprint) {
-                        pickupDao.insertProcessedSource(
-                            ProcessedSourceEntity(
-                                fingerprint = sourceFingerprint,
-                                kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
-                                createdAt = messageTimestamp,
-                                expiresAt = maxOf(messageTimestamp, now) + ProcessedSourceEntity.DEFAULT_TTL_MILLIS
-                            )
-                        )
-                    }
+                // 若命中的是 7 天前历史扫描推定归档的旧记录，且当前收到近 7 天内同码催取/提醒，
+                // 说明该件尚未取走，将其平滑恢复为待取并关联第二来源指纹，确保跨 7 天边界正反顺序一致
+                if (matchedExisting.isPickedUp && matchedExisting.isAutoArchived) {
+                    recordSecondarySourceFingerprintIfNeeded(
+                        sourceFingerprint = sourceFingerprint,
+                        existing = matchedExisting,
+                        messageTimestamp = messageTimestamp
+                    )
+                    val promoted = mergeExistingItemFields(
+                        existing = matchedExisting.copy(
+                            isPickedUp = false,
+                            pickedUpAt = null,
+                            isAutoArchived = false,
+                            updatedAt = now
+                        ),
+                        parsed = parsed,
+                        source = source,
+                        sourceFingerprint = sourceFingerprint,
+                        normCode = normCode,
+                        forcePreferredStation = forcePreferredStation,
+                        allowOverwriteAutoRemark = allowOverwriteAutoRemark
+                    )
+                    pickupDao.update(promoted)
+                    affectedCount++
                     continue
                 }
 
-                // 跨来源（通知 <-> 短信、手动 <-> 短信）合并到已有记录时，把第二条来源的不可变指纹同步登记为已处理，
-                // 防止用户后续修改取件码或删除记录后，重扫另一来源消息再次插回旧码
-                if (sourceFingerprint.isNotEmpty() &&
-                    matchedExisting.sourceFingerprint.isNotEmpty() &&
-                    sourceFingerprint != matchedExisting.sourceFingerprint
-                ) {
-                    pickupDao.insertProcessedSource(
-                        ProcessedSourceEntity(
-                            fingerprint = sourceFingerprint,
-                            kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
-                            createdAt = messageTimestamp,
-                            expiresAt = maxOf(messageTimestamp, now) + ProcessedSourceEntity.DEFAULT_TTL_MILLIS
-                        )
+                // 核心规则：若该取件码已被标记为「已取件」且本次短信并非取件后的新包裹，自动跳过排除；
+                // 同时将本次新命中的自动来源指纹（如通知/不同时间戳的同件短信）登记为长期防回流墓碑，
+                // 避免用户后续清空历史后第二条来源消息回流复活。
+                if (matchedExisting.isPickedUp) {
+                    recordSecondarySourceFingerprintIfNeeded(
+                        sourceFingerprint = sourceFingerprint,
+                        existing = matchedExisting,
+                        messageTimestamp = messageTimestamp
                     )
+                    continue
                 }
 
-                val merged = mergeExistingWithParsed(
+                // 跨来源（通知 <-> 短信、手动 <-> 短信、同件催取短信）合并到已有待取记录时，
+                // 同步登记第二条来源的不可变指纹，防止删除或改码后第二来源消息回流复活
+                recordSecondarySourceFingerprintIfNeeded(
+                    sourceFingerprint = sourceFingerprint,
                     existing = matchedExisting,
-                    parsedStationNumber = parsed.stationNumber,
-                    parsedStationRawName = parsed.stationRawName,
-                    parsedProductName = parsed.productName,
-                    parsedExpressCompany = parsed.courierName,
-                    parsedRawMessage = parsed.rawMessage,
-                    parsedSource = source,
+                    messageTimestamp = messageTimestamp
+                )
+
+                val merged = mergeExistingItemFields(
+                    existing = matchedExisting,
+                    parsed = parsed,
+                    source = source,
+                    sourceFingerprint = sourceFingerprint,
+                    normCode = normCode,
                     forcePreferredStation = forcePreferredStation,
                     allowOverwriteAutoRemark = allowOverwriteAutoRemark
-                ).let { updated ->
-                    var next = updated
-                    if (next.sourceFingerprint.isEmpty() && sourceFingerprint.isNotEmpty()) {
-                        next = next.copy(sourceFingerprint = sourceFingerprint)
-                    }
-                    if (next.originalCode.isEmpty() && normCode.isNotEmpty()) {
-                        next = next.copy(originalCode = normCode)
-                    }
-                    val normalizedCurrentCode = ProcessedSourceEntity.normalizeCode(next.code)
-                    if (next.normalizedCode != normalizedCurrentCode) {
-                        next = next.copy(normalizedCode = normalizedCurrentCode)
-                    }
-                    next
-                }
+                )
                 if (merged != matchedExisting) {
                     pickupDao.update(merged)
                     affectedCount++
@@ -458,6 +480,59 @@ class PickupRepository(
             }
         }
         affectedCount
+    }
+
+    private suspend fun recordSecondarySourceFingerprintIfNeeded(
+        sourceFingerprint: String,
+        existing: PickupItemEntity,
+        messageTimestamp: Long
+    ) {
+        if (sourceFingerprint.isEmpty()) return
+        if (existing.sourceFingerprint.isNotEmpty() && sourceFingerprint == existing.sourceFingerprint) return
+        if (existing.sourceFingerprint.isEmpty() && !existing.isPickedUp) return
+        pickupDao.insertProcessedSource(
+            ProcessedSourceEntity(
+                fingerprint = sourceFingerprint,
+                kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+                createdAt = messageTimestamp,
+                expiresAt = ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT
+            )
+        )
+    }
+
+    private fun mergeExistingItemFields(
+        existing: PickupItemEntity,
+        parsed: ParsedPickupResult,
+        source: String,
+        sourceFingerprint: String,
+        normCode: String,
+        forcePreferredStation: Boolean,
+        allowOverwriteAutoRemark: Boolean
+    ): PickupItemEntity {
+        return mergeExistingWithParsed(
+            existing = existing,
+            parsedStationNumber = parsed.stationNumber,
+            parsedStationRawName = parsed.stationRawName,
+            parsedProductName = parsed.productName,
+            parsedExpressCompany = parsed.courierName,
+            parsedRawMessage = parsed.rawMessage,
+            parsedSource = source,
+            forcePreferredStation = forcePreferredStation,
+            allowOverwriteAutoRemark = allowOverwriteAutoRemark
+        ).let { updated ->
+            var next = updated
+            if (next.sourceFingerprint.isEmpty() && sourceFingerprint.isNotEmpty()) {
+                next = next.copy(sourceFingerprint = sourceFingerprint)
+            }
+            if (next.originalCode.isEmpty() && normCode.isNotEmpty()) {
+                next = next.copy(originalCode = normCode)
+            }
+            val normalizedCurrentCode = ProcessedSourceEntity.normalizeCode(next.code)
+            if (next.normalizedCode != normalizedCurrentCode) {
+                next = next.copy(normalizedCode = normalizedCurrentCode)
+            }
+            next
+        }
     }
 
     /**
@@ -645,6 +720,7 @@ class PickupRepository(
         context: Context,
         daysOverride: Int? = null
     ): Int = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         val now = System.currentTimeMillis()
 
         val hasSmsPermission = ContextCompat.checkSelfPermission(
@@ -696,6 +772,7 @@ class PickupRepository(
         includeDismissed: Boolean = false,
         onProgress: ((AllTimeSmsScanProgress) -> Unit)? = null
     ): AllTimeSmsScanResult = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         val now = System.currentTimeMillis()
         val hasSmsPermission = ContextCompat.checkSelfPermission(
             context,
@@ -722,6 +799,7 @@ class PickupRepository(
         )
         val smsSortOrder = "${Telephony.Sms.DATE} ASC"
         val nonOutgoingSelection = "${Telephony.Sms.TYPE} NOT IN (2, 3, 4, 5, 6)"
+        var smsQueryError: String? = null
         val smsCursor = try {
             context.contentResolver.query(
                 Telephony.Sms.CONTENT_URI,
@@ -730,37 +808,35 @@ class PickupRepository(
                 null,
                 smsSortOrder
             )
-        } catch (_: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            smsQueryError = e.message ?: e.javaClass.simpleName
             null
         } ?: try {
-            context.contentResolver.query(
+            val fallback = context.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 smsProjection,
                 null,
                 null,
                 smsSortOrder
             )
-        } catch (_: Exception) {
+            if (fallback != null) smsQueryError = null
+            fallback
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            smsQueryError = e.message ?: e.javaClass.simpleName
             null
         }
-
-        val smsCount = smsCursor?.count?.coerceAtLeast(0) ?: 0
-        val mmsCount = try {
-            context.contentResolver.query(
-                Telephony.Mms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Mms._ID),
-                null,
-                null,
-                null
-            )?.use { it.count.coerceAtLeast(0) } ?: 0
-        } catch (_: Exception) {
-            0
-        }
-        val totalMessages = smsCount + mmsCount
 
         var scannedMessages = 0
         var addedHistoryCount = 0
         var addedPendingCount = 0
+        var failedMessages = 0
+        var isComplete = true
+        var errorMessage: String? = null
+        var totalMessages = 0
 
         fun emitProgress(force: Boolean = false) {
             if (onProgress == null) return
@@ -776,23 +852,54 @@ class PickupRepository(
             }
         }
 
-        emitProgress(force = true)
+        // 从打开 smsCursor 起即纳入 try-finally，避免 mmsCount / emitProgress 期间取消或抛错导致 CursorWindow 泄漏
+        var abortedByPersistenceError = false
+        try {
+            val smsCount = smsCursor?.count?.coerceAtLeast(0) ?: 0
+            val mmsCount = try {
+                context.contentResolver.query(
+                    Telephony.Mms.Inbox.CONTENT_URI,
+                    arrayOf(Telephony.Mms._ID),
+                    null,
+                    null,
+                    null
+                )?.use { it.count.coerceAtLeast(0) } ?: 0
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                0
+            }
+            totalMessages = smsCount + mmsCount
+            emitProgress(force = true)
 
-        if (smsCursor != null) {
-            try {
-                smsCursor.use { c ->
-                    val addressIdx = c.getColumnIndex(Telephony.Sms.ADDRESS)
-                    val bodyIdx = c.getColumnIndex(Telephony.Sms.BODY)
-                    val dateIdx = c.getColumnIndex(Telephony.Sms.DATE)
+            if (smsCursor == null) {
+                isComplete = false
+                errorMessage = smsQueryError?.let { "无法读取系统短信：$it" } ?: "无法访问系统短信收件箱"
+            } else {
+                val addressIdx = smsCursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                val bodyIdx = smsCursor.getColumnIndex(Telephony.Sms.BODY)
+                val dateIdx = smsCursor.getColumnIndex(Telephony.Sms.DATE)
 
-                    while (c.moveToNext()) {
-                        currentCoroutineContext().ensureActive()
-                        val address = if (addressIdx >= 0) c.getString(addressIdx).orEmpty() else ""
-                        val body = if (bodyIdx >= 0) c.getString(bodyIdx).orEmpty() else ""
-                        val rawDate = if (dateIdx >= 0) c.getLong(dateIdx) else now
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val hasNext = try {
+                        smsCursor.moveToNext()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        isComplete = false
+                        errorMessage = "读取系统短信中断：${e.message ?: e.javaClass.simpleName}"
+                        false
+                    }
+                    if (!hasNext) break
+
+                    var hadAddition = false
+                    try {
+                        val address = if (addressIdx >= 0) smsCursor.getString(addressIdx).orEmpty() else ""
+                        val body = if (bodyIdx >= 0) smsCursor.getString(bodyIdx).orEmpty() else ""
+                        val rawDate = if (dateIdx >= 0) smsCursor.getLong(dateIdx) else now
                         val date = normalizeProviderTimestampMillis(rawDate, now)
 
-                        var hadAddition = false
                         if (body.isNotBlank()) {
                             val outcome = ingestHistoryScanMessage(
                                 rawText = body,
@@ -803,82 +910,130 @@ class PickupRepository(
                                 settingsSnapshot = settingsSnapshot,
                                 includeDismissed = includeDismissed
                             )
+                            if (outcome.promotedFromAutoArchiveCount > 0) {
+                                addedHistoryCount = (addedHistoryCount - outcome.promotedFromAutoArchiveCount).coerceAtLeast(0)
+                            }
                             if (outcome.addedHistoryCount > 0 || outcome.addedPendingCount > 0) {
                                 addedHistoryCount += outcome.addedHistoryCount
                                 addedPendingCount += outcome.addedPendingCount
                                 hadAddition = true
                             }
                         }
-                        scannedMessages++
-                        emitProgress(force = hadAddition)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // 忽略特定定制 ROM ContentProvider 异常
-            }
-        }
-
-        val mmsProjection = arrayOf(
-            Telephony.Mms._ID,
-            Telephony.Mms.DATE,
-            Telephony.Mms.SUBJECT
-        )
-        val mmsSortOrder = "${Telephony.Mms.DATE} ASC"
-        try {
-            context.contentResolver.query(
-                Telephony.Mms.Inbox.CONTENT_URI,
-                mmsProjection,
-                null,
-                null,
-                mmsSortOrder
-            )?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(Telephony.Mms._ID)
-                val dateIdx = cursor.getColumnIndex(Telephony.Mms.DATE)
-                val subjectIdx = cursor.getColumnIndex(Telephony.Mms.SUBJECT)
-
-                while (cursor.moveToNext()) {
-                    currentCoroutineContext().ensureActive()
-                    var hadAddition = false
-                    if (idIdx >= 0) {
-                        val mmsId = cursor.getLong(idIdx)
-                        val rawDate = if (dateIdx >= 0) cursor.getLong(dateIdx) else now
-                        val timestampMs = normalizeProviderTimestampMillis(rawDate, now)
-                        val subject = if (subjectIdx >= 0) cursor.getString(subjectIdx).orEmpty().trim() else ""
-                        val bodyText = readMmsPlainTextParts(context, mmsId)
-                        val combined = listOf(subject, bodyText)
-                            .filter { it.isNotBlank() }
-                            .joinToString("\n")
-                        if (combined.isNotBlank()) {
-                            val outcome = ingestHistoryScanMessage(
-                                rawText = combined,
-                                senderOrPackage = "MMS",
-                                messageTimestamp = timestampMs,
-                                sevenDaysCutoff = sevenDaysCutoff,
-                                now = now,
-                                settingsSnapshot = settingsSnapshot,
-                                includeDismissed = includeDismissed
-                            )
-                            if (outcome.addedHistoryCount > 0 || outcome.addedPendingCount > 0) {
-                                addedHistoryCount += outcome.addedHistoryCount
-                                addedPendingCount += outcome.addedPendingCount
-                                hadAddition = true
-                            }
-                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: HistoryMessageParseException) {
+                        // 单条坏消息解析异常：跳过并计数，继续扫描后续短信
+                        failedMessages++
+                    } catch (e: Exception) {
+                        // 数据库写入或持久层异常：立即中止扫描并汇报不完整状态
+                        isComplete = false
+                        abortedByPersistenceError = true
+                        errorMessage = "保存扫描结果失败：${e.message ?: e.javaClass.simpleName}"
+                        break
                     }
                     scannedMessages++
                     emitProgress(force = hadAddition)
                 }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // 忽略特定定制 ROM 不支持 MMS 查询的异常
+        } finally {
+            runCatching { smsCursor?.close() }
         }
 
-        ingestMutex.withLock {
-            pickupDao.pruneExpiredProcessedSources(now)
+        if (!abortedByPersistenceError) {
+            val mmsProjection = arrayOf(
+                Telephony.Mms._ID,
+                Telephony.Mms.DATE,
+                Telephony.Mms.SUBJECT
+            )
+            val mmsSortOrder = "${Telephony.Mms.DATE} ASC"
+            val mmsCursor = try {
+                context.contentResolver.query(
+                    Telephony.Mms.Inbox.CONTENT_URI,
+                    mmsProjection,
+                    null,
+                    null,
+                    mmsSortOrder
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 部分定制 ROM 不开放 MMS ContentProvider，不视为 SMS 主链路失败
+                null
+            }
+            if (mmsCursor != null) {
+                try {
+                    val idIdx = mmsCursor.getColumnIndex(Telephony.Mms._ID)
+                    val dateIdx = mmsCursor.getColumnIndex(Telephony.Mms.DATE)
+                    val subjectIdx = mmsCursor.getColumnIndex(Telephony.Mms.SUBJECT)
+
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val hasNext = try {
+                            mmsCursor.moveToNext()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            isComplete = false
+                            errorMessage = errorMessage ?: "读取彩信中断：${e.message ?: e.javaClass.simpleName}"
+                            false
+                        }
+                        if (!hasNext) break
+
+                        var hadAddition = false
+                        try {
+                            if (idIdx >= 0) {
+                                val mmsId = mmsCursor.getLong(idIdx)
+                                val rawDate = if (dateIdx >= 0) mmsCursor.getLong(dateIdx) else now
+                                val timestampMs = normalizeProviderTimestampMillis(rawDate, now)
+                                val subject = if (subjectIdx >= 0) mmsCursor.getString(subjectIdx).orEmpty().trim() else ""
+                                val bodyText = readMmsPlainTextParts(context, mmsId)
+                                val combined = listOf(subject, bodyText)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString("\n")
+                                if (combined.isNotBlank()) {
+                                    val outcome = ingestHistoryScanMessage(
+                                        rawText = combined,
+                                        senderOrPackage = "MMS",
+                                        messageTimestamp = timestampMs,
+                                        sevenDaysCutoff = sevenDaysCutoff,
+                                        now = now,
+                                        settingsSnapshot = settingsSnapshot,
+                                        includeDismissed = includeDismissed
+                                    )
+                                    if (outcome.promotedFromAutoArchiveCount > 0) {
+                                        addedHistoryCount = (addedHistoryCount - outcome.promotedFromAutoArchiveCount).coerceAtLeast(0)
+                                    }
+                                    if (outcome.addedHistoryCount > 0 || outcome.addedPendingCount > 0) {
+                                        addedHistoryCount += outcome.addedHistoryCount
+                                        addedPendingCount += outcome.addedPendingCount
+                                        hadAddition = true
+                                    }
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: HistoryMessageParseException) {
+                            failedMessages++
+                        } catch (e: Exception) {
+                            isComplete = false
+                            errorMessage = "保存彩信扫描结果失败：${e.message ?: e.javaClass.simpleName}"
+                            break
+                        }
+                        scannedMessages++
+                        emitProgress(force = hadAddition)
+                    }
+                } finally {
+                    runCatching { mmsCursor.close() }
+                }
+            }
+        }
+
+        if (isComplete) {
+            runCatching {
+                ingestMutex.withLock {
+                    pickupDao.pruneExpiredProcessedSources(now)
+                }
+            }
         }
 
         val finalTotal = maxOf(totalMessages, scannedMessages)
@@ -896,14 +1051,100 @@ class PickupRepository(
             totalMessages = finalTotal,
             addedHistoryCount = addedHistoryCount,
             addedPendingCount = addedPendingCount,
-            permissionDenied = false
+            permissionDenied = false,
+            failedMessages = failedMessages,
+            isComplete = isComplete,
+            errorMessage = errorMessage
         )
     }
 
     /**
+     * 供 JVM 单元测试验证异常隔离、单条跳过、持久化中止与进度回调的核心批次扫描器。
+     */
+    internal suspend fun scanAllTimeMessagesBatch(
+        messages: List<HistoryScanRawMessage>,
+        sevenDaysCutoff: Long,
+        now: Long,
+        settingsSnapshot: AppSettings,
+        includeDismissed: Boolean,
+        parserOverride: ((String, List<StationRule>, List<String>) -> List<ParsedPickupResult>)? = null,
+        onProgress: ((AllTimeSmsScanProgress) -> Unit)? = null
+    ): AllTimeSmsScanResult {
+        val totalMessages = messages.size
+        var scannedMessages = 0
+        var addedHistoryCount = 0
+        var addedPendingCount = 0
+        var failedMessages = 0
+        var isComplete = true
+        var errorMessage: String? = null
+
+        for (msg in messages) {
+            currentCoroutineContext().ensureActive()
+            var hadAddition = false
+            try {
+                if (msg.rawText.isNotBlank()) {
+                    val outcome = ingestHistoryScanMessage(
+                        rawText = msg.rawText,
+                        senderOrPackage = msg.senderOrPackage,
+                        messageTimestamp = msg.messageTimestamp,
+                        sevenDaysCutoff = sevenDaysCutoff,
+                        now = now,
+                        settingsSnapshot = settingsSnapshot,
+                        includeDismissed = includeDismissed,
+                        parserOverride = parserOverride
+                    )
+                    if (outcome.promotedFromAutoArchiveCount > 0) {
+                        addedHistoryCount = (addedHistoryCount - outcome.promotedFromAutoArchiveCount).coerceAtLeast(0)
+                    }
+                    if (outcome.addedHistoryCount > 0 || outcome.addedPendingCount > 0) {
+                        addedHistoryCount += outcome.addedHistoryCount
+                        addedPendingCount += outcome.addedPendingCount
+                        hadAddition = true
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: HistoryMessageParseException) {
+                failedMessages++
+            } catch (e: Exception) {
+                isComplete = false
+                errorMessage = "保存扫描结果失败：${e.message ?: e.javaClass.simpleName}"
+                break
+            }
+            scannedMessages++
+            if (onProgress != null && (hadAddition || scannedMessages == totalMessages || scannedMessages % 20 == 0)) {
+                onProgress(
+                    AllTimeSmsScanProgress(
+                        scannedMessages = scannedMessages,
+                        totalMessages = totalMessages,
+                        addedHistoryCount = addedHistoryCount,
+                        addedPendingCount = addedPendingCount
+                    )
+                )
+            }
+        }
+
+        return AllTimeSmsScanResult(
+            scannedMessages = scannedMessages,
+            totalMessages = totalMessages,
+            addedHistoryCount = addedHistoryCount,
+            addedPendingCount = addedPendingCount,
+            permissionDenied = false,
+            failedMessages = failedMessages,
+            isComplete = isComplete,
+            errorMessage = errorMessage
+        )
+    }
+
+    private class HistoryMessageParseException(cause: Throwable) : Exception(cause)
+
+    /**
      * 全量历史扫描单条消息处理核心（供真实扫描与 JVM 单测直接复用）：
-     * - 7 天前（messageTimestamp < sevenDaysCutoff）：直接按短信原时间归档为历史已取件，跳过自动核销与自动建站；
-     * - 近 7 天内（messageTimestamp >= sevenDaysCutoff）：允许按设置执行保守自动核销，不自动建站，新发现作为待取件入库。
+     * - 7 天前（messageTimestamp < sevenDaysCutoff）：按短信原时间推定归档为历史已取件（isAutoArchived = true），跳过自动核销与自动建站；
+     * - 近 7 天内（messageTimestamp >= sevenDaysCutoff）：允许按设置执行保守自动核销，不自动建站；
+     *   若同窗命中 7 天前推定归档记录（如 8 天前到件 + 6 天前催取），将其平滑升级恢复为待取件，保证正反扫描顺序完全一致；
+     * - 合并已有记录时共用第二来源指纹登记逻辑，删除后不会因第二条催取短信复活；
+     * - 明确区分解析异常（HistoryMessageParseException，单条跳过）与持久层异常（直接上抛中止）。
      */
     internal suspend fun ingestHistoryScanMessage(
         rawText: String,
@@ -912,7 +1153,8 @@ class PickupRepository(
         sevenDaysCutoff: Long,
         now: Long,
         settingsSnapshot: AppSettings,
-        includeDismissed: Boolean
+        includeDismissed: Boolean,
+        parserOverride: ((String, List<StationRule>, List<String>) -> List<ParsedPickupResult>)? = null
     ): HistorySmsIngestOutcome {
         val archiveAsHistory = messageTimestamp < sevenDaysCutoff
         val stationRules = settingsSnapshot.stationRules
@@ -920,11 +1162,17 @@ class PickupRepository(
 
         // 仅近 7 天内的短信允许在开启开关时触发已取自动核销；7 天前的旧签收短信绝不干扰现有待取件
         if (!archiveAsHistory && settingsSnapshot.autoMarkPickedUpOnDoneNotification) {
-            val doneSignal = PickupMessageParser.parsePickedUpDoneSignal(
-                rawText = rawText,
-                stationRules = stationRules,
-                excludedCodeTokens = excludedCodeTokens
-            )
+            val doneSignal = try {
+                PickupMessageParser.parsePickedUpDoneSignal(
+                    rawText = rawText,
+                    stationRules = stationRules,
+                    excludedCodeTokens = excludedCodeTokens
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw HistoryMessageParseException(e)
+            }
             if (doneSignal != null) {
                 val autoMarkedCount = applyPickedUpDoneSignal(
                     rawText = rawText,
@@ -938,16 +1186,27 @@ class PickupRepository(
         }
 
         // 严禁自动新建快递房：仅按当前已配置的 stationRules 匹配，未匹配的一律保持 stationNumber = 0
-        val parsedList = PickupMessageParser.parse(
-            rawText = rawText,
-            stationRules = stationRules,
-            excludedCodeTokens = excludedCodeTokens
-        )
+        val parsedList = try {
+            if (parserOverride != null) {
+                parserOverride(rawText, stationRules, excludedCodeTokens)
+            } else {
+                PickupMessageParser.parse(
+                    rawText = rawText,
+                    stationRules = stationRules,
+                    excludedCodeTokens = excludedCodeTokens
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw HistoryMessageParseException(e)
+        }
         if (parsedList.isEmpty()) return HistorySmsIngestOutcome()
 
         return ingestMutex.withLock {
             var addedHistory = 0
             var addedPending = 0
+            var promotedFromAutoArchive = 0
             val windowMin = (messageTimestamp - RETENTION_SEVEN_DAYS_MILLIS).coerceAtLeast(0L)
             val windowMax = messageTimestamp + RETENTION_SEVEN_DAYS_MILLIS
 
@@ -1001,56 +1260,85 @@ class PickupRepository(
                 }
 
                 if (matchedExisting != null) {
+                    // 跨 7 天分界一致性：近 7 天短信命中了 7 天前推定归档记录（如 8 天前到件 + 6 天前催取），
+                    // 说明该包裹 6 天前仍在待取状态，将其合并并升级为待取，确保正反扫描顺序结果完全一致
+                    if (!archiveAsHistory && matchedExisting.isPickedUp && matchedExisting.isAutoArchived) {
+                        recordSecondarySourceFingerprintIfNeeded(
+                            sourceFingerprint = sourceFingerprint,
+                            existing = matchedExisting,
+                            messageTimestamp = messageTimestamp
+                        )
+                        val promoted = mergeExistingItemFields(
+                            existing = matchedExisting.copy(
+                                isPickedUp = false,
+                                pickedUpAt = null,
+                                isAutoArchived = false,
+                                updatedAt = now
+                            ),
+                            parsed = parsed,
+                            source = PickupItemEntity.SOURCE_SMS,
+                            sourceFingerprint = sourceFingerprint,
+                            normCode = normCode,
+                            forcePreferredStation = false,
+                            allowOverwriteAutoRemark = false
+                        )
+                        executeInTransaction {
+                            pickupDao.update(promoted)
+                            if (hadDismissedTombstone && sourceFingerprint.isNotEmpty()) {
+                                pickupDao.deleteProcessedSourceByFingerprint(sourceFingerprint)
+                            }
+                        }
+                        addedPending++
+                        promotedFromAutoArchive++
+                        continue
+                    }
+
                     if (archiveAsHistory || matchedExisting.isPickedUp) {
-                        if (sourceFingerprint.isNotEmpty() &&
-                            sourceFingerprint != matchedExisting.sourceFingerprint &&
-                            matchedExisting.isPickedUp &&
-                            !includeDismissed
-                        ) {
-                            pickupDao.insertProcessedSource(
-                                ProcessedSourceEntity(
-                                    fingerprint = sourceFingerprint,
-                                    kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
-                                    createdAt = messageTimestamp,
-                                    expiresAt = maxOf(messageTimestamp, now) + ProcessedSourceEntity.DEFAULT_TTL_MILLIS
-                                )
+                        // 无论已有记录是待取还是已取，只要本条是第二条关联来源短信，登记其指纹防删除后复活
+                        recordSecondarySourceFingerprintIfNeeded(
+                            sourceFingerprint = sourceFingerprint,
+                            existing = matchedExisting,
+                            messageTimestamp = messageTimestamp
+                        )
+                        if (archiveAsHistory && !matchedExisting.isPickedUp) {
+                            val mergedPending = mergeExistingItemFields(
+                                existing = matchedExisting,
+                                parsed = parsed,
+                                source = PickupItemEntity.SOURCE_SMS,
+                                sourceFingerprint = sourceFingerprint,
+                                normCode = normCode,
+                                forcePreferredStation = false,
+                                allowOverwriteAutoRemark = false
                             )
+                            if (mergedPending != matchedExisting) {
+                                pickupDao.update(mergedPending)
+                            }
                         }
                         continue
                     }
 
-                    // 近 7 天内已存在的待取件：仅按原合并逻辑补充缺失字段，不计入新增条数
-                    val merged = mergeExistingWithParsed(
+                    // 近 7 天内已存在的待取件：同步登记第二条关联短信指纹并按原合并逻辑补充缺失字段
+                    recordSecondarySourceFingerprintIfNeeded(
+                        sourceFingerprint = sourceFingerprint,
                         existing = matchedExisting,
-                        parsedStationNumber = parsed.stationNumber,
-                        parsedStationRawName = parsed.stationRawName,
-                        parsedProductName = parsed.productName,
-                        parsedExpressCompany = parsed.courierName,
-                        parsedRawMessage = parsed.rawMessage,
-                        parsedSource = PickupItemEntity.SOURCE_SMS,
+                        messageTimestamp = messageTimestamp
+                    )
+                    val merged = mergeExistingItemFields(
+                        existing = matchedExisting,
+                        parsed = parsed,
+                        source = PickupItemEntity.SOURCE_SMS,
+                        sourceFingerprint = sourceFingerprint,
+                        normCode = normCode,
                         forcePreferredStation = false,
                         allowOverwriteAutoRemark = false
-                    ).let { updated ->
-                        var next = updated
-                        if (next.sourceFingerprint.isEmpty() && sourceFingerprint.isNotEmpty()) {
-                            next = next.copy(sourceFingerprint = sourceFingerprint)
-                        }
-                        if (next.originalCode.isEmpty() && normCode.isNotEmpty()) {
-                            next = next.copy(originalCode = normCode)
-                        }
-                        val normalizedCurrentCode = ProcessedSourceEntity.normalizeCode(next.code)
-                        if (next.normalizedCode != normalizedCurrentCode) {
-                            next = next.copy(normalizedCode = normalizedCurrentCode)
-                        }
-                        next
-                    }
+                    )
                     if (merged != matchedExisting) {
                         pickupDao.update(merged)
                     }
                     continue
                 }
 
-                // 4. 新发现记录入库：7 天前以短信原时间直接归档为历史包裹，近 7 天作为待取件入库
+                // 4. 新发现记录入库：7 天前以短信原时间推定归档为历史包裹，近 7 天作为待取件入库
                 if (archiveAsHistory) {
                     executeInTransaction {
                         pickupDao.insert(
@@ -1070,6 +1358,7 @@ class PickupRepository(
                                 sourceFingerprint = sourceFingerprint,
                                 isPickedUp = true,
                                 pickedUpAt = messageTimestamp,
+                                isAutoArchived = true,
                                 createdAt = messageTimestamp,
                                 updatedAt = messageTimestamp
                             )
@@ -1098,6 +1387,7 @@ class PickupRepository(
                                 sourceFingerprint = sourceFingerprint,
                                 isPickedUp = false,
                                 pickedUpAt = null,
+                                isAutoArchived = false,
                                 createdAt = messageTimestamp,
                                 updatedAt = now
                             )
@@ -1112,7 +1402,8 @@ class PickupRepository(
 
             HistorySmsIngestOutcome(
                 addedHistoryCount = addedHistory,
-                addedPendingCount = addedPending
+                addedPendingCount = addedPending,
+                promotedFromAutoArchiveCount = promotedFromAutoArchive
             )
         }
     }
@@ -1326,6 +1617,7 @@ class PickupRepository(
      * 重新应用当前识别规则到所有未取件记录（当用户修改了识别规则或增删了快递房时自动重分类）
      */
     suspend fun reapplyStationRules() = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         ingestMutex.withLock {
             val settings = settingsDataStore.settingsFlow.first()
             val activeNumbers = settings.stationRules.map { it.stationNumber }.toSet()
@@ -1368,6 +1660,7 @@ class PickupRepository(
      * 新增误识别屏蔽词后，顺手清理当前待取列表中由短信解析命中该屏蔽词的误识别记录（不删除用户手动录入项）
      */
     suspend fun purgePendingItemsMatchingExcludedToken(token: String): Int = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         val cleaned = SettingsDataStore.normalizeExcludedToken(token).uppercase()
         if (cleaned.isEmpty()) return@withContext 0
         ingestMutex.withLock {
@@ -1389,6 +1682,7 @@ class PickupRepository(
      */
     suspend fun confirmPickedUpBatch(ids: List<Long>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
+        awaitStartupRecovery()
         ingestMutex.withLock {
             val now = System.currentTimeMillis()
             pickupDao.updatePickedUpStatusBatch(
@@ -1405,6 +1699,7 @@ class PickupRepository(
      */
     suspend fun undoPickedUpBatch(ids: List<Long>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
+        awaitStartupRecovery()
         ingestMutex.withLock {
             val now = System.currentTimeMillis()
             pickupDao.updatePickedUpStatusBatch(
@@ -1420,6 +1715,7 @@ class PickupRepository(
      * 手动备注或修改商品名称（清空备注也保持 isCustomRemark = true，防止下次扫描短信重新回填）
      */
     suspend fun updateProductRemark(itemId: Long, productName: String) = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         val cleaned = productName.trim()
         ingestMutex.withLock {
             pickupDao.updateProductName(
@@ -1436,6 +1732,7 @@ class PickupRepository(
      */
     suspend fun moveItemsToStation(itemIds: List<Long>, targetStationNumber: Int): Int = withContext(Dispatchers.IO) {
         if (itemIds.isEmpty() || targetStationNumber <= 0) return@withContext 0
+        awaitStartupRecovery()
         val safeStation = targetStationNumber.coerceIn(1, 100)
         val now = System.currentTimeMillis()
         ingestMutex.withLock {
@@ -1484,6 +1781,7 @@ class PickupRepository(
         subLocation: String = "",
         subLocationChanged: Boolean = false
     ): DetailUpdateOutcome = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         val cleanCode = ProcessedSourceEntity.normalizeCode(code)
         val safeStation = stationNumber.coerceIn(0, 100)
         val cleanRemark = productRemark.trim()
@@ -1562,6 +1860,7 @@ class PickupRepository(
         productName: String,
         subLocation: String = ""
     ): Boolean = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         val cleanCode = ProcessedSourceEntity.normalizeCode(code)
         if (cleanCode.isEmpty()) return@withContext false
         val safeStation = stationNumber.coerceIn(0, 100)
@@ -1619,6 +1918,7 @@ class PickupRepository(
     }
 
     suspend fun deleteItem(id: Long) = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         ingestMutex.withLock {
             val existing = pickupDao.findById(id)
             executeInTransaction {
@@ -1632,6 +1932,7 @@ class PickupRepository(
 
     suspend fun deleteItemsBatch(ids: List<Long>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
+        awaitStartupRecovery()
         ingestMutex.withLock {
             val existing = pickupDao.findByIds(ids)
             executeInTransaction {
@@ -1644,6 +1945,7 @@ class PickupRepository(
     }
 
     suspend fun clearAllPickedUpHistory(): Int = withContext(Dispatchers.IO) {
+        awaitStartupRecovery()
         ingestMutex.withLock {
             val pickedUpItems = pickupDao.getPickedUpItemsSnapshot()
             var deletedCount = 0
@@ -1678,7 +1980,7 @@ class PickupRepository(
                 fingerprint = fingerprint,
                 kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
                 createdAt = item.createdAt,
-                expiresAt = maxOf(item.createdAt, nowMillis) + ProcessedSourceEntity.DEFAULT_TTL_MILLIS
+                expiresAt = ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT
             )
         }
         if (sources.isNotEmpty()) {
@@ -1893,7 +2195,7 @@ class PickupRepository(
                 withinSevenDays(existing) &&
                     existing.isPickedUp &&
                     stationMatches(existing) &&
-                    shouldSkipPickedUpDuplicate(messageTimestamp, existing.pickedUpAt)
+                    (existing.isAutoArchived || shouldSkipPickedUpDuplicate(messageTimestamp, existing.pickedUpAt))
             }
             if (blockingPickedUp != null) return blockingPickedUp
 

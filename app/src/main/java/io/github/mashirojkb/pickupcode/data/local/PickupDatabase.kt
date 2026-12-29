@@ -11,7 +11,7 @@ import io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
 
 @Database(
     entities = [PickupItemEntity::class, ProcessedSourceEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class PickupDatabase : RoomDatabase() {
@@ -214,7 +214,116 @@ abstract class PickupDatabase : RoomDatabase() {
             }
         }
 
-        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+        /**
+         * 非破坏性迁移 v2 -> v3：
+         * 1. 新增 is_auto_archived 列，精准区分全量历史扫描的推定归档与用户真实核销；
+         * 2. 补救 v4.0.4 已升级用户可能残留的旧算法错误 original_code / source_fingerprint
+         *    （仅在确认旧记录未正确还原原始码且原文能唯一解析时修正，绝不改动用户修改后的展示码）；
+         * 3. 将历史遗留的越界快递房编号（< 0 或 > 100，例如旧版 101 号）统一归一化为 0（待分类）。
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `pickup_items` ADD COLUMN `is_auto_archived` INTEGER NOT NULL DEFAULT 0")
+
+                // 归一化历史遗留的越界站号（< 0 或 > 100 -> 0 待分类）
+                db.execSQL("UPDATE `pickup_items` SET `station_number` = 0 WHERE `station_number` < 0 OR `station_number` > 100")
+
+                data class V2ExistingRow(
+                    val id: Long,
+                    val code: String,
+                    val normalizedCode: String,
+                    val rawMessage: String,
+                    val source: String,
+                    val createdAt: Long,
+                    val originalCode: String,
+                    val sourceFingerprint: String
+                )
+
+                val existingRows = mutableListOf<V2ExistingRow>()
+                val cursor = db.query(
+                    """
+                    SELECT `id`, `code`, `normalized_code`, `raw_message`, `source`, `created_at`, `original_code`, `source_fingerprint`
+                    FROM `pickup_items`
+                    WHERE `source` IN ('SMS', 'NOTIFICATION')
+                    """.trimIndent()
+                )
+                cursor.use { c ->
+                    while (c.moveToNext()) {
+                        existingRows.add(
+                            V2ExistingRow(
+                                id = c.getLong(0),
+                                code = c.getString(1).orEmpty(),
+                                normalizedCode = c.getString(2).orEmpty(),
+                                rawMessage = c.getString(3).orEmpty(),
+                                source = c.getString(4).orEmpty(),
+                                createdAt = c.getLong(5),
+                                originalCode = c.getString(6).orEmpty(),
+                                sourceFingerprint = c.getString(7).orEmpty()
+                            )
+                        )
+                    }
+                }
+
+                if (existingRows.isNotEmpty()) {
+                    val resolvedById = resolveLegacyRecordsForV2(
+                        existingRows.map {
+                            LegacyMigrationRow(
+                                id = it.id,
+                                code = it.code,
+                                rawMessage = it.rawMessage,
+                                source = it.source,
+                                createdAt = it.createdAt
+                            )
+                        }
+                    ).associateBy { it.id }
+
+                    for (row in existingRows) {
+                        val resolved = resolvedById[row.id] ?: continue
+                        val currentNorm = row.normalizedCode.ifEmpty { ProcessedSourceEntity.normalizeCode(row.code) }
+                        val looksLikeLegacyV404Row =
+                            row.originalCode.isEmpty() || row.originalCode == currentNorm
+                        val needsOriginalFix = looksLikeLegacyV404Row &&
+                            resolved.originalCode.isNotEmpty() &&
+                            resolved.originalCode != row.originalCode
+                        val expectedFpForCurrentOriginal = ProcessedSourceEntity.computeParcelSourceFingerprint(
+                            rawMessage = resolved.cleanRawMessage,
+                            createdAt = row.createdAt,
+                            originalCode = row.originalCode.ifEmpty { currentNorm }
+                        )
+                        val needsFingerprintFix = row.sourceFingerprint.isEmpty() ||
+                            (looksLikeLegacyV404Row &&
+                                resolved.sourceFingerprint.isNotEmpty() &&
+                                row.sourceFingerprint == expectedFpForCurrentOriginal &&
+                                resolved.sourceFingerprint != row.sourceFingerprint)
+
+                        if (needsOriginalFix || needsFingerprintFix) {
+                            val newOrig = if (needsOriginalFix) resolved.originalCode else row.originalCode.ifEmpty { currentNorm }
+                            val newFp = if (needsOriginalFix) {
+                                resolved.sourceFingerprint
+                            } else {
+                                ProcessedSourceEntity.computeParcelSourceFingerprint(
+                                    rawMessage = resolved.cleanRawMessage,
+                                    createdAt = row.createdAt,
+                                    originalCode = newOrig
+                                )
+                            }
+                            db.execSQL(
+                                """
+                                UPDATE `pickup_items`
+                                SET `normalized_code` = ?,
+                                    `original_code` = ?,
+                                    `source_fingerprint` = ?
+                                WHERE `id` = ?
+                                """.trimIndent(),
+                                arrayOf<Any>(currentNorm, newOrig, newFp, row.id)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 
         @Volatile
         private var instance: PickupDatabase? = null

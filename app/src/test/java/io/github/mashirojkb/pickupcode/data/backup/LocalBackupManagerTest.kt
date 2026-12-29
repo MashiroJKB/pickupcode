@@ -360,4 +360,122 @@ class LocalBackupManagerTest {
         assertEquals(100, parsed.stationRules.size)
         assertEquals(100, parsed.pickupItems.single().stationNumber)
     }
+
+    @Test
+    fun encodeUtf8WithinLimitAcceptsExactBoundaryAndRejectsOneByteOver() {
+        val exact = "a".repeat(1024)
+        val encoded = LocalBackupManager.encodeUtf8WithinLimit(exact, maxBytes = 1024)
+        assertEquals(1024, encoded.size)
+
+        val oneOver = "a".repeat(1025)
+        val err = runCatching {
+            LocalBackupManager.encodeUtf8WithinLimit(oneOver, maxBytes = 1024)
+        }.exceptionOrNull()
+        assertNotNull(err)
+        assertTrue(err!!.message.orEmpty().contains("过大"))
+    }
+
+    @Test
+    fun committedRestoreJournalNeverRollsBackEvenWhenCleanupFails() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("pickupcode_journal_commit_test").toFile()
+        try {
+            val journalFile = java.io.File(dir, "restore_rollback_journal.json")
+            val oldJson = LocalBackupManager.serialize(
+                settings = AppSettings(stationRules = listOf(StationRule(1, "旧驿站", listOf("旧")))),
+                items = listOf(PickupItemEntity(code = "OLD-1", stationNumber = 1, rawMessage = "旧包裹"))
+            )
+            var currentDb = mutableListOf("OLD-1")
+
+            // 模拟清理阶段抛出异常（或 File.delete() 返回 false 导致日志本体残留）
+            LocalBackupManager.executeRestoreWithRollback(
+                persistJournal = {
+                    LocalBackupManager.writeRestoreJournalAtomic(journalFile, oldJson)
+                },
+                writeDatabase = {
+                    currentDb = mutableListOf("NEW-1")
+                },
+                writeSettings = {},
+                rollbackDatabase = {
+                    currentDb = mutableListOf("OLD-1")
+                },
+                markJournalCommitted = {
+                    LocalBackupManager.markRestoreJournalCommittedAtomic(journalFile)
+                },
+                clearJournal = {
+                    throw IllegalStateException("simulated journal delete failure")
+                }
+            )
+
+            assertTrue("模拟清理失败后日志文件仍残留在磁盘", journalFile.exists())
+            assertEquals(RestoreJournalStatus.COMMITTED, LocalBackupManager.inspectRestoreJournalStatus(journalFile))
+
+            // 模拟下次冷启动自愈检查：检测到 COMMITTED 标记，只能清理不能回滚！
+            var rollbackInvoked = false
+            val outcome = LocalBackupManager.recoverJournalFile(journalFile) {
+                rollbackInvoked = true
+                currentDb = mutableListOf("OLD-1")
+            }
+            assertFalse("已提交恢复绝不能在下次启动被回滚", rollbackInvoked)
+            assertFalse(outcome.rolledBack)
+            assertTrue(outcome.cleanedCommittedOnly)
+            assertEquals(listOf("NEW-1"), currentDb)
+            assertFalse("冷启动应清理残留日志文件", journalFile.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun corruptedPreparingJournalIsPreservedAndNotDeleted() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("pickupcode_journal_corrupt_test").toFile()
+        try {
+            val journalFile = java.io.File(dir, "restore_rollback_journal.json")
+            journalFile.writeText("{corrupted-json-without-end", Charsets.UTF_8)
+
+            var rollbackInvoked = false
+            val outcome = LocalBackupManager.recoverJournalFile(journalFile) {
+                rollbackInvoked = true
+            }
+            assertFalse(rollbackInvoked)
+            assertFalse(outcome.rolledBack)
+            assertTrue("无法解析的回滚日志必须保留原件", outcome.preservedUnreadableJournal)
+            assertNotNull(outcome.errorReason)
+            assertTrue("原日志文件绝不能被静默删除", journalFile.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun outOfRangeStation101InLegacyBackupNormalizesToUnclassifiedAndRoundTrips() {
+        val legacyJsonWith101 = """
+            {
+              "schemaVersion": 2,
+              "stationRules": [
+                {"stationNumber": 1, "displayName": "1号房", "keywords": ["1号房"]},
+                {"stationNumber": 101, "displayName": "101号越界房", "keywords": ["101号"]}
+              ],
+              "excludedTokens": [],
+              "preferences": {},
+              "pickupItems": [
+                {"code": "1-1-101", "stationNumber": 101, "rawMessage": "101号越界件", "source": "MANUAL"}
+              ],
+              "processedSources": []
+            }
+        """.trimIndent()
+
+        val parsed = LocalBackupManager.parseStrict(legacyJsonWith101).getOrThrow()
+        assertEquals(1, parsed.stationRules.size)
+        assertEquals(0, parsed.pickupItems.single().stationNumber)
+        assertEquals(2, parsed.normalizedOutOfRangeCount)
+
+        // 即使内存中存在历史 101 号记录，serialize 导出后自身解析也能正常导回
+        val exported = LocalBackupManager.serialize(
+            settings = AppSettings(stationRules = listOf(StationRule(101, "101号房", listOf("101")))),
+            items = listOf(PickupItemEntity(code = "2-2-202", stationNumber = 101, rawMessage = "越界件"))
+        )
+        val reParsed = LocalBackupManager.parseStrict(exported).getOrThrow()
+        assertTrue(reParsed.stationRules.isEmpty())
+        assertEquals(0, reParsed.pickupItems.single().stationNumber)
+    }
 }

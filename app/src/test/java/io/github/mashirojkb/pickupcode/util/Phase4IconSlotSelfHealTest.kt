@@ -120,5 +120,20 @@ class Phase4IconSlotSelfHealTest {
             ),
             plan
         )
+
+        // 验证执行自愈后 cachedActiveStyle 同步更新为实际保留的非默认槽位 slot_05，而非硬编码 HARA
+        val applied = mutableListOf<Pair<String, Int>>()
+        val repaired = AppIconManager.applyLauncherIconRepairWithStates(
+            statesBySlotId = duplicateEnabled,
+            applyComponentState = { slotId, state -> applied.add(slotId to state) }
+        )
+        assertTrue(repaired)
+        assertEquals(plan, applied)
+        val expectedStyle = AppIconManager.metaBySlotId("slot_05")!!.style
+        assertEquals(
+            "多槽位修复后 cachedActiveStyle 必须与保留槽位严格一致",
+            expectedStyle,
+            AppIconManager.getCachedActiveIconStyle()
+        )
     }
 }
