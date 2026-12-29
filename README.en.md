@@ -205,6 +205,7 @@ See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, a
 - [compose-wheel-picker](https://github.com/zj565061763/compose-wheel-picker) (MIT) for wheel picker controls
 - [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji) (MIT) as the source for the derived New Year sparkles and fireworks flat vector drawables
 - [miuix](https://github.com/compose-miuix-ui/miuix) (Apache-2.0) for overlay dialog and pull-to-dismiss interaction references
+- [takegai-fastcode](https://github.com/ranhou2/takegai-fastcode) (MIT) for multi-platform DeepLink route references and feature inspiration
 - [Obtainium](https://github.com/ImranR98/Obtainium) for open-source update tracking
 - [@beibianyang886](https://github.com/beibianyang886) for developing the open-source iOS app [PickupCodes](https://github.com/beibianyang886/pickup-codes)
 

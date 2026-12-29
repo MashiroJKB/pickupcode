@@ -52,6 +52,7 @@ SOFTWARE
 
 ---
 
-## 3. Interaction & Motion Design References
+## 3. Design & Feature References
 
 - **[compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)** (Apache-2.0): Referenced for same-window overlay dialog architecture, nested pull-to-dismiss sheets, and spring motion tuning.
+- **[ranhou2/takegai-fastcode](https://github.com/ranhou2/takegai-fastcode)** (MIT): Referenced for multi-platform DeepLink routes and feature inspiration (item remark presets and merge backup restore concepts).

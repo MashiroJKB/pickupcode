@@ -227,6 +227,7 @@
 - [compose-wheel-picker](https://github.com/zj565061763/compose-wheel-picker)（MIT）提供滚轮选择器组件
 - [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji)（MIT）提供元旦跨年主题星芒与烟花扁平矢量素材来源
 - [miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）为同窗口弹窗与下拉交互动效提供设计参考
+- [取件快码 · takegai-fastcode](https://github.com/ranhou2/takegai-fastcode)（MIT）为多平台 DeepLink 路由整理与部分交互思路提供启发
 - [Obtainium](https://github.com/ImranR98/Obtainium) 提供便捷的开源应用自动更新支持
 - [@beibianyang886](https://github.com/beibianyang886) 开发开源 iOS 版 [取件通 · PickupCodes](https://github.com/beibianyang886/pickup-codes)，并感谢对本项目的支持与交流
 
