@@ -36,6 +36,7 @@
     <a href="#installation--updates">Download</a> ·
     <a href="#faq">FAQ</a> ·
     <a href="#development">Development</a> ·
+    <a href="#credits">Credits</a> ·
     <a href="#star-history">Star History</a>
   </p>
 </div>
@@ -67,12 +68,21 @@ Parcel pickup codes are scattered across SMS messages, courier notifications, an
 
 ### 1. Three-Source Parsing & Smart Station Grouping
 
-- **3-Stage SMS Pipeline**: Automatically scans pickup SMS from the past 7 days through negative filtering, explicit tag matching, and weak-context heuristics. Filters out OTPs, promos, in-transit updates, and hyphenated street numbers while splitting multi-code messages and supporting composite shelf codes and Pinduoduo light-up pickup stations.
-- **Whitelisted Notification Merge (Optional)**: Locally parses notifications from major Chinese courier & shopping apps (Pinduoduo, Cainiao, Taobao, JD, SF Express, REDnote, Poizon, Vipshop, Bilibili, Kuaishou, Meituan, and controlled WeChat service notices) and deduplicates them against SMS. Optionally enable **Listen to SMS App Notifications** under *Settings → Permissions* for 5G RCS messages or **Auto-Complete on Pickup Confirmation** under *Parsing & Rules*.
-- **Offline Screenshot OCR (RapidOCR PP-OCRv4)**: Trigger one-shot capture via the **Screenshot OCR** Quick Settings tile, import directly via **Import from Photos** tile or Android's zero-permission Photo Picker, or share straight from your gallery:
-  - Layout-aware anchor parser extracts item titles from Cainiao detail screens, strips promo prefixes and masked phone numbers, and splits multi-parcel screenshots by card boundaries.
-  - Re-scanning updates auto-extracted remarks while preserving manually edited remarks, with an optional **Auto-Delete Screenshot After OCR** prompt.
-- **Locker/Shelf Sub-Location, Overdue Alerts & Safe Completion**: Optional sub-location prefixes (`Locker #2`, `Zone A`, `Shelf #3`) with two-level natural sorting (`1–9` → `A–Z`), toggleable globally or per station across home cards, widgets, and share cards. Full multi-line item remarks on cards and history, local overdue highlighting (placed at the top of *Settings → Notifications*, 1–7 day wheel picker), automatic new station creation, manual split for merged stations, accidental-swipe-protected mark-done gesture, one-tap station completion, a pinned top bar during multi-selection, and WCAG AA high-contrast semantic colors across Light and Dark themes.
+- **3-Stage SMS Pipeline**: Scans pickup SMS from the past 7 days via negative filtering, explicit tag matching, and weak-context heuristics; filters OTPs, promos, in-transit alerts, and hyphenated street numbers while supporting multi-code splits, composite shelf codes, Pinduoduo light-up stations, and trailing-5-digit tracking-number queries.
+- **Whitelisted Notification Merge (Optional)**: Locally reads notifications from **30+ major shopping and courier apps** (38 package names) and deduplicates them against SMS. Supports *Listen to SMS App Notifications* (for 5G RCS messages) under *Settings → Permissions* and *Auto-Complete on Pickup Confirmation* under *Settings → Parsing & Rules*.
+- **Offline Screenshot OCR (RapidOCR PP-OCRv4)**: Trigger one-shot capture via the **Screenshot OCR** tile, import via **Import from Photos** or Android's zero-permission Photo Picker, or share straight from your gallery:
+  - Supports Cainiao, Taobao, Pinduoduo, JD, and WeChat Shop logistics screenshots, strips masked phone numbers and promo prefixes, and splits multi-parcel screenshots by card boundaries.
+  - Updates auto-extracted remarks on re-scan while preserving manually edited remarks; optional **Auto-Delete Screenshot After OCR**.
+- **Sub-Location, Remark Presets & Safe Completion**: Optional locker/shelf sub-location prefixes with natural sorting (`1–9` → `A–Z`, global or per-station); quick **item-remark preset chips** (tap to fill, auto-remember, long-press to remove) and a home display toggle; 1–7 day overdue alerts, accidental-swipe-protected mark-done, one-tap station completion, and multi-select actions.
+
+<details>
+<summary>Supported Local Notification Allowlist (30+ Apps)</summary>
+
+- **Shopping & Local Delivery**: Pinduoduo, Cainiao, Taobao, Tmall, Alibaba (1688), Xianyu, Taote, JD, Jingxi, Douyin (incl. Lite), REDnote, Poizon, Vipshop, Xiaomi Youpin, Suning, Bilibili, Kuaishou (incl. Lite), Meituan (incl. Delivery / Select), Taobao Instant (Ele.me)
+- **Couriers & Lockers**: SF Express, Hive Box, JD Logistics, Deppon, Kuaidi100, ZTO, YTO, STO, Yunda, J&T Express, China Post EMS, Tuxi
+- **Controlled Entry Points**: Alipay (Cainiao mini-program notices), WeChat (strictly limited to service notices containing pickup/parcel keywords)
+
+</details>
 
 <p align="center">
   <img src="docs/screenshots/en/home-light-dark.png?v=4" alt="Light and Dark Home Screen" width="92%" />
@@ -111,8 +121,9 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 
 ### 5. Android 16 Live Updates, Closing-Time Alerts & Lightweight Keep-Alive
 
-- **Scheduled Reminders, Station Hours & Lockscreen Persistence**: Displays as a status-bar Live Island pill on supported Android 16+ ROMs and gracefully falls back to a silent persistent notification elsewhere (with automatic re-post if dismissed accidentally while pending). Configure **global or per-station business hours** with a wheel-picker **before-closing lead-time alert** so you never miss pickup hours. Syncs notification icon style with your active app icon, defaults to daily `17:30–22:00` (customizable) or Always-While-Pending, and clears automatically once all parcels are picked up.
-- **Event-Driven Background Control & Dedicated Permissions Hub**: Zero idle background polling. *Settings → Permissions* lists Pickup Code Parsing (Restricted Settings unlock shown at the top until SMS permission is granted, SMS Read, Notification Access, and SMS App Notification Fallback), Notifications, Exact Alarms, Ignore Battery Optimizations, Auto-Start, and Hide from Recents in one transparent page.
+- **Live Island & Persistent Notifications**: Shows a status-bar Live Updates pill on supported Android 16+ ROMs and falls back to a silent persistent notification elsewhere; supports daily schedule (default `17:30–22:00`, overnight supported) or Always-While-Pending, auto-repost if accidentally swiped away while pending, and auto-clear once all parcels are picked up.
+- **Per-Station Hours & Closing Alerts**: Configure **global or per-station business hours** with a wheel-picker **before-closing lead-time reminder** so you never miss pickup hours.
+- **Event-Driven Background & Permissions Hub**: Zero idle polling—refreshes only on incoming messages or scheduled triggers. *Settings → Permissions* groups SMS/notification access (with Android 15+ Restricted Settings guide), exact alarms, battery optimization exemption, auto-start, and Hide from Recents in one place.
 
 | OS / ROM | Live Update Support | Notes |
 | :--- | :--- | :--- |
@@ -143,7 +154,7 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 ### 8. Elder Mode & Monthly Parcel Statistics
 
 - **Elder Mode (High-Contrast Accessibility)**: Scales home typography and status subtitles together, displays high-contrast green **Done** action buttons on every card, and automatically switches the floating dock to an opaque frosted surface with crisp borders.
-- **Parcel History & Monthly Stats**: Picked-up parcels are permanently archived locally in **History** with full search and one-tap restore; switch to **Stats** for quick month-jumping, monthly pickup counts, and station breakdown computed 100% offline.
+- **Parcel History & Monthly Stats**: Near full-screen local **History** sheet with search, month filter, one-tap restore, and an optional **Scan All Historical SMS** tool under *Data & Backup* to backfill stats; switch to **Stats** for a monthly heatmap calendar and station breakdown computed 100% offline.
 
 <p align="center">
   <img src="docs/screenshots/en/elder-and-stats.png?v=4" alt="Elder Mode and Monthly Parcel Statistics" width="92%" />
@@ -166,6 +177,9 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 - **Obtainium**: [**Add to Obtainium**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D) (tracks Standard `pickupcode-v*.apk` by default; set APK filter regex to `lite` to track Lite).
 - **Requirement**: Android 10 (API 29) or higher.
 
+> [!IMPORTANT]
+> **Upgrading from v3.x to v4.x**: Since `v4.0.0`, PickupCode uses an official release keystore and cannot directly overwrite v3.x. Install the bridge build first ([Full v3.8.5](https://github.com/MashiroJKB/pickupcode/releases/download/v4.0.6/upgrade-backup-pickupcode-v3.8.5.apk) / [Lite v3.8.5](https://github.com/MashiroJKB/pickupcode/releases/download/v4.0.6/upgrade-backup-pickupcode-v3.8.5_lite.apk)), export a JSON backup under *Settings → Data & Backup*, uninstall the old build, install v4.x, and restore. Existing v4.x users can update directly in place.
+
 > [!TIP]
 > **Android 15+ Sideload Tip**: When granting SMS or Notification Access for the first time, open **App Info → ⋮ (top-right) → Allow restricted settings**. An interactive step-by-step guide is built into the app.
 
@@ -181,18 +195,31 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 - **Xiaomi / HyperOS**: Also enable *App Info → Permissions → Other permissions → Service SMS → Always allow*.
 - **5G RCS / Carrier Service Messages**: Disable 5G/Service messages in your Messages app, or enable both *Notification Access* and *Listen to SMS App Notifications* under *Settings → Permissions*.
 
+### Missing a pickup SMS or false-positive OTP?
+
+- Add custom station keywords or ignored tokens under *Settings → Parsing & Rules*, and verify immediately with the built-in parser simulator.
+- For common carrier or station templates that aren't recognized yet, feel free to redact personal details and open an [Issue](https://github.com/MashiroJKB/pickupcode/issues) with a sample.
+
 ### Background refresh pauses when the screen is locked?
 
 - Open *Settings → Permissions* to enable **Ignore Battery Optimizations** and **Allow Auto-Start**, and lock PickupCode in your Recents screen.
 
 ## Development
 
-```bash
-# Build both Full & Lite Release APKs
-./gradlew assembleRelease
+### Tech Stack
 
-# Run unit tests
-./gradlew testDebugUnitTest
+- **Language & UI**: Kotlin · Jetpack Compose · Material 3
+- **Local Storage**: Room · DataStore
+- **Offline OCR**: RapidOCR (PP-OCRv4)
+
+### Build Locally
+
+```bash
+# Build both Full & Lite Release APKs (falls back to debug signing when keystore.properties is absent)
+./gradlew :app:assembleFullRelease :app:assembleLiteRelease
+
+# Run unit tests for both editions
+./gradlew :app:testFullDebugUnitTest :app:testLiteDebugUnitTest
 ```
 
 See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, and PRs are welcome via [GitHub Issues](https://github.com/MashiroJKB/pickupcode/issues), [CoolApk (Yotsubato)](https://www.coolapk.com/u/10380546), or our [QQ Group (PickupCode)](https://qm.qq.com/q/5JsbrEMlpu).
