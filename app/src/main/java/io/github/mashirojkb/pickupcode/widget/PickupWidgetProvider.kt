@@ -846,7 +846,7 @@ class PickupWidgetProvider : AppWidgetProvider() {
         /**
          * 在挂起协程内安全刷新所有桌面小组件（避免在 IO 协程内嵌套 runBlocking，且不吞掉 CancellationException）
          */
-        suspend fun notifyWidgetDataChangedSuspend(context: Context) {
+        suspend fun notifyWidgetDataChangedSuspend(context: Context) = kotlinx.coroutines.withContext(Dispatchers.IO) {
             try {
                 val appContext = context.applicationContext
                 val manager = AppWidgetManager.getInstance(appContext)

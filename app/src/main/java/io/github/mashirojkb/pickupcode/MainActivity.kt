@@ -25,16 +25,13 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -68,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,7 +95,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -173,6 +171,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
@@ -492,8 +491,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.8" }
-        }.getOrDefault("4.0.8")
+            info.versionName.orEmpty().ifBlank { "4.0.9" }
+        }.getOrDefault("4.0.9")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -1352,32 +1351,50 @@ fun PickupMainApp(
     }
 
     val dialogReducedMotion = rememberReducedMotionEnabled()
-    // 高帧率 120Hz 无过冲物理弹簧：所有状态读取全部延后至 graphicsLayer / drawBehind 绘制阶段，
-    // 确保推入与返回上一级页面期间根树 0 次重组，满帧跟手无 60Hz 掉帧感。
-    val subPageSlideSpring = remember {
-        spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 460f,
-            visibilityThreshold = IntOffset.VisibilityThreshold
-        )
+    // 单一共享 120Hz 临界阻尼物理弹簧进度（0f -> 1f）：
+    // 严格同源驱动一级页视差、压暗遮罩与二级/三级页滑移，消除双独立弹簧失步、硬截断像素跳变与动画收尾微震。
+    val subPageTransitionSpec = remember(dialogReducedMotion) {
+        if (dialogReducedMotion) {
+            tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 460f,
+                visibilityThreshold = 0.0002f
+            )
+        }
     }
-    val subPageParallaxSpring = remember {
-        spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 460f,
-            visibilityThreshold = 0.001f
-        )
-    }
-    val subPageParallaxState = animateFloatAsState(
+    val subPageProgressState = animateFloatAsState(
         targetValue = if (activeSettingsSubPage != null) 1f else 0f,
-        animationSpec = subPageParallaxSpring,
-        label = "settings_subpage_parallax"
+        animationSpec = subPageTransitionSpec,
+        visibilityThreshold = 0.0002f,
+        label = "settings_subpage_progress"
     )
-    val iconPickerParallaxState = animateFloatAsState(
+    val iconPickerProgressState = animateFloatAsState(
         targetValue = if (showAppIconPickerScreen) 1f else 0f,
-        animationSpec = subPageParallaxSpring,
-        label = "icon_picker_parallax"
+        animationSpec = subPageTransitionSpec,
+        visibilityThreshold = 0.0002f,
+        label = "icon_picker_progress"
     )
+    val shouldRenderSettingsSubPage by remember {
+        derivedStateOf {
+            activeSettingsSubPage != null || subPageProgressState.value > 0.0002f
+        }
+    }
+    val shouldRenderIconPicker by remember {
+        derivedStateOf {
+            showAppIconPickerScreen || iconPickerProgressState.value > 0.0002f
+        }
+    }
+    val isSubPageTransitioning by remember {
+        derivedStateOf {
+            val p1 = subPageProgressState.value
+            val p2 = iconPickerProgressState.value
+            (p1 > 0.0002f && p1 < 0.9998f) || (p2 > 0.0002f && p2 < 0.9998f)
+        }
+    }
+    var recordedBackdropVersion by remember { mutableIntStateOf(-1) }
+    var recordedBackdropSize by remember { mutableStateOf(IntSize.Zero) }
 
     CompositionLocalProvider(
         LocalDialogOverlayHost provides dialogOverlayHost,
@@ -1389,13 +1406,13 @@ fun PickupMainApp(
             .fillMaxSize()
             .background(if (isDark) Color.Black else Color(0xFFE5E5EA))
     ) {
-        // 景深承载层：弹窗弹出时做景深微缩 + GPU 模糊；设置二级页推入/返回时纯 GPU 视差左移联动（零重组）
+        // 景深承载层：弹窗弹出时做景深微缩 + GPU 模糊；设置二级页推入/返回时纯 GPU 视差左移联动（零重组、无硬截断）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val parallax = subPageParallaxState.value
-                    translationX = if (!dialogReducedMotion && parallax > 0.001f) {
+                    val parallax = subPageProgressState.value
+                    translationX = if (!dialogReducedMotion) {
                         -size.width * 0.22f * parallax
                     } else {
                         0f
@@ -1420,23 +1437,31 @@ fun PickupMainApp(
                     }
                 }
         ) {
-        // 层级 1：主内容与光影背景录制层（首页与设置平级水平滑动双页，借鉴 Miuix / KernelSU 预热 Pager + 临界阻尼弹簧）
+        // 层级 1：主内容与光影背景录制层（全程统一经 drawLayer(backdropLayer) 合成，过渡期直接复用静态纹理，消除结束帧管线切换微震）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { coords ->
+                    backdropState.hostCoordinates = coords
                     backdropState.hostRootOrigin = coords.positionInRoot()
                 }
                 .drawWithContent {
-                    // 二级页/三级页滑动动画期间跳过重复离屏重录整屏，直接复用已缓存的 backdropLayer，降低一半 GPU 负载保 120Hz 满帧
-                    if (subPageParallaxState.value <= 0.001f && iconPickerParallaxState.value <= 0.001f) {
+                    val versionNow = backdropContentVersion
+                    val currentSize = IntSize(
+                        width = size.width.roundToInt(),
+                        height = size.height.roundToInt()
+                    )
+                    val mustRecord = !isSubPageTransitioning ||
+                        recordedBackdropVersion != versionNow ||
+                        recordedBackdropSize != currentSize
+                    if (mustRecord) {
                         backdropLayer.record {
                             this@drawWithContent.drawContent()
                         }
-                        drawLayer(backdropLayer)
-                    } else {
-                        drawContent()
+                        recordedBackdropVersion = versionNow
+                        recordedBackdropSize = currentSize
                     }
+                    drawLayer(backdropLayer)
                 }
         ) {
             LiquidGlassBackdrop(christmasThemeEnabled = settings.christmasThemeEnabled) {
@@ -1681,67 +1706,54 @@ fun PickupMainApp(
         }
         }
 
-        // 二级页底层柔和压暗遮罩（纯 drawBehind 绘制期读取，动画 120Hz 全程零重组）
+        // 二级页底层柔和压暗遮罩（纯 drawBehind 绘制期读取，与单一共享弹簧严格同步归零）
         val subPageScrimMaxAlpha = if (isDark) 0.28f else 0.14f
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val parallax = subPageParallaxState.value
-                    if (parallax > 0.002f) {
+                    val parallax = subPageProgressState.value
+                    if (parallax > 0.0002f) {
                         drawRect(Color.Black.copy(alpha = subPageScrimMaxAlpha * parallax))
                     }
                 }
         )
 
-        // 层级 2.4：设置二级子页面（120Hz 高刷物理弹簧右滑推入/返回，缓存 lastRenderedSettingsSubPage 保留完整退出动画）
-        AnimatedVisibility(
-            visible = activeSettingsSubPage != null,
-            enter = if (dialogReducedMotion) {
-                fadeIn(animationSpec = tween(durationMillis = 160))
-            } else {
-                slideInHorizontally(
-                    initialOffsetX = { fullWidth -> fullWidth },
-                    animationSpec = subPageSlideSpring
-                )
-            },
-            exit = if (dialogReducedMotion) {
-                fadeOut(animationSpec = tween(durationMillis = 140))
-            } else {
-                slideOutHorizontally(
-                    targetOffsetX = { fullWidth -> fullWidth },
-                    animationSpec = subPageSlideSpring
-                )
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val iconParallax = iconPickerParallaxState.value
-                    translationX = if (!dialogReducedMotion && iconParallax > 0.001f) {
-                        -size.width * 0.22f * iconParallax
-                    } else {
-                        0f
-                    }
-                    val depth = dialogOverlayHost.maxDepthProgress
-                    if (depth > 0.004f) {
-                        if (!dialogReducedMotion) {
-                            val depthScale = 1f - 0.032f * depth
-                            scaleX = depthScale
-                            scaleY = depthScale
+        // 层级 2.4：设置二级子页面（与一级页共用唯一 120Hz 物理弹簧进度，确保同帧落位与屏幕外静默卸载）
+        if (shouldRenderSettingsSubPage) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val subProgress = subPageProgressState.value
+                        val iconProgress = iconPickerProgressState.value
+                        if (dialogReducedMotion) {
+                            alpha = subProgress
+                            translationX = 0f
+                        } else {
+                            alpha = 1f
+                            translationX = size.width * (1f - subProgress) - size.width * 0.22f * iconProgress
                         }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val blurPx = (9f * density * depth).coerceAtLeast(0.5f)
-                            renderEffect = AndroidRenderEffect.createBlurEffect(
-                                blurPx,
-                                blurPx,
-                                AndroidShader.TileMode.CLAMP
-                            ).asComposeRenderEffect()
+                        val depth = dialogOverlayHost.maxDepthProgress
+                        if (depth > 0.004f) {
+                            if (!dialogReducedMotion) {
+                                val depthScale = 1f - 0.032f * depth
+                                scaleX = depthScale
+                                scaleY = depthScale
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                val blurPx = (9f * density * depth).coerceAtLeast(0.5f)
+                                renderEffect = AndroidRenderEffect.createBlurEffect(
+                                    blurPx,
+                                    blurPx,
+                                    AndroidShader.TileMode.CLAMP
+                                ).asComposeRenderEffect()
+                            }
+                        } else {
+                            renderEffect = null
                         }
-                    } else {
-                        renderEffect = null
                     }
-                }
-        ) {
+            ) {
             val currentSubPage = lastRenderedSettingsSubPage
             when (currentSubPage) {
                 SettingsSubPage.APPEARANCE -> {
@@ -1935,61 +1947,54 @@ fun PickupMainApp(
                 }
                 null -> Unit
             }
+            }
         }
 
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val parallax = iconPickerParallaxState.value
-                    if (parallax > 0.002f) {
+                    val parallax = iconPickerProgressState.value
+                    if (parallax > 0.0002f) {
                         drawRect(Color.Black.copy(alpha = subPageScrimMaxAlpha * parallax))
                     }
                 }
         )
 
-        // 层级 2.5：应用图标分类挑选全屏二级页（120Hz 高刷物理弹簧右滑进出与零重组视差过渡）
-        AnimatedVisibility(
-            visible = showAppIconPickerScreen,
-            enter = if (dialogReducedMotion) {
-                fadeIn(animationSpec = tween(durationMillis = 160))
-            } else {
-                slideInHorizontally(
-                    initialOffsetX = { fullWidth -> fullWidth },
-                    animationSpec = subPageSlideSpring
-                )
-            },
-            exit = if (dialogReducedMotion) {
-                fadeOut(animationSpec = tween(durationMillis = 140))
-            } else {
-                slideOutHorizontally(
-                    targetOffsetX = { fullWidth -> fullWidth },
-                    animationSpec = subPageSlideSpring
-                )
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val depth = dialogOverlayHost.maxDepthProgress
-                    if (depth > 0.004f) {
-                        if (!dialogReducedMotion) {
-                            val depthScale = 1f - 0.032f * depth
-                            scaleX = depthScale
-                            scaleY = depthScale
+        // 层级 2.5：应用图标分类挑选全屏三级页（与二级页共用唯一 120Hz 物理弹簧进度，零失步微震）
+        if (shouldRenderIconPicker) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val iconProgress = iconPickerProgressState.value
+                        if (dialogReducedMotion) {
+                            alpha = iconProgress
+                            translationX = 0f
+                        } else {
+                            alpha = 1f
+                            translationX = size.width * (1f - iconProgress)
                         }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            val blurPx = (9f * density * depth).coerceAtLeast(0.5f)
-                            renderEffect = AndroidRenderEffect.createBlurEffect(
-                                blurPx,
-                                blurPx,
-                                AndroidShader.TileMode.CLAMP
-                            ).asComposeRenderEffect()
+                        val depth = dialogOverlayHost.maxDepthProgress
+                        if (depth > 0.004f) {
+                            if (!dialogReducedMotion) {
+                                val depthScale = 1f - 0.032f * depth
+                                scaleX = depthScale
+                                scaleY = depthScale
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                val blurPx = (9f * density * depth).coerceAtLeast(0.5f)
+                                renderEffect = AndroidRenderEffect.createBlurEffect(
+                                    blurPx,
+                                    blurPx,
+                                    AndroidShader.TileMode.CLAMP
+                                ).asComposeRenderEffect()
+                            }
+                        } else {
+                            renderEffect = null
                         }
-                    } else {
-                        renderEffect = null
                     }
-                }
-        ) {
+            ) {
             AppIconPickerScreen(
                 activeStyle = activeAppIconStyle,
                 dailyRandomEnabled = settings.dailyRandomAppIcon,
@@ -2008,6 +2013,7 @@ fun PickupMainApp(
                 },
                 onBack = { showAppIconPickerScreen = false }
             )
+            }
         }
 
         // 系统分享截图直出识别时的顶部轻量状态胶囊（仅在未打开添加弹窗时显示）
@@ -2201,6 +2207,54 @@ fun PickupMainApp(
                             }
                         }.onFailure { err ->
                             viewModel.showToast("恢复失败：${err.message ?: "已保留原数据"}")
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    // 4.55 启动中断恢复失败保护弹窗：暂停新写入，提供重试恢复、导出当前备份与放弃旧快照继续三个安全出口
+    val pickupApp = context.applicationContext as PickupApplication
+    val startupRecoveryReport by pickupApp.startupRecoveryState.collectAsStateWithLifecycle()
+    var isHandlingStartupRecovery by remember { mutableStateOf(false) }
+    if (startupRecoveryReport.status == io.github.mashirojkb.pickupcode.data.backup.StartupRecoveryStatus.FAILED_LOCKED) {
+        io.github.mashirojkb.pickupcode.ui.components.StartupRecoveryBlockedDialog(
+            isBusy = isHandlingStartupRecovery,
+            onRetryRecovery = {
+                if (isHandlingStartupRecovery) return@StartupRecoveryBlockedDialog
+                isHandlingStartupRecovery = true
+                pickupApp.appScope.launch {
+                    val report = pickupApp.retryStartupRecovery()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        isHandlingStartupRecovery = false
+                        when (report.status) {
+                            io.github.mashirojkb.pickupcode.data.backup.StartupRecoveryStatus.RECOVERED ->
+                                viewModel.showToast("已完成中断恢复")
+                            io.github.mashirojkb.pickupcode.data.backup.StartupRecoveryStatus.IDLE ->
+                                viewModel.showToast("已恢复正常使用")
+                            io.github.mashirojkb.pickupcode.data.backup.StartupRecoveryStatus.FAILED_LOCKED ->
+                                viewModel.showToast("重试恢复失败：${report.errorReason ?: "请先导出当前备份"}")
+                        }
+                    }
+                }
+            },
+            onExportCurrentBackup = {
+                if (!isHandlingStartupRecovery) {
+                    exportBackupLauncher.launch(LocalBackupManager.defaultBackupFileName())
+                }
+            },
+            onAbandonSnapshot = {
+                if (isHandlingStartupRecovery) return@StartupRecoveryBlockedDialog
+                isHandlingStartupRecovery = true
+                pickupApp.appScope.launch {
+                    val res = pickupApp.abandonPendingRecovery()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        isHandlingStartupRecovery = false
+                        res.onSuccess {
+                            viewModel.showToast("已放弃旧快照并恢复正常使用")
+                        }.onFailure { err ->
+                            viewModel.showToast("操作失败：${err.message ?: "请检查存储权限"}")
                         }
                     }
                 }

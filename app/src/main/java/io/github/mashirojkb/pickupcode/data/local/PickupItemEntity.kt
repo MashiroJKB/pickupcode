@@ -88,9 +88,9 @@ data class PickupItemEntity(
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis(),
 
-    /** 最后更新时间戳 */
+    /** 最后更新时间戳（默认与 createdAt 一致，避免历史测试/新建记录出现 updatedAt 远超 createdAt 的时间漂移） */
     @ColumnInfo(name = "updated_at")
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = createdAt
 ) {
     companion object {
         const val SOURCE_SMS = "SMS"

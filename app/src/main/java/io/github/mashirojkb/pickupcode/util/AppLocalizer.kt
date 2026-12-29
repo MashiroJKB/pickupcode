@@ -730,6 +730,8 @@ object AppLocalizer {
         "直达快手小店我的订单" to "Open Kuaishou Shop orders",
         "美团订单" to "Meituan Orders",
         "直达美团订单中心" to "Open Meituan order center",
+        "阿里巴巴待收货" to "Alibaba Receiving",
+        "直达阿里巴巴待收货订单" to "Open Alibaba receiving orders",
 
         // 设置一级页
         "短信读取权限未开启" to "SMS Permission Disabled",
@@ -1270,6 +1272,7 @@ object AppLocalizer {
         "未检测到哔哩哔哩客户端" to "Bilibili app not installed",
         "未检测到快手或快手极速版" to "Kuaishou app not installed",
         "未检测到美团客户端" to "Meituan app not installed",
+        "未检测到阿里巴巴客户端" to "Alibaba app not installed",
 
         // 受限设置与首次引导补全
         "限制" to "Restricted",
@@ -1521,7 +1524,17 @@ object AppLocalizer {
         "未检测到可用应用，已复制加群链接" to "No app available; group link copied",
         "快递房即将打烊" to "Station Closing Soon",
         "快递房打烊前提醒" to "Station Closing Reminders",
-        "在快递房打烊前提醒尚未取出的待取包裹" to "Remind pending parcels before station closing time"
+        "在快递房打烊前提醒尚未取出的待取包裹" to "Remind pending parcels before station closing time",
+        "待恢复的备份快照" to "Pending Backup Recovery",
+        "检测到上次恢复未完整结束，已暂停新写入以防覆盖数据。请先重试恢复，或导出当前备份后再决定是否放弃旧快照。" to "An interrupted restore was detected. New writes are paused to protect your data. Retry recovery, export a backup first, or discard the old snapshot.",
+        "重试恢复" to "Retry Recovery",
+        "正在处理..." to "Processing...",
+        "导出当前备份" to "Export Current Backup",
+        "放弃旧快照继续" to "Discard Snapshot & Continue",
+        "已完成中断恢复" to "Interrupted restore recovered",
+        "已恢复正常使用" to "Normal access restored",
+        "已放弃旧快照并恢复正常使用" to "Old snapshot discarded; normal access restored",
+        "扫描未完整完成" to "Scan Incomplete"
     )
 
     private val EN_PATTERNS: List<Pair<Regex, (MatchResult) -> String>> = listOf(

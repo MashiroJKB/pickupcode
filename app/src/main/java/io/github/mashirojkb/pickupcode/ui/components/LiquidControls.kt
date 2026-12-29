@@ -838,6 +838,7 @@ fun AppleLinearProgressBar(
                 visibilityThreshold = 0.001f
             )
         },
+        visibilityThreshold = 0.001f,
         label = "apple_linear_progress_fraction"
     )
 

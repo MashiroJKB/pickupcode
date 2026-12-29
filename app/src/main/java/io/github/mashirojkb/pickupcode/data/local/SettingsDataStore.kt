@@ -16,6 +16,7 @@ import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.util.AppLanguage
 import io.github.mashirojkb.pickupcode.util.AppLocalizer
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -171,6 +172,7 @@ data class AppSettings(
     val showBilibiliIdentityBanner: Boolean = false,
     val showKuaishouIdentityBanner: Boolean = false,
     val showMeituanIdentityBanner: Boolean = false,
+    val showAlibaba1688IdentityBanner: Boolean = false,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     val enableStationCollapse: Boolean = true,
@@ -229,6 +231,7 @@ data class AppSettings(
         IdentityCodeType.BILIBILI -> showBilibiliIdentityBanner
         IdentityCodeType.KUAISHOU -> showKuaishouIdentityBanner
         IdentityCodeType.MEITUAN -> showMeituanIdentityBanner
+        IdentityCodeType.ALIBABA_1688 -> showAlibaba1688IdentityBanner
     }
 
     fun enabledIdentityTypes(): List<IdentityCodeType> =
@@ -272,6 +275,7 @@ class SettingsDataStore(private val context: Context) {
         val showBilibili = prefs[KEY_SHOW_BILIBILI_IDENTITY] ?: false
         val showKuaishou = prefs[KEY_SHOW_KUAISHOU_IDENTITY] ?: false
         val showMeituan = prefs[KEY_SHOW_MEITUAN_IDENTITY] ?: false
+        val showAlibaba1688 = prefs[KEY_SHOW_ALIBABA_1688_IDENTITY] ?: false
         val identityCodeOrder = parseIdentityCodeOrder(prefs[KEY_IDENTITY_CODE_ORDER])
         val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
         val enableStationCollapse = prefs[KEY_ENABLE_STATION_COLLAPSE] ?: true
@@ -344,6 +348,7 @@ class SettingsDataStore(private val context: Context) {
             showBilibiliIdentityBanner = showBilibili,
             showKuaishouIdentityBanner = showKuaishou,
             showMeituanIdentityBanner = showMeituan,
+            showAlibaba1688IdentityBanner = showAlibaba1688,
             identityCodeOrder = identityCodeOrder,
             pickupSortMode = pickupSortMode,
             enableStationCollapse = enableStationCollapse,
@@ -675,6 +680,30 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setAppShortcutIds(ids: List<String>) {
         context.dataStore.edit { prefs ->
             prefs[KEY_APP_SHORTCUT_IDS] = serializeAppShortcutIds(ids)
+        }
+    }
+
+    suspend fun captureRawPreferencesSnapshot(): Preferences =
+        context.dataStore.data.first()
+
+    suspend fun restoreRawPreferencesSnapshot(snapshot: Preferences) {
+        context.dataStore.edit { prefs ->
+            prefs.clear()
+            snapshot.asMap().forEach { (key, value) ->
+                @Suppress("UNCHECKED_CAST")
+                prefs[key as Preferences.Key<Any>] = value
+            }
+        }
+        val restoredLang = AppLanguage.fromKey(snapshot[KEY_APP_LANGUAGE])
+        AppLocalizer.saveCachedLanguage(context, restoredLang)
+    }
+
+    suspend fun isV409DataRepairApplied(): Boolean =
+        context.dataStore.data.first()[KEY_V409_DATA_REPAIR_APPLIED] == true
+
+    suspend fun markV409DataRepairApplied() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_V409_DATA_REPAIR_APPLIED] = true
         }
     }
 
@@ -1173,6 +1202,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_BILIBILI_IDENTITY = booleanPreferencesKey("show_bilibili_identity_banner")
         private val KEY_SHOW_KUAISHOU_IDENTITY = booleanPreferencesKey("show_kuaishou_identity_banner")
         private val KEY_SHOW_MEITUAN_IDENTITY = booleanPreferencesKey("show_meituan_identity_banner")
+        private val KEY_SHOW_ALIBABA_1688_IDENTITY = booleanPreferencesKey("show_alibaba_1688_identity_banner")
 
         private fun identityBannerPrefKey(type: IdentityCodeType): Preferences.Key<Boolean> = when (type) {
             IdentityCodeType.CAINIAO_APP -> KEY_SHOW_CAINIAO_APP_IDENTITY
@@ -1191,6 +1221,7 @@ class SettingsDataStore(private val context: Context) {
             IdentityCodeType.BILIBILI -> KEY_SHOW_BILIBILI_IDENTITY
             IdentityCodeType.KUAISHOU -> KEY_SHOW_KUAISHOU_IDENTITY
             IdentityCodeType.MEITUAN -> KEY_SHOW_MEITUAN_IDENTITY
+            IdentityCodeType.ALIBABA_1688 -> KEY_SHOW_ALIBABA_1688_IDENTITY
         }
         private val KEY_IDENTITY_CODE_ORDER = stringPreferencesKey("identity_code_order_v1")
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
@@ -1204,6 +1235,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_DAILY_RANDOM_APP_ICON = booleanPreferencesKey("daily_random_app_icon_v1")
         private val KEY_LAST_DAILY_ICON_ROTATE_DATE = stringPreferencesKey("last_daily_icon_rotate_date_v1")
         private val KEY_DAILY_ICON_SHUFFLE_QUEUE = stringPreferencesKey("daily_icon_shuffle_queue_v1")
+        private val KEY_V409_DATA_REPAIR_APPLIED = booleanPreferencesKey("v409_data_repair_applied_v1")
         private val KEY_LIVE_UPDATE_ENABLED = booleanPreferencesKey("live_update_enabled_v1")
         private val KEY_LIVE_UPDATE_MODE = stringPreferencesKey("live_update_mode_v1")
         private val KEY_LIVE_UPDATE_START_MINUTE = intPreferencesKey("live_update_start_minute_v1")

@@ -675,12 +675,12 @@ object PickupLiveUpdateManager {
         context: Context,
         @Suppress("UNUSED_PARAMETER") newParcelArrived: Boolean = false,
         nowMillis: Long = System.currentTimeMillis()
-    ) {
+    ) = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val app = appContext as? PickupApplication ?: return
+        val app = appContext as? PickupApplication ?: return@withContext
         ensureNotificationChannel(appContext)
 
-        val settings = runCatching { app.settingsDataStore.settingsFlow.first() }.getOrNull() ?: return
+        val settings = runCatching { app.settingsDataStore.settingsFlow.first() }.getOrNull() ?: return@withContext
         val pendingItems = runCatching { app.database.pickupDao().getPendingItemsSnapshot() }.getOrDefault(emptyList())
 
         scheduleNextAlarms(appContext, settings, nowMillis)
@@ -690,7 +690,7 @@ object PickupLiveUpdateManager {
             if (settings.liveUpdateManualPinned) {
                 app.settingsDataStore.setLiveUpdateManualPinned(false)
             }
-            return
+            return@withContext
         }
 
         val shouldShow = shouldShowLiveUpdate(
@@ -700,7 +700,7 @@ object PickupLiveUpdateManager {
         )
         if (!shouldShow || !hasPostNotificationsPermission(appContext)) {
             cancelLiveUpdate(appContext)
-            return
+            return@withContext
         }
 
         val summary = formatLiveUpdateSummary(
@@ -710,7 +710,7 @@ object PickupLiveUpdateManager {
             nowMillis = nowMillis
         ) ?: run {
             cancelLiveUpdate(appContext)
-            return
+            return@withContext
         }
         postLiveUpdateNotification(
             context = appContext,

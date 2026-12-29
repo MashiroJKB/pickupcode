@@ -35,6 +35,7 @@
         <package android:name="com.smile.gifmaker" />
         <package android:name="com.kuaishou.nebula" />
         <package android:name="com.sankuai.meituan" />
+        <package android:name="com.alibaba.wireless" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="tbopen" />
@@ -82,6 +83,10 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="imeituan" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="wireless1688" />
         </intent>
     </queries>
 

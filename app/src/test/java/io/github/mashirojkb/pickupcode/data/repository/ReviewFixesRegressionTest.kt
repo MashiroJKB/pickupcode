@@ -920,6 +920,187 @@ class ReviewFixesRegressionTest {
         assertEquals(listOf("recovery", "write"), order)
     }
 
+    @Test
+    fun v409PromotionTransactionAtomicityAndIncludeDismissedSecondaryTombstoneRetention() = runBlocking {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+
+        val now = 1_760_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val sevenDaysCutoff = now - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val settings = AppSettings(stationRules = listOf(StationRule(1, "1号房", listOf("1号房"))))
+        val t8 = now - 8L * dayMs
+        val t6 = now - 6L * dayMs
+        val arrivalSms = "【1号房】您的包裹已到1号房，取件码6-1-4091"
+        val reminderSms = "【1号房】温馨提醒：凭取件码6-1-4091尽快取件"
+
+        // 1. 事务失败回滚：模拟真实 Room 事务（异常时回滚 dao 内所有变更），升级失败后绝不残留孤立永久墓碑，重试可成功升级为待取
+        val dao = InMemoryPickupDao()
+        var failNextUpdate = false
+        val transactionalDao = object : InMemoryPickupDao() {
+            override suspend fun update(item: PickupItemEntity) {
+                if (failNextUpdate) throw IllegalStateException("simulated update failure")
+                super.update(item)
+            }
+        }
+        val repoTx = PickupRepository(
+            pickupDao = transactionalDao,
+            settingsDataStore = dummySettings,
+            runInDbTransaction = { block -> transactionalDao.runAtomicTransaction(block) }
+        )
+        repoTx.ingestHistoryScanMessage(arrivalSms, "1069", t8, sevenDaysCutoff, now, settings, false)
+        assertEquals(1, transactionalDao.getPickedUpItemsSnapshot().size)
+
+        failNextUpdate = true
+        val err = runCatching {
+            repoTx.ingestHistoryScanMessage(reminderSms, "1069", t6, sevenDaysCutoff, now, settings, false)
+        }.exceptionOrNull()
+        assertNotNull(err)
+        val reminderFp = ProcessedSourceEntity.computeParcelSourceFingerprint(reminderSms, t6, "6-1-4091")
+        assertEquals("更新失败回滚后不得残留第二来源孤立墓碑", null, transactionalDao.findProcessedSource(reminderFp))
+        assertEquals(1, transactionalDao.getPickedUpItemsSnapshot().size)
+
+        // 故障恢复后默认重扫（includeDismissed = false）能成功升级为 1 条待取
+        failNextUpdate = false
+        val retry = repoTx.ingestHistoryScanMessage(reminderSms, "1069", t6, sevenDaysCutoff, now, settings, false)
+        assertEquals(1, retry.addedPendingCount)
+        assertEquals(1, transactionalDao.getPendingItemsSnapshot().size)
+        assertEquals(0, transactionalDao.getPickedUpItemsSnapshot().size)
+
+        // 2. includeDismissed = true 升级旧推定归档时，第二来源防复活墓碑不得被误删
+        val repo2 = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
+        repo2.ingestHistoryScanMessage(arrivalSms, "1069", t8, sevenDaysCutoff, now, settings, false)
+        // 预先写入第二来源的旧墓碑，再以 includeDismissed = true 扫描第二来源催取短信
+        dao.insertProcessedSource(
+            ProcessedSourceEntity(
+                fingerprint = reminderFp,
+                kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+                createdAt = t6,
+                expiresAt = ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT
+            )
+        )
+        val promoted = repo2.ingestHistoryScanMessage(reminderSms, "1069", t6, sevenDaysCutoff, now, settings, true)
+        assertEquals(1, promoted.addedPendingCount)
+        assertNotNull("作为第二来源合并升级时必须保留防复活墓碑", dao.findProcessedSource(reminderFp))
+
+        // 删除该待取后，常规重扫（includeDismissed = false）绝不会因第二来源短信复活
+        val pendingId = dao.getPendingItemsSnapshot().single().id
+        repo2.deleteItem(pendingId)
+        val afterDelete = repo2.ingestHistoryScanMessage(reminderSms, "1069", t6, sevenDaysCutoff, now, settings, false)
+        assertEquals(0, afterDelete.addedPendingCount)
+        assertTrue(dao.getAllItemsSnapshot().isEmpty())
+    }
+
+    @Test
+    fun v409PromotionOfLegacyAutoArchiveDoesNotSubtractNewBatchHistoryCount() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val repo = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
+
+        val now = 1_760_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val sevenDaysCutoff = now - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val settings = AppSettings(stationRules = listOf(StationRule(1, "1号房", listOf("1号房"))))
+
+        // 预存一条上一批次已经归档的 8 天前记录 A
+        val t8 = now - 8L * dayMs
+        val smsA = "【1号房】您的包裹已到1号房，取件码5-5-1111"
+        dao.insert(
+            PickupItemEntity(
+                code = "5-5-1111",
+                normalizedCode = "5-5-1111",
+                stationNumber = 1,
+                rawMessage = smsA,
+                source = PickupItemEntity.SOURCE_SMS,
+                originalCode = "5-5-1111",
+                sourceFingerprint = ProcessedSourceEntity.computeParcelSourceFingerprint(smsA, t8, "5-5-1111"),
+                isPickedUp = true,
+                pickedUpAt = t8,
+                isAutoArchived = true,
+                createdAt = t8,
+                updatedAt = t8
+            )
+        )
+
+        // 本批次输入：1 条 10 天前新历史短信 B + 1 条 5 天前催取短信（命中旧归档 A）
+        val result = repo.scanAllTimeMessagesBatch(
+            messages = listOf(
+                HistoryScanRawMessage("【1号房】您的包裹已到1号房，取件码9-9-2222", "1069", now - 10L * dayMs),
+                HistoryScanRawMessage("【1号房】催取提醒：取件码5-5-1111请尽快领取", "1069", now - 5L * dayMs)
+            ),
+            sevenDaysCutoff = sevenDaysCutoff,
+            now = now,
+            settingsSnapshot = settings,
+            includeDismissed = false
+        )
+        assertEquals("升级旧批次归档记录不得误扣本批新增的历史件 B", 1, result.addedHistoryCount)
+        assertEquals(1, result.addedPendingCount)
+        assertEquals(1, dao.getPickedUpItemsSnapshot().size)
+        assertEquals(1, dao.getPendingItemsSnapshot().size)
+    }
+
+    @Test
+    fun v409ThreeChainedMessagesAcrossSevenDaysYieldIdenticalPendingItemInAnyOrder() = runBlocking {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+
+        val now = 1_760_000_000_000L
+        val dayMs = 24L * 60L * 60L * 1000L
+        val sevenDaysCutoff = now - PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
+        val settings = AppSettings(stationRules = listOf(StationRule(1, "1号房", listOf("1号房"))))
+
+        val m8 = HistoryScanRawMessage("【1号房】您的包裹已到1号房，取件码2-3-8888", "1069", now - 8L * dayMs)
+        val m6 = HistoryScanRawMessage("【1号房】提醒：取件码2-3-8888待取", "1069", now - 6L * dayMs)
+        val m0 = HistoryScanRawMessage("【1号房】再次提醒：取件码2-3-8888即将超期", "1069", now - 1_000L)
+
+        val orders = listOf(
+            "ascending" to listOf(m8, m6, m0),
+            "descending" to listOf(m0, m6, m8),
+            "realtime-then-scan" to listOf(m0, m8, m6)
+        )
+        for ((label, sequence) in orders) {
+            val dao = InMemoryPickupDao()
+            val repo = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
+            repo.scanAllTimeMessagesBatch(
+                messages = sequence,
+                sevenDaysCutoff = sevenDaysCutoff,
+                now = now,
+                settingsSnapshot = settings,
+                includeDismissed = false
+            )
+            assertEquals("[$label] 应合并为唯一 1 条待取", 1, dao.getPendingItemsSnapshot().size)
+            assertEquals("[$label] 不应残留多余历史记录", 0, dao.getPickedUpItemsSnapshot().size)
+            assertEquals("[$label] 应保留首次到件时间", m8.messageTimestamp, dao.getPendingItemsSnapshot().single().createdAt)
+        }
+    }
+
+    @Test
+    fun v409WriteLockBlocksMutationsWhileAllowingReadOnlyBackupExport() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        val repo = PickupRepository(
+            pickupDao = dao,
+            settingsDataStore = dummySettings,
+            ensureWriteAllowed = {
+                throw io.github.mashirojkb.pickupcode.data.backup.RecoveryWriteBlockedException("locked")
+            }
+        )
+
+        val writeErr = runCatching {
+            repo.addManualPickupCode("1-2-3456", 1, "禁止写入")
+        }.exceptionOrNull()
+        assertTrue(writeErr is io.github.mashirojkb.pickupcode.data.backup.RecoveryWriteBlockedException)
+
+        val exportReadResult = repo.withReadLockAllowingRecoveryLocked { "export-ok" }
+        assertEquals("export-ok", exportReadResult)
+    }
+
     private fun resolveProjectFile(relativeFromRepoRoot: String): File {
         val direct = File(relativeFromRepoRoot)
         if (direct.exists()) return direct
@@ -933,6 +1114,23 @@ class ReviewFixesRegressionTest {
         private val items = LinkedHashMap<Long, PickupItemEntity>()
         private val sources = LinkedHashMap<String, ProcessedSourceEntity>()
         private val flow = MutableStateFlow<List<PickupItemEntity>>(emptyList())
+
+        suspend fun runAtomicTransaction(block: suspend () -> Unit) {
+            val savedItems = LinkedHashMap(items)
+            val savedSources = LinkedHashMap(sources)
+            val savedNextId = nextId
+            try {
+                block()
+            } catch (t: Throwable) {
+                items.clear()
+                items.putAll(savedItems)
+                sources.clear()
+                sources.putAll(savedSources)
+                nextId = savedNextId
+                syncFlow()
+                throw t
+            }
+        }
 
         private fun syncFlow() {
             flow.value = items.values.sortedWith(compareByDescending<PickupItemEntity> { it.createdAt }.thenByDescending { it.id })
@@ -949,7 +1147,10 @@ class ReviewFixesRegressionTest {
 
         override suspend fun findRecentByCode(normalizedCode: String, sinceTimestamp: Long): List<PickupItemEntity> =
             items.values
-                .filter { it.normalizedCode == normalizedCode && it.createdAt >= sinceTimestamp }
+                .filter {
+                    it.normalizedCode == normalizedCode &&
+                        (it.createdAt >= sinceTimestamp || (!it.isPickedUp && it.updatedAt >= sinceTimestamp))
+                }
                 .sortedByDescending { it.createdAt }
 
         override suspend fun findByCodeInWindow(
@@ -958,7 +1159,12 @@ class ReviewFixesRegressionTest {
             maxTimestamp: Long
         ): List<PickupItemEntity> =
             items.values
-                .filter { it.normalizedCode == normalizedCode && it.createdAt in minTimestamp..maxTimestamp }
+                .filter {
+                    it.normalizedCode == normalizedCode && (
+                        it.createdAt in minTimestamp..maxTimestamp ||
+                            (!it.isPickedUp && it.updatedAt in minTimestamp..maxTimestamp)
+                        )
+                }
                 .sortedByDescending { it.createdAt }
 
         override suspend fun insert(item: PickupItemEntity): Long {
@@ -1050,6 +1256,40 @@ class ReviewFixesRegressionTest {
             val size = sources.size
             sources.clear()
             return size
+        }
+
+        override suspend fun extendDismissedParcelTombstonesToPermanent(
+            kind: String,
+            permanentExpiresAt: Long
+        ): Int {
+            var count = 0
+            sources.entries.forEach { entry ->
+                if (entry.value.kind == kind && entry.value.expiresAt < permanentExpiresAt) {
+                    entry.setValue(entry.value.copy(expiresAt = permanentExpiresAt))
+                    count++
+                }
+            }
+            return count
+        }
+
+        override suspend fun markLegacyAutoArchivedSmsItems(smsSource: String): Int {
+            var count = 0
+            items.entries.forEach { entry ->
+                val v = entry.value
+                if (v.source == smsSource &&
+                    v.isPickedUp &&
+                    !v.isAutoArchived &&
+                    v.pickedUpAt != null &&
+                    v.createdAt > 0L &&
+                    v.pickedUpAt == v.createdAt &&
+                    v.updatedAt == v.createdAt
+                ) {
+                    entry.setValue(v.copy(isAutoArchived = true))
+                    count++
+                }
+            }
+            if (count > 0) syncFlow()
+            return count
         }
     }
 }

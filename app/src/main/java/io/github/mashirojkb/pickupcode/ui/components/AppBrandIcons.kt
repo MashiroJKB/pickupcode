@@ -100,6 +100,7 @@ internal fun brandDrawableRes(type: IdentityCodeType): Int = when (type) {
     IdentityCodeType.BILIBILI -> R.drawable.ic_brand_bilibili
     IdentityCodeType.KUAISHOU -> R.drawable.ic_brand_kuaishou
     IdentityCodeType.MEITUAN -> R.drawable.ic_brand_meituan
+    IdentityCodeType.ALIBABA_1688 -> R.drawable.ic_brand_alibaba_1688
 }
 
 /**

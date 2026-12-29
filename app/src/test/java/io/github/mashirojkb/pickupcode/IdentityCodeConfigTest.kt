@@ -63,7 +63,7 @@ class IdentityCodeConfigTest {
 
     @Test
     fun `maintains exact platform ordering and unified vector barcode corner badge mapping`() {
-        assertEquals(16, IdentityCodeType.entries.size)
+        assertEquals(17, IdentityCodeType.entries.size)
         assertEquals(
             listOf(
                 IdentityCodeType.CAINIAO_APP,
@@ -81,7 +81,8 @@ class IdentityCodeConfigTest {
                 IdentityCodeType.VIPSHOP,
                 IdentityCodeType.BILIBILI,
                 IdentityCodeType.KUAISHOU,
-                IdentityCodeType.MEITUAN
+                IdentityCodeType.MEITUAN,
+                IdentityCodeType.ALIBABA_1688
             ),
             IdentityCodeType.entries
         )
@@ -101,7 +102,13 @@ class IdentityCodeConfigTest {
         assertEquals("B站会员购", IdentityCodeType.BILIBILI.title)
         assertEquals("快手小店", IdentityCodeType.KUAISHOU.title)
         assertEquals("美团订单", IdentityCodeType.MEITUAN.title)
+        assertEquals("阿里巴巴待收货", IdentityCodeType.ALIBABA_1688.title)
         assertEquals("com.cainiao.wireless", TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE)
+        assertEquals("com.alibaba.wireless", TaobaoDeepLinkLauncher.ALIBABA_1688_PACKAGE)
+        assertEquals(
+            "wireless1688://ma.m.1688.com/fromwap?tonative=https%3A%2F%2Ftrade2.m.1688.com%2Fpage%2FbuyerOrderList.html%3Fstatus%3Dwaitbuyerreceive",
+            TaobaoDeepLinkLauncher.ALIBABA_1688_ORDER_DEEPLINK
+        )
         assertEquals(
             "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE",
             TaobaoDeepLinkLauncher.PINDUODUO_ID_CODE_DEEPLINK

@@ -252,10 +252,21 @@ try {
         }
     }
 
-    # 检查远端是否已存在同名 Release（若已存在则立即中止，防止移动任何标签）
+    # 预检 GitHub CLI 认证与仓库连通性，避免网络/认证错误被误判为 Release 不存在
+    $ghAuthRes = Invoke-NativeCapture -FilePath $GhExe -ArgumentList @("auth", "status")
+    if ($ghAuthRes.ExitCode -ne 0) {
+        throw "GitHub CLI 认证或网络不可用，已中止发布 (exit $($ghAuthRes.ExitCode)):`n$($ghAuthRes.Output -join "`n")"
+    }
+
+    # 严格检查远端是否已存在同名 Release：仅当明确返回 release not found 时才允许继续，
+    # 其他错误（认证、网络、限流、权限）一律在动任何 Git 分支/标签前立即中止
     $existingRelease = Invoke-NativeCapture -FilePath $GhExe -ArgumentList @("release", "view", $Tag, "--json", "tagName")
     if ($existingRelease.ExitCode -eq 0) {
         throw "远端 GitHub Release $Tag 已存在！请升级版本号后重新发布，严禁覆盖既有 Release。"
+    }
+    $releaseErrText = ($existingRelease.Output -join "`n")
+    if ($releaseErrText -notmatch "(?i)release\s+not\s+found") {
+        throw "查询远端 Release $Tag 失败（非 release not found），已中止以防误移标签 (exit $($existingRelease.ExitCode)):`n$releaseErrText"
     }
 
     # 检查本地与远端标签是否指向其他提交
@@ -271,7 +282,14 @@ try {
     }
     $remoteTagLine = $remoteTagRes.Output | Where-Object { $_ -match "^[0-9a-f]{40}\s+refs/tags/$([Regex]::Escape($Tag))$" } | Select-Object -First 1
     $remoteTagSha = if ($remoteTagLine) { ($remoteTagLine -split "\s+")[0] } else { "" }
-    if ($remoteTagSha -and $remoteTagSha -ne $headSha -and -not $ForceTag) {
+    if ($SkipPush) {
+        if (-not $remoteTagSha) {
+            throw "-SkipPush 模式下要求远端已存在标签 $Tag 且指向当前 HEAD ($headSha)"
+        }
+        if ($remoteTagSha -ne $headSha) {
+            throw "-SkipPush 模式下远端标签 $Tag 指向不同提交 ($remoteTagSha != $headSha)，已中止"
+        }
+    } elseif ($remoteTagSha -and $remoteTagSha -ne $headSha -and -not $ForceTag) {
         throw "远端标签 $Tag 已指向不同提交 ($remoteTagSha != $headSha)，已中止（显式传入 -ForceTag 才允许覆写）"
     }
     if ($remoteTagSha -eq $headSha) {
@@ -320,6 +338,12 @@ try {
         }
     }
 
+    # 6. 最终发布包全量校验（证书、合并清单零 INTERNET 权限、版本号、渠道区分）
+    Write-Host "==> 核验最终 Full & Lite 安装包（签名 / 合并权限 / 版本号 / 渠道）..." -ForegroundColor Cyan
+    Verify-ReleaseApk -ApkSignerPath $ApkSigner -Aapt2Path $Aapt2 -ApkPath $rootFullApk -ExpectedVersionName $Version -ExpectedVersionCode $ExpectedVersionCode -ExpectedEdition "full"
+    Verify-ReleaseApk -ApkSignerPath $ApkSigner -Aapt2Path $Aapt2 -ApkPath $rootLiteApk -ExpectedVersionName $Version -ExpectedVersionCode $ExpectedVersionCode -ExpectedEdition "lite"
+
+    # 仅在双包全量二进制校验全部通过后，再将完整版 APK 复制到外部导出目录
     if ($ResolvedExportDir -and -not $DryRun -and (Test-Path $rootFullApk)) {
         if (-not (Test-Path $ResolvedExportDir)) {
             New-Item -ItemType Directory -Force -Path $ResolvedExportDir | Out-Null
@@ -327,11 +351,6 @@ try {
         Copy-Item $rootFullApk (Join-Path $ResolvedExportDir "取件码-$Tag.apk") -Force
         Write-Host "==> 已同步完整版 APK 到导出目录: $ResolvedExportDir" -ForegroundColor DarkGray
     }
-
-    # 6. 最终发布包全量校验（证书、合并清单零 INTERNET 权限、版本号、渠道区分）
-    Write-Host "==> 核验最终 Full & Lite 安装包（签名 / 合并权限 / 版本号 / 渠道）..." -ForegroundColor Cyan
-    Verify-ReleaseApk -ApkSignerPath $ApkSigner -Aapt2Path $Aapt2 -ApkPath $rootFullApk -ExpectedVersionName $Version -ExpectedVersionCode $ExpectedVersionCode -ExpectedEdition "full"
-    Verify-ReleaseApk -ApkSignerPath $ApkSigner -Aapt2Path $Aapt2 -ApkPath $rootLiteApk -ExpectedVersionName $Version -ExpectedVersionCode $ExpectedVersionCode -ExpectedEdition "lite"
 
     $fullSize = (Get-Item $rootFullApk).Length
     $liteSize = (Get-Item $rootLiteApk).Length

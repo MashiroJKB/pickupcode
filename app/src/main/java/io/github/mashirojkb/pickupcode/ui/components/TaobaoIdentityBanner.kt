@@ -201,6 +201,14 @@ enum class IdentityCodeType(
         primaryColor = Color(0xFFFFC300),
         secondaryColor = Color(0xFFFFD84D),
         isIdentityCodeEntry = false
+    ),
+    ALIBABA_1688(
+        title = "阿里巴巴待收货",
+        subtitle = "直达阿里巴巴待收货订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFFF5000),
+        secondaryColor = Color(0xFFFF7A29),
+        isIdentityCodeEntry = false
     )
 }
 
@@ -218,6 +226,7 @@ object TaobaoDeepLinkLauncher {
     const val KUAISHOU_PACKAGE = "com.smile.gifmaker"
     const val KUAISHOU_NEBULA_PACKAGE = "com.kuaishou.nebula"
     const val MEITUAN_PACKAGE = "com.sankuai.meituan"
+    const val ALIBABA_1688_PACKAGE = "com.alibaba.wireless"
 
     // 菜鸟身份码 DeepLink
     const val CAINIAO_IDENTITY_DEEPLINK =
@@ -261,6 +270,11 @@ object TaobaoDeepLinkLauncher {
     const val BILIBILI_MALL_HOME_DEEPLINK = "bilibili://mall"
     const val KUAISHOU_ORDER_DEEPLINK = "kwai://merchant/order/list"
     const val MEITUAN_ORDER_DEEPLINK = "imeituan://www.meituan.com/ordercenterlist"
+    // 阿里巴巴（1688）待收货与订单列表 DeepLink（官方 shortcuts + BuyerOrderListActivity 实测验证）
+    const val ALIBABA_1688_ORDER_DEEPLINK =
+        "wireless1688://ma.m.1688.com/fromwap?tonative=https%3A%2F%2Ftrade2.m.1688.com%2Fpage%2FbuyerOrderList.html%3Fstatus%3Dwaitbuyerreceive"
+    const val ALIBABA_1688_ORDER_FALLBACK_DEEPLINK =
+        "wireless1688://ma.m.1688.com/fromwap?tonative=https%3A%2F%2Ftrade2.m.1688.com%2Fpage%2FbuyerOrderList.html"
 
     const val DEEPLINK_INTENT_FLAGS: Int =
         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -345,6 +359,11 @@ object TaobaoDeepLinkLauncher {
         IdentityCodeType.MEITUAN -> listOf(
             MEITUAN_ORDER_DEEPLINK to MEITUAN_PACKAGE,
             MEITUAN_ORDER_DEEPLINK to null
+        )
+        IdentityCodeType.ALIBABA_1688 -> listOf(
+            ALIBABA_1688_ORDER_DEEPLINK to ALIBABA_1688_PACKAGE,
+            ALIBABA_1688_ORDER_FALLBACK_DEEPLINK to ALIBABA_1688_PACKAGE,
+            ALIBABA_1688_ORDER_DEEPLINK to null
         )
     }
 
@@ -564,6 +583,15 @@ object TaobaoDeepLinkLauncher {
                 hostPackages = listOf(MEITUAN_PACKAGE),
                 webFallbackUrl = "https://i.meituan.com",
                 missingMessage = "未检测到美团客户端",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.ALIBABA_1688 -> launchThreeTier(
+                context = context,
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.ALIBABA_1688),
+                hostPackages = listOf(ALIBABA_1688_PACKAGE),
+                webFallbackUrl = "https://trade2.m.1688.com/page/buyerOrderList.html?status=waitbuyerreceive",
+                missingMessage = "未检测到阿里巴巴客户端",
                 onFeedbackMessage = onFeedbackMessage
             )
         }

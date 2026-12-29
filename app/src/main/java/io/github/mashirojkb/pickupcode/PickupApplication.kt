@@ -12,7 +12,12 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.room.withTransaction
 import io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager
+import io.github.mashirojkb.pickupcode.data.backup.RecoveryWriteBlockedException
+import io.github.mashirojkb.pickupcode.data.backup.StartupRecoveryReport
+import io.github.mashirojkb.pickupcode.data.backup.StartupRecoveryStatus
 import io.github.mashirojkb.pickupcode.data.local.PickupDatabase
+import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.data.local.ProcessedSourceEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
@@ -24,6 +29,9 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -38,6 +46,10 @@ class PickupApplication : Application() {
     }
 
     private val startupRecoveryDeferred = CompletableDeferred<Unit>()
+    private val _startupRecoveryState = MutableStateFlow(
+        StartupRecoveryReport(StartupRecoveryStatus.IDLE)
+    )
+    val startupRecoveryState: StateFlow<StartupRecoveryReport> = _startupRecoveryState.asStateFlow()
 
     /**
      * 供仓库写入、广播接收器、通知监听与备份预览在冷启动时等待中断恢复完成，
@@ -47,12 +59,59 @@ class PickupApplication : Application() {
         startupRecoveryDeferred.await()
     }
 
+    /**
+     * 当磁盘仍残留未完成的 PREPARING 回滚日志（冷启动回滚失败）时阻断一切新写库操作，
+     * 避免用户新增或编辑的数据在下次重启重试恢复成功时被旧快照清空覆盖。
+     */
+    fun ensureWriteAllowed() {
+        val current = _startupRecoveryState.value
+        if (current.status == StartupRecoveryStatus.FAILED_LOCKED) {
+            throw RecoveryWriteBlockedException(
+                current.errorReason ?: "存在未完成的备份恢复快照，已暂停新写入以保护数据"
+            )
+        }
+    }
+
+    suspend fun retryStartupRecovery(): StartupRecoveryReport {
+        val report = LocalBackupManager.recoverInterruptedRestoreReport(applicationContext)
+        _startupRecoveryState.value = report
+        if (report.status != StartupRecoveryStatus.FAILED_LOCKED) {
+            runCatching { applyOneTimeV409DataRepairIfNeeded() }
+        }
+        return report
+    }
+
+    suspend fun abandonPendingRecovery(): Result<Unit> {
+        val result = LocalBackupManager.abandonPendingRecoveryJournal(applicationContext)
+        if (result.isSuccess) {
+            _startupRecoveryState.value = StartupRecoveryReport(StartupRecoveryStatus.IDLE)
+            runCatching { applyOneTimeV409DataRepairIfNeeded() }
+        }
+        return result
+    }
+
+    private suspend fun applyOneTimeV409DataRepairIfNeeded() {
+        if (settingsDataStore.isV409DataRepairApplied()) return
+        repository.withIngestLockForStartupRecovery {
+            val dao = database.pickupDao()
+            database.withTransaction {
+                dao.extendDismissedParcelTombstonesToPermanent(
+                    kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+                    permanentExpiresAt = ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT
+                )
+                dao.markLegacyAutoArchivedSmsItems(PickupItemEntity.SOURCE_SMS)
+            }
+        }
+        settingsDataStore.markV409DataRepairApplied()
+    }
+
     val repository: PickupRepository by lazy {
         PickupRepository(
             pickupDao = database.pickupDao(),
             settingsDataStore = settingsDataStore,
             runInDbTransaction = { block -> database.withTransaction { block() } },
-            awaitStartupRecovery = ::awaitStartupRecovery
+            awaitStartupRecovery = ::awaitStartupRecovery,
+            ensureWriteAllowed = ::ensureWriteAllowed
         )
     }
 
@@ -107,16 +166,31 @@ class PickupApplication : Application() {
         // 启动兜底自愈与中断恢复检查全部调度到 IO 线程，消除冷启动主线程 PackageManager Binder IPC；
         // ensureValidLauncherIconEnabled 已在无冲突和修复两条分支均准确更新 cachedActiveStyle，无需再做一次冗余 63 次查询。
         appScope.launch(Dispatchers.IO) {
+            var recoveryReport = StartupRecoveryReport(StartupRecoveryStatus.IDLE)
             try {
                 runCatching { AppIconManager.ensureValidLauncherIconEnabled(applicationContext) }
-                runCatching { LocalBackupManager.recoverInterruptedRestoreIfNeeded(applicationContext) }
+                recoveryReport = runCatching {
+                    LocalBackupManager.recoverInterruptedRestoreReport(applicationContext)
+                }.getOrElse { err ->
+                    StartupRecoveryReport(
+                        status = StartupRecoveryStatus.FAILED_LOCKED,
+                        errorReason = err.message ?: err.javaClass.simpleName
+                    )
+                }
+                _startupRecoveryState.value = recoveryReport
+                if (recoveryReport.status != StartupRecoveryStatus.FAILED_LOCKED) {
+                    runCatching { applyOneTimeV409DataRepairIfNeeded() }
+                }
             } finally {
                 startupRecoveryDeferred.complete(Unit)
             }
-            // 等待中断恢复完全落盘后再同步实况通知与打烊提醒，避免读到半恢复态
-            runCatching { PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext) }
-            runCatching {
-                io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(applicationContext)
+            // 若中断恢复已完整刷新过全部外围状态（RECOVERED），跳过此处重复同步；
+            // 若处于恢复失败保护态（FAILED_LOCKED），暂不触发外围同步，等待用户处理弹窗。
+            if (recoveryReport.status == StartupRecoveryStatus.IDLE) {
+                runCatching { PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext) }
+                runCatching {
+                    io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(applicationContext)
+                }
             }
         }
         // Phase 6：注册全局前后台监听，确保每日自动换图标 / 手动换图标仅在应用完全退至后台后延迟 1.5s 无感执行

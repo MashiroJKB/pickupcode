@@ -257,3 +257,93 @@ private fun CompareMetricRow(
         )
     }
 }
+
+/**
+ * 冷启动中断恢复失败时的写入保护弹窗：
+ * 暂停新写库并提供「重试恢复」「导出当前备份」「放弃旧快照继续」三个安全脱困出口。
+ */
+@Composable
+fun StartupRecoveryBlockedDialog(
+    isBusy: Boolean,
+    onRetryRecovery: () -> Unit,
+    onExportCurrentBackup: () -> Unit,
+    onAbandonSnapshot: () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val primaryBlue = MaterialTheme.colorScheme.primary
+    val dangerRed = if (isDark) AppleRedDark else AppleRedLight
+    val neutralBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.72f)
+
+    SpringGlassDialog(
+        onDismissRequest = {},
+        dismissEnabled = false
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "待恢复的备份快照",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "检测到上次恢复未完整结束，已暂停新写入以防覆盖数据。请先重试恢复，或导出当前备份后再决定是否放弃旧快照。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .background(primaryBlue, AppleCorners.PillShape)
+                    .clip(AppleCorners.PillShape)
+                    .appleBounceClick(enabled = !isBusy, pressedScale = 0.96f) {
+                        onRetryRecovery()
+                    }
+            ) {
+                Text(
+                    text = if (isBusy) "正在处理..." else "重试恢复",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = Color.White
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .background(neutralBg, AppleCorners.PillShape)
+                    .clip(AppleCorners.PillShape)
+                    .appleBounceClick(enabled = !isBusy, pressedScale = 0.96f) {
+                        onExportCurrentBackup()
+                    }
+            ) {
+                Text(
+                    text = "导出当前备份",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .background(dangerRed.copy(alpha = if (isDark) 0.22f else 0.12f), AppleCorners.PillShape)
+                    .clip(AppleCorners.PillShape)
+                    .appleBounceClick(enabled = !isBusy, pressedScale = 0.96f) {
+                        onAbandonSnapshot()
+                    }
+            ) {
+                Text(
+                    text = "放弃旧快照继续",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = dangerRed
+                )
+            }
+        }
+    }
+}

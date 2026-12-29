@@ -35,8 +35,95 @@ abstract class PickupDatabase : RoomDatabase() {
         val sourceFingerprint: String
     )
 
+    internal data class LegacyV404FingerprintRow(
+        val id: Long,
+        val code: String,
+        val normalizedCode: String,
+        val rawMessage: String,
+        val source: String,
+        val createdAt: Long,
+        val originalCode: String,
+        val sourceFingerprint: String
+    )
+
+    internal data class LegacyV404FingerprintRepair(
+        val id: Long,
+        val normalizedCode: String,
+        val originalCode: String,
+        val sourceFingerprint: String
+    )
+
     companion object {
         private const val DATABASE_NAME = "pickup_code_local.db"
+
+        /**
+         * 数据库迁移与旧版 JSON 导入共用的保守 v4.0.4 错算原始码/指纹修复器：
+         * - 仅检查 SMS / NOTIFICATION 自动来源记录；
+         * - 仅在能确认旧记录未正确还原原始码（originalCode 为空或等于当前展示码，且指纹为空或等于按展示码错算的旧指纹），
+         *   同时从原文能唯一确定性解析出原始码时才修正 originalCode 与 sourceFingerprint；
+         * - 绝不修改用户的展示 code，也绝不对多码歧义记录胡乱猜测。
+         */
+        internal fun resolveLegacyV404FingerprintRepairs(
+            rows: List<LegacyV404FingerprintRow>
+        ): Map<Long, LegacyV404FingerprintRepair> {
+            val autoRows = rows.filter {
+                it.source == PickupItemEntity.SOURCE_SMS || it.source == PickupItemEntity.SOURCE_NOTIFICATION
+            }
+            if (autoRows.isEmpty()) return emptyMap()
+
+            val resolvedById = resolveLegacyRecordsForV2(
+                autoRows.map {
+                    LegacyMigrationRow(
+                        id = it.id,
+                        code = it.code,
+                        rawMessage = it.rawMessage,
+                        source = it.source,
+                        createdAt = it.createdAt
+                    )
+                }
+            ).associateBy { it.id }
+
+            val repairs = LinkedHashMap<Long, LegacyV404FingerprintRepair>()
+            for (row in autoRows) {
+                val resolved = resolvedById[row.id] ?: continue
+                val currentNorm = row.normalizedCode.ifEmpty { ProcessedSourceEntity.normalizeCode(row.code) }
+                val looksLikeLegacyV404Row =
+                    row.originalCode.isEmpty() || row.originalCode == currentNorm
+                val needsOriginalFix = looksLikeLegacyV404Row &&
+                    resolved.originalCode.isNotEmpty() &&
+                    resolved.originalCode != row.originalCode
+                val expectedFpForCurrentOriginal = ProcessedSourceEntity.computeParcelSourceFingerprint(
+                    rawMessage = resolved.cleanRawMessage,
+                    createdAt = row.createdAt,
+                    originalCode = row.originalCode.ifEmpty { currentNorm }
+                )
+                val needsFingerprintFix = row.sourceFingerprint.isEmpty() ||
+                    (looksLikeLegacyV404Row &&
+                        resolved.sourceFingerprint.isNotEmpty() &&
+                        row.sourceFingerprint == expectedFpForCurrentOriginal &&
+                        resolved.sourceFingerprint != row.sourceFingerprint)
+
+                if (needsOriginalFix || needsFingerprintFix) {
+                    val newOrig = if (needsOriginalFix) resolved.originalCode else row.originalCode.ifEmpty { currentNorm }
+                    val newFp = if (needsOriginalFix) {
+                        resolved.sourceFingerprint
+                    } else {
+                        ProcessedSourceEntity.computeParcelSourceFingerprint(
+                            rawMessage = resolved.cleanRawMessage,
+                            createdAt = row.createdAt,
+                            originalCode = newOrig
+                        )
+                    }
+                    repairs[row.id] = LegacyV404FingerprintRepair(
+                        id = row.id,
+                        normalizedCode = currentNorm,
+                        originalCode = newOrig,
+                        sourceFingerprint = newFp
+                    )
+                }
+            }
+            return repairs
+        }
 
         /**
          * v1 升级 v2 与旧版 JSON 备份导入共用的原始取件码与来源指纹兼容还原器：
@@ -228,18 +315,7 @@ abstract class PickupDatabase : RoomDatabase() {
                 // 归一化历史遗留的越界站号（< 0 或 > 100 -> 0 待分类）
                 db.execSQL("UPDATE `pickup_items` SET `station_number` = 0 WHERE `station_number` < 0 OR `station_number` > 100")
 
-                data class V2ExistingRow(
-                    val id: Long,
-                    val code: String,
-                    val normalizedCode: String,
-                    val rawMessage: String,
-                    val source: String,
-                    val createdAt: Long,
-                    val originalCode: String,
-                    val sourceFingerprint: String
-                )
-
-                val existingRows = mutableListOf<V2ExistingRow>()
+                val existingRows = mutableListOf<LegacyV404FingerprintRow>()
                 val cursor = db.query(
                     """
                     SELECT `id`, `code`, `normalized_code`, `raw_message`, `source`, `created_at`, `original_code`, `source_fingerprint`
@@ -250,7 +326,7 @@ abstract class PickupDatabase : RoomDatabase() {
                 cursor.use { c ->
                     while (c.moveToNext()) {
                         existingRows.add(
-                            V2ExistingRow(
+                            LegacyV404FingerprintRow(
                                 id = c.getLong(0),
                                 code = c.getString(1).orEmpty(),
                                 normalizedCode = c.getString(2).orEmpty(),
@@ -264,61 +340,17 @@ abstract class PickupDatabase : RoomDatabase() {
                     }
                 }
 
-                if (existingRows.isNotEmpty()) {
-                    val resolvedById = resolveLegacyRecordsForV2(
-                        existingRows.map {
-                            LegacyMigrationRow(
-                                id = it.id,
-                                code = it.code,
-                                rawMessage = it.rawMessage,
-                                source = it.source,
-                                createdAt = it.createdAt
-                            )
-                        }
-                    ).associateBy { it.id }
-
-                    for (row in existingRows) {
-                        val resolved = resolvedById[row.id] ?: continue
-                        val currentNorm = row.normalizedCode.ifEmpty { ProcessedSourceEntity.normalizeCode(row.code) }
-                        val looksLikeLegacyV404Row =
-                            row.originalCode.isEmpty() || row.originalCode == currentNorm
-                        val needsOriginalFix = looksLikeLegacyV404Row &&
-                            resolved.originalCode.isNotEmpty() &&
-                            resolved.originalCode != row.originalCode
-                        val expectedFpForCurrentOriginal = ProcessedSourceEntity.computeParcelSourceFingerprint(
-                            rawMessage = resolved.cleanRawMessage,
-                            createdAt = row.createdAt,
-                            originalCode = row.originalCode.ifEmpty { currentNorm }
-                        )
-                        val needsFingerprintFix = row.sourceFingerprint.isEmpty() ||
-                            (looksLikeLegacyV404Row &&
-                                resolved.sourceFingerprint.isNotEmpty() &&
-                                row.sourceFingerprint == expectedFpForCurrentOriginal &&
-                                resolved.sourceFingerprint != row.sourceFingerprint)
-
-                        if (needsOriginalFix || needsFingerprintFix) {
-                            val newOrig = if (needsOriginalFix) resolved.originalCode else row.originalCode.ifEmpty { currentNorm }
-                            val newFp = if (needsOriginalFix) {
-                                resolved.sourceFingerprint
-                            } else {
-                                ProcessedSourceEntity.computeParcelSourceFingerprint(
-                                    rawMessage = resolved.cleanRawMessage,
-                                    createdAt = row.createdAt,
-                                    originalCode = newOrig
-                                )
-                            }
-                            db.execSQL(
-                                """
-                                UPDATE `pickup_items`
-                                SET `normalized_code` = ?,
-                                    `original_code` = ?,
-                                    `source_fingerprint` = ?
-                                WHERE `id` = ?
-                                """.trimIndent(),
-                                arrayOf<Any>(currentNorm, newOrig, newFp, row.id)
-                            )
-                        }
-                    }
+                for (repair in resolveLegacyV404FingerprintRepairs(existingRows).values) {
+                    db.execSQL(
+                        """
+                        UPDATE `pickup_items`
+                        SET `normalized_code` = ?,
+                            `original_code` = ?,
+                            `source_fingerprint` = ?
+                        WHERE `id` = ?
+                        """.trimIndent(),
+                        arrayOf<Any>(repair.normalizedCode, repair.originalCode, repair.sourceFingerprint, repair.id)
+                    )
                 }
             }
         }

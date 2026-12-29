@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -477,5 +478,204 @@ class LocalBackupManagerTest {
         val reParsed = LocalBackupManager.parseStrict(exported).getOrThrow()
         assertTrue(reParsed.stationRules.isEmpty())
         assertEquals(0, reParsed.pickupItems.single().stationNumber)
+    }
+
+    @Test
+    fun commitMarkerFailureRollsBackBothDatabaseAndSettings() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("pickupcode_commit_fail_test").toFile()
+        try {
+            val journalFile = java.io.File(dir, "restore_rollback_journal.json")
+            val oldJson = LocalBackupManager.serialize(
+                settings = AppSettings(stationRules = listOf(StationRule(1, "旧驿站", listOf("旧")))),
+                items = listOf(PickupItemEntity(code = "OLD-1", stationNumber = 1, rawMessage = "旧包裹"))
+            )
+            var dbState = "old-db"
+            var prefsState = "old-prefs"
+
+            // 模拟写库与写设置均成功，但写 COMMITTED 标记失败 -> Room 与 Settings 必须双双回滚到旧状态
+            val err = runCatching {
+                LocalBackupManager.executeRestoreWithRollback(
+                    persistJournal = { LocalBackupManager.writeRestoreJournalAtomic(journalFile, oldJson) },
+                    writeDatabase = { dbState = "new-db" },
+                    writeSettings = { prefsState = "new-prefs" },
+                    rollbackDatabase = { dbState = "old-db" },
+                    rollbackSettings = { prefsState = "old-prefs" },
+                    markJournalCommitted = { throw IllegalStateException("marker unwritable") },
+                    clearJournal = { LocalBackupManager.clearRestoreJournalFiles(journalFile) }
+                )
+            }.exceptionOrNull()
+
+            assertNotNull(err)
+            assertEquals("old-db", dbState)
+            assertEquals("old-prefs", prefsState)
+
+            // 模拟回滚设置同时失败 -> 必须保留 PREPARING 日志供冷启动补偿且抛合并异常
+            var dbState2 = "old-db"
+            var prefsState2 = "old-prefs"
+            val journal2 = java.io.File(dir, "restore_rollback_journal_2.json")
+            val err2 = runCatching {
+                LocalBackupManager.executeRestoreWithRollback(
+                    persistJournal = { LocalBackupManager.writeRestoreJournalAtomic(journal2, oldJson) },
+                    writeDatabase = { dbState2 = "new-db" },
+                    writeSettings = { prefsState2 = "new-prefs" },
+                    rollbackDatabase = { dbState2 = "old-db" },
+                    rollbackSettings = { throw IllegalStateException("prefs rollback failed") },
+                    markJournalCommitted = { throw IllegalStateException("marker unwritable") },
+                    clearJournal = { LocalBackupManager.clearRestoreJournalFiles(journal2) }
+                )
+            }.exceptionOrNull()
+            assertNotNull(err2)
+            assertTrue(err2!!.message.orEmpty().contains("prefs rollback failed"))
+            assertEquals(RestoreJournalStatus.PREPARING, LocalBackupManager.inspectRestoreJournalStatus(journal2))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun secondRestoreCannotDowngradePreviouslyCommittedJournalToPreparing() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("pickupcode_second_restore_test").toFile()
+        try {
+            val journalFile = java.io.File(dir, "restore_rollback_journal.json")
+            val oldJson = LocalBackupManager.serialize(
+                settings = AppSettings(stationRules = listOf(StationRule(1, "第一次旧站", listOf("旧")))),
+                items = listOf(PickupItemEntity(code = "FIRST-OLD", stationNumber = 1, rawMessage = "第一次旧件"))
+            )
+            val tx1 = LocalBackupManager.writeRestoreJournalAtomic(journalFile, oldJson)
+            LocalBackupManager.markRestoreJournalCommittedAtomic(journalFile, tx1)
+            assertEquals(RestoreJournalStatus.COMMITTED, LocalBackupManager.inspectRestoreJournalStatus(journalFile))
+
+            // 模拟临时文件不可创建（占坑同名目录），第二次恢复尝试写新快照必须失败且绝不能让第一次已提交日志变成 PREPARING
+            val blockingTmp = java.io.File(dir, "${journalFile.name}.tmp")
+            assertTrue(blockingTmp.mkdirs())
+            val secondErr = runCatching {
+                LocalBackupManager.writeRestoreJournalAtomic(journalFile, oldJson)
+            }.exceptionOrNull()
+            assertNotNull(secondErr)
+            assertNotEquals(RestoreJournalStatus.PREPARING, LocalBackupManager.inspectRestoreJournalStatus(journalFile))
+
+            // 冷启动检查绝不能触发回滚第一次已提交的数据
+            var rolledBack = false
+            val outcome = LocalBackupManager.recoverJournalFile(journalFile) {
+                rolledBack = true
+            }
+            assertFalse("第二次恢复失败绝不能复活第一次的旧快照", rolledBack)
+            assertFalse(outcome.rolledBack)
+            assertFalse(outcome.stillPreparing)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun startupRecoveryFailureMarksStillPreparingToKeepWriteLock() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("pickupcode_recovery_lock_test").toFile()
+        try {
+            val journalFile = java.io.File(dir, "restore_rollback_journal.json")
+            val oldJson = LocalBackupManager.serialize(
+                settings = AppSettings(),
+                items = listOf(PickupItemEntity(code = "OLD-9", stationNumber = 1, rawMessage = "旧件"))
+            )
+            LocalBackupManager.writeRestoreJournalAtomic(journalFile, oldJson)
+            assertEquals(RestoreJournalStatus.PREPARING, LocalBackupManager.inspectRestoreJournalStatus(journalFile))
+
+            // 模拟回滚设置失败 -> 返回 stillPreparing = true 且磁盘保持 PREPARING，上层据此锁定新写入
+            val outcome = LocalBackupManager.recoverJournalFile(journalFile) {
+                throw IllegalStateException("simulated datastore write error")
+            }
+            assertFalse(outcome.rolledBack)
+            assertTrue(outcome.stillPreparing)
+            assertTrue(outcome.errorReason.orEmpty().contains("simulated datastore write error"))
+            assertEquals(RestoreJournalStatus.PREPARING, LocalBackupManager.inspectRestoreJournalStatus(journalFile))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun parseStrictRepairsNonEmptyLegacyV404FingerprintExtendsDismissedTtlAndInfersV407AutoArchive() {
+        val now = System.currentTimeMillis()
+        val ts = now - 10L * 24L * 60L * 60L * 1000L
+        val rawSms = "【1号房】您的包裹已到1号房，取件码1-2-3045，请及时取件"
+        val wrongV404Fp = ProcessedSourceEntity.computeParcelSourceFingerprint(rawSms, ts, "1-2-3046")
+        val correctFp = ProcessedSourceEntity.computeParcelSourceFingerprint(rawSms, ts, "1-2-3045")
+        val dismissedFp = "0123456789abcdef0123456789abcdef"
+        val doneFp = "fedcba9876543210fedcba9876543210"
+        val shortExpiresAt = now + 7L * 24L * 60L * 60L * 1000L
+
+        val legacyV2Json = """
+            {
+              "schemaVersion": 2,
+              "exportedAtMillis": $now,
+              "stationRules": [],
+              "excludedTokens": [],
+              "preferences": {},
+              "pickupItems": [
+                {
+                  "code": "1-2-3046",
+                  "stationNumber": 1,
+                  "rawMessage": "$rawSms",
+                  "source": "SMS",
+                  "originalCode": "1-2-3046",
+                  "sourceFingerprint": "$wrongV404Fp",
+                  "isPickedUp": false,
+                  "createdAt": $ts,
+                  "updatedAt": $ts
+                },
+                {
+                  "code": "8-8-8080",
+                  "stationNumber": 1,
+                  "rawMessage": "【1号房】您的包裹已到1号房，取件码8-8-8080",
+                  "source": "SMS",
+                  "isPickedUp": true,
+                  "pickedUpAt": $ts,
+                  "createdAt": $ts,
+                  "updatedAt": $ts
+                },
+                {
+                  "code": "7-7-7070",
+                  "stationNumber": 1,
+                  "rawMessage": "【1号房】您的包裹已到1号房，取件码7-7-7070",
+                  "source": "SMS",
+                  "isPickedUp": true,
+                  "isAutoArchived": false,
+                  "pickedUpAt": $ts,
+                  "createdAt": $ts,
+                  "updatedAt": $ts
+                }
+              ],
+              "processedSources": [
+                {
+                  "fingerprint": "$dismissedFp",
+                  "kind": "DISMISSED_PARCEL",
+                  "createdAt": $ts,
+                  "expiresAt": $shortExpiresAt
+                },
+                {
+                  "fingerprint": "$doneFp",
+                  "kind": "DONE_SIGNAL",
+                  "createdAt": $ts,
+                  "expiresAt": $shortExpiresAt
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = LocalBackupManager.parseStrict(legacyV2Json).getOrThrow()
+
+        // 1. 非空但错算的 v4.0.4 originalCode / sourceFingerprint 被保守修正，展示码 1-2-3046 保留
+        val edited = parsed.pickupItems[0]
+        assertEquals("1-2-3046", edited.code)
+        assertEquals("1-2-3045", edited.originalCode)
+        assertEquals(correctFp, edited.sourceFingerprint)
+
+        // 2. 缺 isAutoArchived 且三时间戳相等的 v4.0.7 SMS 已取件被保守识别为自动归档；显式 false 保持 false
+        assertTrue(parsed.pickupItems[1].isAutoArchived)
+        assertFalse(parsed.pickupItems[2].isAutoArchived)
+
+        // 3. DISMISSED_PARCEL 自动延长为长期有效，DONE_SIGNAL 保留原短期过期
+        val srcMap = parsed.processedSources.associateBy { it.fingerprint }
+        assertEquals(ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT, srcMap[dismissedFp]!!.expiresAt)
+        assertEquals(shortExpiresAt, srcMap[doneFp]!!.expiresAt)
     }
 }

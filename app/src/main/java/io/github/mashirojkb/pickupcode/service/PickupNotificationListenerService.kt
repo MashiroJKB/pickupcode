@@ -129,12 +129,19 @@ class PickupNotificationListenerService : NotificationListenerService() {
             "com.xunmeng.pinduoduo",            // 拼多多
             "com.cainiao.wireless",             // 菜鸟
             "com.taobao.taobao",                // 淘宝
+            "com.tmall.wireless",               // 天猫
+            "com.alibaba.wireless",             // 阿里巴巴 (1688)
+            "com.taobao.idlefish",              // 闲鱼
+            "com.taobao.litetao",               // 淘特
             "com.jingdong.app.mall",            // 京东
+            "com.jd.jxj",                       // 京喜
             "com.ss.android.ugc.aweme",         // 抖音
             "com.ss.android.ugc.aweme.lite",    // 抖音极速版
             "com.xingin.xhs",                   // 小红书
             "com.shizhuang.duapp",              // 得物
             "com.achievo.vipshop",              // 唯品会
+            "com.xiaomi.youpin",                // 小米有品
+            "com.suning.mobile.ebuy",           // 苏宁易购
             "tv.danmaku.bili",                  // 哔哩哔哩
             "com.smile.gifmaker",               // 快手
             "com.kuaishou.nebula",              // 快手极速版
@@ -145,6 +152,9 @@ class PickupNotificationListenerService : NotificationListenerService() {
             PACKAGE_WECHAT,                     // 微信（严格限定服务通知与快递代取消息）
             "com.sf.activity",                  // 顺丰速运
             "com.fcbox.hivebox",                // 丰巢
+            "com.jd.jdlogistic",                // 京东快递
+            "com.deppon.dpapp",                 // 德邦快递
+            "com.Kingdee.Express",              // 快递100
             "com.zto.ztoexpressclient",         // 中通快递
             "com.yto.express",                  // 圆通速递
             "com.sto.express",                  // 申通快递

@@ -63,7 +63,7 @@ interface PickupDao {
         """
         SELECT * FROM pickup_items
         WHERE normalized_code = :normalizedCode
-          AND created_at >= :sinceTimestamp
+          AND (created_at >= :sinceTimestamp OR (is_picked_up = 0 AND updated_at >= :sinceTimestamp))
         ORDER BY created_at DESC
         """
     )
@@ -73,7 +73,10 @@ interface PickupDao {
         """
         SELECT * FROM pickup_items
         WHERE normalized_code = :normalizedCode
-          AND created_at BETWEEN :minTimestamp AND :maxTimestamp
+          AND (
+              (created_at BETWEEN :minTimestamp AND :maxTimestamp)
+              OR (is_picked_up = 0 AND updated_at BETWEEN :minTimestamp AND :maxTimestamp)
+          )
         ORDER BY created_at DESC
         """
     )
@@ -159,4 +162,39 @@ interface PickupDao {
 
     @Query("DELETE FROM processed_sources")
     suspend fun deleteAllProcessedSources(): Int
+
+    /**
+     * 一次性旧数据补丁：将旧版遗留的 14 天短期 DISMISSED_PARCEL 墓碑延长为长期有效期，
+     * 仅作用于 DISMISSED_PARCEL，保留签收去重类墓碑的 14 天过期策略。
+     */
+    @Query(
+        """
+        UPDATE processed_sources
+        SET expires_at = :permanentExpiresAt
+        WHERE kind = :kind AND expires_at < :permanentExpiresAt
+        """
+    )
+    suspend fun extendDismissedParcelTombstonesToPermanent(
+        kind: String,
+        permanentExpiresAt: Long
+    ): Int
+
+    /**
+     * 一次性旧数据补丁：按严苛三时间戳完全一致特征（SMS + 已取 + picked_up_at == created_at == updated_at）
+     * 保守识别 v4.0.7 旧版历史扫描推定归档记录，避免重复升待取。
+     */
+    @Query(
+        """
+        UPDATE pickup_items
+        SET is_auto_archived = 1
+        WHERE source = :smsSource
+          AND is_picked_up = 1
+          AND is_auto_archived = 0
+          AND picked_up_at IS NOT NULL
+          AND created_at > 0
+          AND picked_up_at = created_at
+          AND updated_at = created_at
+        """
+    )
+    suspend fun markLegacyAutoArchivedSmsItems(smsSource: String): Int
 }

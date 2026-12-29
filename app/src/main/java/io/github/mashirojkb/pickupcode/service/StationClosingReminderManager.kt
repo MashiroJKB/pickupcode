@@ -234,14 +234,14 @@ object StationClosingReminderManager {
     suspend fun syncClosingReminderSync(
         context: Context,
         nowMillis: Long = System.currentTimeMillis()
-    ) {
+    ) = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val app = appContext as? PickupApplication ?: return
+        val app = appContext as? PickupApplication ?: return@withContext
         ensureNotificationChannel(appContext)
 
-        val settings = runCatching { app.settingsDataStore.settingsFlow.first() }.getOrNull() ?: return
+        val settings = runCatching { app.settingsDataStore.settingsFlow.first() }.getOrNull() ?: return@withContext
         val pendingItems = runCatching { app.database.pickupDao().getPendingItemsSnapshot() }.getOrDefault(emptyList())
-        val am = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val am = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return@withContext
         val pi = buildAlarmPendingIntent(appContext)
 
         val nextBatch = computeNextClosingReminderBatch(
@@ -254,7 +254,7 @@ object StationClosingReminderManager {
             if (pendingItems.isEmpty() || !settings.closingReminderEnabled) {
                 cancelNotification(appContext)
             }
-            return
+            return@withContext
         }
 
         val canExact = PickupLiveUpdateManager.canScheduleExactAlarms(appContext)

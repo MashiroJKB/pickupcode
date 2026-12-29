@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -775,6 +776,7 @@ private fun LiquidGlassNavigationDock(
     val lensShader = rememberLiquidGlassRuntimeShader()
     val lensContentShader = rememberLiquidGlassRuntimeShader()
     var dockRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var dockCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     // 预分配复用剪裁路径，动画全程零堆内存分配
     val outsideClipPath = remember { Path() }
@@ -905,6 +907,7 @@ private fun LiquidGlassNavigationDock(
             .width(DOCK_WIDTH)
             .height(DOCK_HEIGHT)
             .onGloballyPositioned { coords ->
+                dockCoordinates = coords
                 dockRootOrigin = coords.positionInRoot()
             }
             .graphicsLayer {
@@ -1114,10 +1117,14 @@ private fun LiquidGlassNavigationDock(
                                     backdropState.drawInvalidationProvider()
                                     val totalScaleX = (lensScaleX * dockScaleX).coerceAtLeast(0.2f)
                                     val totalScaleY = (lensScaleY * dockScaleY).coerceAtLeast(0.2f)
-                                    val centerInRootX = dockRootOrigin.x + dockWidthPx * 0.5f +
+                                    val dockOffset = backdropState.relativeOffsetOf(
+                                        childCoordinates = dockCoordinates,
+                                        fallbackRootOrigin = dockRootOrigin
+                                    )
+                                    val centerInHostX = dockOffset.x + dockWidthPx * 0.5f +
                                         ((innerPadPx + rect.center.x) - dockWidthPx * 0.5f) * dockScaleX +
                                         stretchVal
-                                    val centerInRootY = dockRootOrigin.y + dockHeightPx * 0.5f +
+                                    val centerInHostY = dockOffset.y + dockHeightPx * 0.5f +
                                         ((innerPadPx + rect.center.y) - dockHeightPx * 0.5f) * dockScaleY
                                     translate(left = centerLocalX, top = centerLocalY) {
                                         scale(
@@ -1126,8 +1133,8 @@ private fun LiquidGlassNavigationDock(
                                             pivot = Offset.Zero
                                         ) {
                                             translate(
-                                                left = -(centerInRootX - backdropState.hostRootOrigin.x),
-                                                top = -(centerInRootY - backdropState.hostRootOrigin.y)
+                                                left = -centerInHostX,
+                                                top = -centerInHostY
                                             ) {
                                                 drawLayer(backdropState.layer)
                                             }

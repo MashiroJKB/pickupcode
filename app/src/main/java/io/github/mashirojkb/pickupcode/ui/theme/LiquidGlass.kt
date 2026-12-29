@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -653,7 +654,27 @@ class LiquidGlassBackdropState(
     val layer: GraphicsLayer
 ) {
     var hostRootOrigin by mutableStateOf(Offset.Zero)
+    var hostCoordinates by mutableStateOf<LayoutCoordinates?>(null)
     var drawInvalidationProvider: () -> Unit = {}
+
+    /**
+     * 计算子玻璃表面相对于背景录制宿主的本地偏移：
+     * 优先使用 LayoutCoordinates.localPositionOf，确保外层景深平移/缩放动画期间
+     * 两者共同祖先变换精确抵消，彻底杜绝返回动画结束瞬间折射坐标跳变。
+     */
+    fun relativeOffsetOf(
+        childCoordinates: LayoutCoordinates?,
+        fallbackRootOrigin: Offset
+    ): Offset {
+        val host = hostCoordinates
+        if (host != null && childCoordinates != null && host.isAttached && childCoordinates.isAttached) {
+            return host.localPositionOf(childCoordinates, Offset.Zero)
+        }
+        return Offset(
+            x = fallbackRootOrigin.x - hostRootOrigin.x,
+            y = fallbackRootOrigin.y - hostRootOrigin.y
+        )
+    }
 }
 
 val LocalLiquidGlassBackdropState = staticCompositionLocalOf<LiquidGlassBackdropState?> { null }
@@ -950,6 +971,7 @@ fun FloatingLiquidGlassSurface(
     val shape = remember(cornerRadius) { AppleCorners.shapeFor(cornerRadius) }
 
     var surfaceRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var surfaceCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var surfaceSizePx by remember { mutableStateOf(IntSize.Zero) }
 
     val agslShader = rememberLiquidGlassRuntimeShader()
@@ -1086,6 +1108,7 @@ fun FloatingLiquidGlassSurface(
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
+                surfaceCoordinates = coords
                 surfaceRootOrigin = coords.positionInRoot()
                 surfaceSizePx = coords.size
             }
@@ -1135,9 +1158,11 @@ fun FloatingLiquidGlassSurface(
                                 }
                                 .drawBehind {
                                     backdropState.drawInvalidationProvider()
-                                    val offsetX = surfaceRootOrigin.x - backdropState.hostRootOrigin.x
-                                    val offsetY = surfaceRootOrigin.y - backdropState.hostRootOrigin.y
-                                    translate(left = -offsetX, top = -offsetY) {
+                                    val relative = backdropState.relativeOffsetOf(
+                                        childCoordinates = surfaceCoordinates,
+                                        fallbackRootOrigin = surfaceRootOrigin
+                                    )
+                                    translate(left = -relative.x, top = -relative.y) {
                                         drawLayer(backdropState.layer)
                                     }
                                 }

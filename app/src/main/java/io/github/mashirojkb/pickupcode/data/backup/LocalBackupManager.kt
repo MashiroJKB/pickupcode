@@ -16,6 +16,7 @@ import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationBusinessHours
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule
+import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.StationClosingReminderManager
@@ -39,6 +40,7 @@ import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 data class LocalBackupPreferences(
     val activeIconKey: String = AppIconStyle.HARA.name,
@@ -109,6 +111,19 @@ data class BackupRestoreSummary(
     val normalizedOutOfRangeCount: Int = 0
 )
 
+enum class StartupRecoveryStatus {
+    IDLE,
+    RECOVERED,
+    FAILED_LOCKED
+}
+
+data class StartupRecoveryReport(
+    val status: StartupRecoveryStatus,
+    val errorReason: String? = null
+)
+
+class RecoveryWriteBlockedException(reason: String) : IllegalStateException(reason)
+
 internal enum class RestoreJournalStatus {
     NONE,
     PREPARING,
@@ -119,6 +134,7 @@ internal data class JournalRecoveryOutcome(
     val rolledBack: Boolean,
     val cleanedCommittedOnly: Boolean = false,
     val preservedUnreadableJournal: Boolean = false,
+    val stillPreparing: Boolean = false,
     val errorReason: String? = null
 )
 
@@ -134,6 +150,7 @@ object LocalBackupManager {
     const val MAX_BACKUP_FILE_BYTES = 50 * 1024 * 1024
     private const val RESTORE_JOURNAL_FILE_NAME = "restore_rollback_journal.json"
     private const val RESTORE_JOURNAL_COMMITTED_MARKER_NAME = "restore_rollback_journal.committed"
+    internal const val RESTORE_JOURNAL_TX_ID_KEY = "restoreJournalTxId"
     private val ALLOWED_PROCESSED_KINDS = setOf(
         ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
         ProcessedSourceEntity.KIND_DONE_SIGNAL,
@@ -302,9 +319,7 @@ object LocalBackupManager {
                 put("originalCode", item.originalCode.ifEmpty { ProcessedSourceEntity.normalizeCode(item.code) })
                 put("sourceFingerprint", item.sourceFingerprint)
                 put("isPickedUp", item.isPickedUp)
-                if (item.isAutoArchived) {
-                    put("isAutoArchived", true)
-                }
+                put("isAutoArchived", item.isAutoArchived && item.isPickedUp)
                 if (item.pickedUpAt != null) {
                     put("pickedUpAt", item.pickedUpAt)
                 } else {
@@ -562,7 +577,7 @@ object LocalBackupManager {
                 }
                 val source = optionalString(obj, "source", "pickupItems[$i]") ?: PickupItemEntity.SOURCE_MANUAL
                 val isPickedUp = optionalBoolean(obj, "isPickedUp", "pickupItems[$i]") ?: false
-                val isAutoArchived = optionalBoolean(obj, "isAutoArchived", "pickupItems[$i]") ?: false
+                val explicitAutoArchived = optionalBoolean(obj, "isAutoArchived", "pickupItems[$i]")
                 val pickedUpAt = if (obj.has("pickedUpAt") && !obj.isNull("pickedUpAt")) {
                     val v = (obj.opt("pickedUpAt") as? Number)?.toLong()
                         ?: error("pickupItems[$i].pickedUpAt 类型无效")
@@ -572,6 +587,22 @@ object LocalBackupManager {
                 }
                 val createdAt = optionalLong(obj, "createdAt", "pickupItems[$i]") ?: now
                 val updatedAt = optionalLong(obj, "updatedAt", "pickupItems[$i]") ?: createdAt
+                // 仅当旧版 JSON 缺少显式 isAutoArchived 字段时，按严苛三时间戳完全一致 + SMS 非签收原文保守识别 v4.0.7 自动归档
+                val inferredAutoArchived = explicitAutoArchived ?: (
+                    isPickedUp &&
+                        source == PickupItemEntity.SOURCE_SMS &&
+                        pickedUpAt != null &&
+                        createdAt > 0L &&
+                        pickedUpAt == createdAt &&
+                        updatedAt == createdAt &&
+                        cleanRawMessage.isNotBlank() &&
+                        runCatching {
+                            PickupMessageParser.parsePickedUpDoneSignal(
+                                rawText = cleanRawMessage,
+                                stationRules = emptyList()
+                            )
+                        }.getOrNull() == null
+                    )
                 val normCode = ProcessedSourceEntity.normalizeCode(code)
                 val explicitOriginal = (optionalString(obj, "originalCode", "pickupItems[$i]") ?: "")
                     .trim()
@@ -596,47 +627,45 @@ object LocalBackupManager {
                         sourceFingerprint = explicitFp,
                         isPickedUp = isPickedUp,
                         pickedUpAt = pickedUpAt,
-                        isAutoArchived = isAutoArchived && isPickedUp,
+                        isAutoArchived = inferredAutoArchived && isPickedUp,
                         createdAt = createdAt,
                         updatedAt = updatedAt
                     )
                 )
             }
 
-            // 对缺少显式 originalCode / sourceFingerprint 的旧备份条目，复用 v1->v2 兼容逻辑安全还原原始码与指纹
-            val legacyCandidates = items.filter { it.originalCode.isEmpty() || (it.sourceFingerprint.isEmpty() && (it.source == PickupItemEntity.SOURCE_SMS || it.source == PickupItemEntity.SOURCE_NOTIFICATION)) }
-            val legacyResolvedById = if (legacyCandidates.isNotEmpty()) {
-                PickupDatabase.resolveLegacyRecordsForV2(
-                    legacyCandidates.map {
-                        PickupDatabase.LegacyMigrationRow(
-                            id = it.id,
-                            code = it.code,
-                            rawMessage = it.rawMessage,
-                            source = it.source,
-                            createdAt = it.createdAt
-                        )
-                    }
-                ).associateBy { it.id }
-            } else {
-                emptyMap()
-            }
+            // 复用与数据库迁移一致的保守修复逻辑：既补全缺字段的 v1 旧备份，也修正 v4.0.4 旧算法错算的非空 originalCode/sourceFingerprint
+            val v404RepairsById = PickupDatabase.resolveLegacyV404FingerprintRepairs(
+                items.map {
+                    PickupDatabase.LegacyV404FingerprintRow(
+                        id = it.id,
+                        code = it.code,
+                        normalizedCode = it.normalizedCode,
+                        rawMessage = it.rawMessage,
+                        source = it.source,
+                        createdAt = it.createdAt,
+                        originalCode = it.originalCode,
+                        sourceFingerprint = it.sourceFingerprint
+                    )
+                }
+            )
 
             val finalizedItems = items.map { item ->
-                val resolved = legacyResolvedById[item.id]
-                val finalOrig = item.originalCode.ifEmpty { resolved?.originalCode ?: item.normalizedCode }
-                val finalFp = item.sourceFingerprint.ifEmpty {
-                    if (resolved != null && item.originalCode.isEmpty()) {
-                        resolved.sourceFingerprint
-                    } else if (item.source == PickupItemEntity.SOURCE_SMS || item.source == PickupItemEntity.SOURCE_NOTIFICATION) {
-                        ProcessedSourceEntity.computeParcelSourceFingerprint(
-                            rawMessage = item.rawMessage,
-                            createdAt = item.createdAt,
-                            originalCode = finalOrig
-                        )
-                    } else {
-                        ""
+                val repair = v404RepairsById[item.id]
+                val finalOrig = repair?.originalCode
+                    ?: item.originalCode.ifEmpty { item.normalizedCode }
+                val finalFp = repair?.sourceFingerprint
+                    ?: item.sourceFingerprint.ifEmpty {
+                        if (item.source == PickupItemEntity.SOURCE_SMS || item.source == PickupItemEntity.SOURCE_NOTIFICATION) {
+                            ProcessedSourceEntity.computeParcelSourceFingerprint(
+                                rawMessage = item.rawMessage,
+                                createdAt = item.createdAt,
+                                originalCode = finalOrig
+                            )
+                        } else {
+                            ""
+                        }
                     }
-                }
                 item.copy(
                     id = 0L,
                     originalCode = finalOrig,
@@ -644,7 +673,8 @@ object LocalBackupManager {
                 )
             }
 
-            // 解析未过期防重墓碑记录（v2 必含，v1 可选向下兼容）
+            // 解析未过期防重墓碑记录（v2 必含，v1 可选向下兼容）；
+            // 旧备份中仍未过期的 DISMISSED_PARCEL 统一升级为长期有效期，保留签收去重类短期 TTL。
             val hasProcessedSources = root.has("processedSources") && !root.isNull("processedSources")
             val parsedProcessedSources = mutableListOf<ProcessedSourceEntity>()
             if (hasProcessedSources) {
@@ -665,12 +695,17 @@ object LocalBackupManager {
                     val expiresAt = optionalLong(obj, "expiresAt", "processedSources[$i]")
                         ?: error("processedSources[$i].expiresAt 缺失")
                     if (expiresAt > now && seenFps.add(fp)) {
+                        val effectiveExpiresAt = if (kind == ProcessedSourceEntity.KIND_DISMISSED_PARCEL) {
+                            maxOf(expiresAt, ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT)
+                        } else {
+                            expiresAt
+                        }
                         parsedProcessedSources.add(
                             ProcessedSourceEntity(
                                 fingerprint = fp,
                                 kind = kind,
                                 createdAt = createdAt,
-                                expiresAt = expiresAt
+                                expiresAt = effectiveExpiresAt
                             )
                         )
                     }
@@ -698,16 +733,16 @@ object LocalBackupManager {
 
     /**
      * 两阶段原子化恢复协调器（核心可测试函数）：
-     * 1. 落盘回滚快照日志（PREPARING）并确保其完整可读，随后再覆写 Room 与 DataStore；
-     * 2. 两份存储全部写入完成后，先可靠持久化 COMMITTED 标记，再尽力清理日志与标记；
-     *    即使清理抛异常或 File.delete() 返回 false，下次启动看到 COMMITTED 标记也只会清理文件，绝不回滚已提交数据；
-     * 3. 若 DataStore 写入失败，立即在 NonCancellable 区间回滚 Room 并可靠标记/清理日志；
-     *    若回滚同时失败则保留 PREPARING 日志供下次冷启动补偿，并保留原错与回滚错信息。
+     * 1. 落盘带独立事务编号的回滚快照日志（PREPARING）并校验完整可读，随后再覆写 Room 与 DataStore；
+     * 2. 两份存储全部写入完成后，先可靠持久化绑定同事务编号的 COMMITTED 标记，再尽力清理日志与标记；
+     * 3. 若 DataStore 写入或 COMMITTED 标记写入任一失败，立即在 NonCancellable 区间同步回滚 Room 与 DataStore
+     *    （覆盖全部被改写偏好键）；仅当两份旧状态均回滚成功后才结束日志，任一回滚失败均保留 PREPARING 快照供冷启动补偿。
      */
     internal suspend fun executeRestoreWithRollback(
         writeDatabase: suspend () -> Unit,
         writeSettings: suspend () -> Unit,
         rollbackDatabase: suspend () -> Unit,
+        rollbackSettings: suspend () -> Unit = {},
         persistJournal: (suspend () -> Unit)? = null,
         markJournalCommitted: (suspend () -> Unit)? = null,
         clearJournal: (suspend () -> Unit)? = null
@@ -715,38 +750,50 @@ object LocalBackupManager {
         withContext(NonCancellable) {
             persistJournal?.invoke()
             var dbWritten = false
+            var settingsWritten = false
             try {
                 writeDatabase()
                 dbWritten = true
                 writeSettings()
-                // 先可靠标记已提交，再清理文件；即便后续清理抛错/失败，冷启动也不会撤回已提交恢复
+                settingsWritten = true
+                // 先可靠标记已提交，再清理文件；若此处标记失败，将进入 catch 同时回滚 Room 与 Settings
                 markJournalCommitted?.invoke()
                 runCatching { clearJournal?.invoke() }
             } catch (primaryErr: Throwable) {
+                val rollbackErrors = mutableListOf<Throwable>()
+                if (settingsWritten) {
+                    try {
+                        rollbackSettings()
+                    } catch (err: Throwable) {
+                        rollbackErrors.add(err)
+                    }
+                }
                 if (dbWritten) {
                     try {
                         rollbackDatabase()
-                        // 回滚已完整恢复旧数据：标记无需再次回滚后再尽力清理
-                        runCatching { markJournalCommitted?.invoke() }
-                        runCatching { clearJournal?.invoke() }
-                    } catch (rollbackErr: Throwable) {
-                        // 回滚也失败时保留 PREPARING 磁盘保险副本，待下次冷启动自动补偿；
-                        // 同时合并原错与回滚错信息，防止协程跨边界 stacktrace recovery 复制异常时丢失 suppressed 列表。
-                        primaryErr.addSuppressed(rollbackErr)
-                        if (primaryErr is kotlinx.coroutines.CancellationException) {
-                            throw primaryErr
-                        }
-                        val combined = IllegalStateException(
-                            "${primaryErr.message ?: "恢复失败"}（回滚同时失败：${rollbackErr.message ?: rollbackErr.javaClass.simpleName}）",
-                            primaryErr
-                        )
-                        combined.addSuppressed(rollbackErr)
-                        throw combined
+                    } catch (err: Throwable) {
+                        rollbackErrors.add(err)
                     }
-                } else {
-                    runCatching { markJournalCommitted?.invoke() }
-                    runCatching { clearJournal?.invoke() }
                 }
+
+                if (rollbackErrors.isNotEmpty()) {
+                    // 任一存储回滚失败：严格保留 PREPARING 磁盘快照供下次冷启动补偿，绝不结束或清理日志
+                    rollbackErrors.forEach { primaryErr.addSuppressed(it) }
+                    if (primaryErr is kotlinx.coroutines.CancellationException) {
+                        throw primaryErr
+                    }
+                    val detail = rollbackErrors.joinToString("；") { it.message ?: it.javaClass.simpleName }
+                    val combined = IllegalStateException(
+                        "${primaryErr.message ?: "恢复失败"}（回滚同时失败：$detail）",
+                        primaryErr
+                    )
+                    rollbackErrors.forEach { combined.addSuppressed(it) }
+                    throw combined
+                }
+
+                // 两份存储均已确认回到旧状态（或根本尚未写库）：先尽力标记结束再清理日志
+                runCatching { markJournalCommitted?.invoke() }
+                runCatching { clearJournal?.invoke() }
                 throw primaryErr
             }
         }
@@ -770,46 +817,97 @@ object LocalBackupManager {
     private fun journalCommittedMarkerFile(journal: File): File =
         File(journal.parentFile, RESTORE_JOURNAL_COMMITTED_MARKER_NAME)
 
-    internal fun writeRestoreJournalAtomic(file: File, jsonContent: String) {
-        val parent = file.parentFile
-        if (parent != null && !parent.exists()) parent.mkdirs()
-        // 写入新的 PREPARING 日志前必须先清除任何残留 COMMITTED 标记
-        val marker = journalCommittedMarkerFile(file)
-        if (marker.exists() && !marker.delete()) {
-            error("无法清除旧的恢复提交标记，已中止本次覆盖恢复")
-        }
-        val tmp = File(parent, "${file.name}.tmp")
-        tmp.writeText(jsonContent, Charsets.UTF_8)
-        if (!tmp.renameTo(file)) {
-            file.writeText(jsonContent, Charsets.UTF_8)
-            runCatching { tmp.delete() }
-        }
-        // 覆盖数据库前立即校验回滚快照已落盘且可读可解析
-        val verifyRaw = file.inputStream().use { readUtf8Unbounded(it) }
-        parseStrict(verifyRaw).getOrThrow()
+    private fun extractJournalTxId(journal: File): String? {
+        if (!journal.exists() || !journal.isFile) return null
+        return runCatching {
+            val raw = journal.inputStream().use { readUtf8Unbounded(it) }
+            val root = JSONObject(raw)
+            root.optString(RESTORE_JOURNAL_TX_ID_KEY, "").trim().ifEmpty { null }
+        }.getOrNull()
     }
 
-    internal fun markRestoreJournalCommittedAtomic(journal: File) {
+    /**
+     * 写新快照前严格检查既有日志状态：
+     * - 遇到 COMMITTED：先按「日志本体 → 标记」顺序清理，清理失败直接拒绝开始新恢复（绝不把旧已提交日志降级回 PREPARING）；
+     * - 遇到 PREPARING：直接拒绝开始新恢复（必须先完成或显式放弃待处理回滚，绝不覆盖未决快照）；
+     * - 为每次恢复绑定唯一 transactionId，落盘临时文件校验可读可解析后再原子切换。
+     */
+    internal fun writeRestoreJournalAtomic(
+        file: File,
+        jsonContent: String,
+        txId: String = UUID.randomUUID().toString()
+    ): String {
+        val parent = file.parentFile
+        if (parent != null && !parent.exists()) parent.mkdirs()
+
+        when (inspectRestoreJournalStatus(file)) {
+            RestoreJournalStatus.COMMITTED -> {
+                if (!clearRestoreJournalFiles(file)) {
+                    error("无法清理上次已提交的恢复日志，已拒绝开始新的覆盖恢复")
+                }
+            }
+            RestoreJournalStatus.PREPARING -> {
+                error("存在未完成的旧恢复快照，请先完成或放弃待处理恢复后再导入")
+            }
+            RestoreJournalStatus.NONE -> Unit
+        }
+
+        val taggedJson = JSONObject(jsonContent).apply {
+            put(RESTORE_JOURNAL_TX_ID_KEY, txId)
+        }.toString()
+
+        val tmp = File(parent, "${file.name}.tmp")
+        tmp.writeText(taggedJson, Charsets.UTF_8)
+        // 先校验临时文件可读可解析，再原子替换目标日志，避免任何写盘失败污染既有状态
+        val verifyTmpRaw = tmp.inputStream().use { readUtf8Unbounded(it) }
+        parseStrict(verifyTmpRaw).getOrThrow()
+
+        if (!tmp.renameTo(file)) {
+            file.writeText(taggedJson, Charsets.UTF_8)
+            runCatching { tmp.delete() }
+            val verifyRaw = file.inputStream().use { readUtf8Unbounded(it) }
+            parseStrict(verifyRaw).getOrThrow()
+        }
+        return txId
+    }
+
+    internal fun markRestoreJournalCommittedAtomic(
+        journal: File,
+        txId: String = extractJournalTxId(journal) ?: "COMMITTED"
+    ) {
         val parent = journal.parentFile
         if (parent != null && !parent.exists()) parent.mkdirs()
         val marker = journalCommittedMarkerFile(journal)
         val tmp = File(parent, "${marker.name}.tmp")
-        tmp.writeText("COMMITTED\n", Charsets.UTF_8)
+        tmp.writeText("$txId\n", Charsets.UTF_8)
         if (!tmp.renameTo(marker)) {
-            marker.writeText("COMMITTED\n", Charsets.UTF_8)
+            marker.writeText("$txId\n", Charsets.UTF_8)
             runCatching { tmp.delete() }
         }
     }
 
     internal fun inspectRestoreJournalStatus(journal: File): RestoreJournalStatus {
         val marker = journalCommittedMarkerFile(journal)
-        if (marker.exists()) return RestoreJournalStatus.COMMITTED
-        if (journal.exists() && journal.isFile) return RestoreJournalStatus.PREPARING
-        return RestoreJournalStatus.NONE
+        val hasJournal = journal.exists() && journal.isFile
+        val hasMarker = marker.exists() && marker.isFile
+        if (!hasJournal) {
+            return if (hasMarker) RestoreJournalStatus.COMMITTED else RestoreJournalStatus.NONE
+        }
+        if (!hasMarker) {
+            return RestoreJournalStatus.PREPARING
+        }
+        val markerContent = runCatching { marker.readText(Charsets.UTF_8).trim() }.getOrDefault("")
+        val journalTxId = extractJournalTxId(journal)
+        val matches = if (journalTxId != null) {
+            markerContent == journalTxId
+        } else {
+            markerContent == "COMMITTED"
+        }
+        return if (matches) RestoreJournalStatus.COMMITTED else RestoreJournalStatus.PREPARING
     }
 
     /**
-     * 清理日志与提交标记：先删日志本体再删 COMMITTED 标记。
+     * 清理日志与提交标记：严格先删日志本体再删 COMMITTED 标记。
      * 若日志本体 delete() 返回 false，刻意保留 COMMITTED 标记以防下次冷启动误回滚。
      */
     internal fun clearRestoreJournalFiles(journal: File): Boolean {
@@ -824,8 +922,8 @@ object LocalBackupManager {
     /**
      * 可单测的恢复日志冷启动协调器：
      * - COMMITTED：只清理文件，绝不回滚；
-     * - PREPARING：无上限读取并严格解析；无法读取/解析时保留原件绝不删除；
-     *   成功回滚后同步标记提交并清理文件。
+     * - PREPARING：无上限读取并严格解析；无法读取/解析时保留原件绝不删除，并标记 stillPreparing = true；
+     *   回滚成功后必须确认磁盘不再处于 PREPARING（标记提交或清理至少成功一项），否则返回 stillPreparing = true 阻止放行新写入。
      */
     internal suspend fun recoverJournalFile(
         journal: File,
@@ -840,29 +938,50 @@ object LocalBackupManager {
             RestoreJournalStatus.PREPARING -> {
                 val parsedResult = runCatching {
                     val raw = journal.inputStream().use { readUtf8Unbounded(it) }
-                    parseStrict(raw).getOrThrow()
+                    val txId = runCatching {
+                        JSONObject(raw).optString(RESTORE_JOURNAL_TX_ID_KEY, "").trim().ifEmpty { null }
+                    }.getOrNull()
+                    parseStrict(raw).getOrThrow() to txId
                 }
-                val payload = parsedResult.getOrElse { err ->
-                    // 严禁删除无法读取或解析失败的回滚日志，保留原件并汇报原因
+                val (payload, txId) = parsedResult.getOrElse { err ->
+                    // 严禁删除无法读取或解析失败的回滚日志，保留原件并汇报原因，保持锁定保护态
                     return JournalRecoveryOutcome(
                         rolledBack = false,
                         preservedUnreadableJournal = true,
+                        stillPreparing = true,
                         errorReason = err.message ?: err.javaClass.simpleName
                     )
                 }
                 val rollbackResult = runCatching {
                     withContext(NonCancellable) {
                         applyRollback(payload)
-                        // 回滚完成后先写 COMMITTED 标记再删文件，防止删文件失败导致下次启动重复回滚
-                        runCatching { markRestoreJournalCommittedAtomic(journal) }
+                        // 回滚完成后先写绑定同 txId 的 COMMITTED 标记再删文件
+                        runCatching {
+                            if (txId != null) {
+                                markRestoreJournalCommittedAtomic(journal, txId)
+                            } else {
+                                markRestoreJournalCommittedAtomic(journal, "COMMITTED")
+                            }
+                        }
                         runCatching { clearRestoreJournalFiles(journal) }
                     }
                 }
                 rollbackResult.fold(
-                    onSuccess = { JournalRecoveryOutcome(rolledBack = true) },
+                    onSuccess = {
+                        if (inspectRestoreJournalStatus(journal) == RestoreJournalStatus.PREPARING) {
+                            JournalRecoveryOutcome(
+                                rolledBack = false,
+                                stillPreparing = true,
+                                errorReason = "回滚已写入但无法结束磁盘恢复日志，已暂停新写入以防下次启动重复覆盖"
+                            )
+                        } else {
+                            JournalRecoveryOutcome(rolledBack = true)
+                        }
+                    },
                     onFailure = { err ->
                         JournalRecoveryOutcome(
                             rolledBack = false,
+                            stillPreparing = inspectRestoreJournalStatus(journal) == RestoreJournalStatus.PREPARING,
                             errorReason = err.message ?: err.javaClass.simpleName
                         )
                     }
@@ -917,36 +1036,68 @@ object LocalBackupManager {
     }
 
     /**
-     * 冷启动自愈检查：若上次恢复写入中途发生进程被杀或异常断电导致 PREPARING 临时保险副本残留，
-     * 自动按该副本还原旧数据库与旧设置、刷新外围系统状态后再清理副本；
-     * 若检测到 COMMITTED 残留副本则仅清理文件，绝不撤回已提交的恢复。
+     * 冷启动自愈检查（返回完整三态报告）：
+     * - IDLE：无日志或仅清理了已提交日志，可正常开放写入；
+     * - RECOVERED：已完整回滚中断恢复并同步全部外围状态，可正常开放写入（调用方无需重复刷新外围通知）；
+     * - FAILED_LOCKED：磁盘仍处于 PREPARING，上层必须阻断新写入并向用户提供重试/导出/放弃出口。
      */
-    suspend fun recoverInterruptedRestoreIfNeeded(context: Context): Boolean = withContext(Dispatchers.IO) {
-        val app = context.applicationContext as? PickupApplication ?: return@withContext false
-        val file = journalFile(app)
-        var restoredPayload: LocalBackupPayload? = null
-        val outcome = recoverJournalFile(file) { payload ->
-            app.repository.withIngestLockForStartupRecovery {
-                val dao = app.database.pickupDao()
-                app.database.withTransaction {
-                    dao.deleteAllItems()
-                    dao.deleteAllProcessedSources()
-                    if (payload.pickupItems.isNotEmpty()) {
-                        dao.insertAll(payload.pickupItems)
+    suspend fun recoverInterruptedRestoreReport(context: Context): StartupRecoveryReport =
+        withContext(Dispatchers.IO) {
+            val app = context.applicationContext as? PickupApplication
+                ?: return@withContext StartupRecoveryReport(StartupRecoveryStatus.IDLE)
+            val file = journalFile(app)
+            var restoredPayload: LocalBackupPayload? = null
+            val outcome = recoverJournalFile(file) { payload ->
+                app.repository.withIngestLockForStartupRecovery {
+                    val dao = app.database.pickupDao()
+                    app.database.withTransaction {
+                        dao.deleteAllItems()
+                        dao.deleteAllProcessedSources()
+                        if (payload.pickupItems.isNotEmpty()) {
+                            dao.insertAll(payload.pickupItems)
+                        }
+                        if (payload.processedSources.isNotEmpty()) {
+                            dao.insertProcessedSources(payload.processedSources)
+                        }
                     }
-                    if (payload.processedSources.isNotEmpty()) {
-                        dao.insertProcessedSources(payload.processedSources)
-                    }
+                    app.settingsDataStore.restoreFromBackup(payload)
                 }
-                app.settingsDataStore.restoreFromBackup(payload)
+                restoredPayload = payload
             }
-            restoredPayload = payload
+            val payloadToSync = restoredPayload
+            if (outcome.rolledBack && payloadToSync != null) {
+                syncExternalStateAfterRestore(app, payloadToSync)
+                return@withContext StartupRecoveryReport(StartupRecoveryStatus.RECOVERED)
+            }
+            if (outcome.stillPreparing) {
+                return@withContext StartupRecoveryReport(
+                    status = StartupRecoveryStatus.FAILED_LOCKED,
+                    errorReason = outcome.errorReason ?: "存在未完成的备份恢复日志"
+                )
+            }
+            StartupRecoveryReport(StartupRecoveryStatus.IDLE)
         }
-        val payloadToSync = restoredPayload
-        if (outcome.rolledBack && payloadToSync != null) {
-            syncExternalStateAfterRestore(app, payloadToSync)
+
+    suspend fun recoverInterruptedRestoreIfNeeded(context: Context): Boolean =
+        recoverInterruptedRestoreReport(context).status == StartupRecoveryStatus.RECOVERED
+
+    /**
+     * 供用户在恢复失败弹窗中显式选择「放弃旧快照继续使用」时调用：
+     * 安全结束并清理磁盘恢复日志，随后解除写入保护态。
+     */
+    suspend fun abandonPendingRecoveryJournal(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val app = context.applicationContext as PickupApplication
+            val file = journalFile(app)
+            app.repository.withIngestLockForStartupRecovery {
+                val txId = extractJournalTxId(file) ?: "COMMITTED"
+                runCatching { markRestoreJournalCommittedAtomic(file, txId) }
+                clearRestoreJournalFiles(file)
+                if (inspectRestoreJournalStatus(file) == RestoreJournalStatus.PREPARING) {
+                    error("无法清理或标记旧恢复日志，请检查存储空间权限后重试")
+                }
+            }
         }
-        outcome.rolledBack
     }
 
     suspend fun exportToUri(context: Context, targetUri: Uri): Result<BackupRestoreSummary> =
@@ -954,7 +1105,8 @@ object LocalBackupManager {
             runCatching {
                 val app = context.applicationContext as PickupApplication
                 val now = System.currentTimeMillis()
-                val (settings, items, sources) = app.repository.withIngestLock {
+                // 导出为只读操作：即使处于启动恢复失败的写入保护态，也允许用户先导出当前数据备份脱困
+                val (settings, items, sources) = app.repository.withReadLockAllowingRecoveryLocked {
                     val dao = app.database.pickupDao()
                     val currentSettings = app.settingsDataStore.settingsFlow.first()
                     val currentItems = dao.getAllItemsSnapshot()
@@ -991,6 +1143,7 @@ object LocalBackupManager {
             runCatching {
                 val app = context.applicationContext as PickupApplication
                 app.awaitStartupRecovery()
+                app.ensureWriteAllowed()
                 val rawJson = app.contentResolver.openInputStream(sourceUri)?.use { input ->
                     readUtf8WithLimit(input, MAX_BACKUP_FILE_BYTES)
                 } ?: error("无法读取备份文件")
@@ -1013,8 +1166,8 @@ object LocalBackupManager {
     /**
      * 用户确认后执行串行覆盖恢复：
      * - 持有 repository 入库互斥锁，阻止恢复期间短信/通知并发写库；
-     * - 写库前原子落盘临时保险副本（PREPARING），NonCancellable 区间内串行提交 Room + DataStore；
-     * - 两份存储全部成功后先可靠写入 COMMITTED 标记再清理文件，避免清理失败导致下次启动误回滚；
+     * - 写库前先核查并落盘绑定独立 transactionId 的临时保险副本（PREPARING），NonCancellable 区间内串行提交 Room + DataStore；
+     * - 若设置写入或 COMMITTED 标记任一失败，同时回滚 Room 与 DataStore 全部原始偏好键；
      * - 图标、桌面组件、实况通知、打烊提醒与快捷方式刷新隔离容错，失败返回告警不破坏已落库数据。
      */
     suspend fun applyRestorePayload(
@@ -1027,6 +1180,7 @@ object LocalBackupManager {
             app.repository.withIngestLock {
                 val dao = app.database.pickupDao()
                 val now = System.currentTimeMillis()
+                val previousRawPrefs = app.settingsDataStore.captureRawPreferencesSnapshot()
                 val previousSettings = app.settingsDataStore.settingsFlow.first()
                 val previousItems = dao.getAllItemsSnapshot()
                 val previousSources = dao.getAllProcessedSourcesSnapshot().filter { it.expiresAt > now }
@@ -1039,9 +1193,10 @@ object LocalBackupManager {
                     processedSources = previousSources
                 )
 
+                var activeTxId = ""
                 executeRestoreWithRollback(
                     persistJournal = {
-                        writeRestoreJournalAtomic(file, journalJson)
+                        activeTxId = writeRestoreJournalAtomic(file, journalJson)
                     },
                     writeDatabase = {
                         app.database.withTransaction {
@@ -1070,8 +1225,11 @@ object LocalBackupManager {
                             }
                         }
                     },
+                    rollbackSettings = {
+                        app.settingsDataStore.restoreRawPreferencesSnapshot(previousRawPrefs)
+                    },
                     markJournalCommitted = {
-                        markRestoreJournalCommittedAtomic(file)
+                        markRestoreJournalCommittedAtomic(file, activeTxId)
                     },
                     clearJournal = {
                         clearRestoreJournalFiles(file)

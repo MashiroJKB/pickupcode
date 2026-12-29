@@ -440,7 +440,7 @@ class PickupViewModel(
                     _allTimeSmsScanState.value = AllTimeSmsScanUiState()
                 }
                 if (partialTotal > 0) {
-                    withContext(NonCancellable) {
+                    withContext(NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
                         runCatching {
                             io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
                         }
