@@ -174,6 +174,7 @@ fun StationGroupCard(
     collapseEnabled: Boolean = true,
     showMarkAllAction: Boolean = true,
     swipeToMarkPickedUpEnabled: Boolean = true,
+    showProductRemark: Boolean = true,
     parentScrollableState: ScrollableState? = null,
     swipeController: SharedSwipeBoxController = rememberSharedSwipeBoxController(),
     consumeRestoredEntrance: (Long) -> Boolean = { false },
@@ -658,6 +659,7 @@ fun StationGroupCard(
                                 accentColor = accentColor,
                                 overdueDays = overdueDays,
                                 swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled && !elder.enabled && !isShareSelectionMode && !isWholeCardExiting,
+                                showProductRemark = showProductRemark,
                                 parentScrollableState = parentScrollableState,
                                 isLastItemInStation = isSingleItemStation,
                                 swipeController = swipeController,
@@ -725,6 +727,7 @@ fun PickupItemCard(
     accentColor: Color,
     overdueDays: Int = 0,
     swipeToMarkPickedUpEnabled: Boolean = false,
+    showProductRemark: Boolean = true,
     parentScrollableState: ScrollableState? = null,
     isLastItemInStation: Boolean = false,
     swipeController: SharedSwipeBoxController = rememberSharedSwipeBoxController(),
@@ -913,43 +916,45 @@ fun PickupItemCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(3.dp))
+                if (showProductRemark) {
+                    Spacer(modifier = Modifier.height(3.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .heightIn(min = 32.dp)
-                        .clip(AppleCorners.MicroElementShape)
-                        .appleBounceClick(pressedScale = 0.96f, highlightAlpha = 0.05f) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onClickProductRemark()
-                        }
-                        .padding(vertical = 4.dp, horizontal = 2.dp)
-                ) {
-                    val hasRemark = item.productName.isNotBlank()
-                    Text(
-                        text = if (hasRemark) item.productName else "添加商品备注",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = if (hasRemark) FontWeight.Medium else FontWeight.Normal,
-                            fontSize = remarkFontSize,
-                            lineHeight = (remarkFontSize.value + 5f).sp
-                        ),
-                        color = if (hasRemark) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.89f)
-                        },
-                        maxLines = if (hasRemark) Int.MAX_VALUE else 1,
-                        overflow = if (hasRemark) TextOverflow.Clip else TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = AppIcons.EditNote,
-                        contentDescription = "编辑商品备注",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
-                        modifier = Modifier.size(if (elder.enabled) 18.dp else 15.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .clip(AppleCorners.MicroElementShape)
+                            .appleBounceClick(pressedScale = 0.96f, highlightAlpha = 0.05f) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onClickProductRemark()
+                            }
+                            .padding(vertical = 4.dp, horizontal = 2.dp)
+                    ) {
+                        val hasRemark = item.productName.isNotBlank()
+                        Text(
+                            text = if (hasRemark) item.productName else "添加商品备注",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (hasRemark) FontWeight.Medium else FontWeight.Normal,
+                                fontSize = remarkFontSize,
+                                lineHeight = (remarkFontSize.value + 5f).sp
+                            ),
+                            color = if (hasRemark) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.89f)
+                            },
+                            maxLines = if (hasRemark) Int.MAX_VALUE else 1,
+                            overflow = if (hasRemark) TextOverflow.Clip else TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = AppIcons.EditNote,
+                            contentDescription = "编辑商品备注",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                            modifier = Modifier.size(if (elder.enabled) 18.dp else 15.dp)
+                        )
+                    }
                 }
 
                 if (item.stationNumber == 0 && !isShareSelectionMode) {

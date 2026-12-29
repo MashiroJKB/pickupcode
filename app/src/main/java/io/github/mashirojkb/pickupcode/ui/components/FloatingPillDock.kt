@@ -511,7 +511,7 @@ fun HomeBottomFloatingBar(
     selectedCount: Int,
     isShareSelectionMode: Boolean,
     undoEntry: PickupUndoToastEntry? = null,
-    christmasThemeEnabled: Boolean = false,
+    newYearThemeEnabled: Boolean = false,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
     onQuickAddClick: () -> Unit,
@@ -555,7 +555,7 @@ fun HomeBottomFloatingBar(
 
     // 主底栏全模式统一采用 MaterialFadeThrough 顺序淡换；
     // 顶部预留 24.dp 透明离屏纹理安全区并关闭 SizeTransform 裁剪，
-    // 防止进入/退出勾选态/撤销态 fadeOut 离屏合成时将高出 64dp 底栏顶边的圣诞帽帽尖裁切。
+    // 防止进入/退出勾选态/撤销态 fadeOut 离屏合成时将高出 64dp 底栏顶边的元旦星芒挂件裁切。
     val dockTopOverflowPad = 24.dp
     Box(
         contentAlignment = Alignment.BottomCenter,
@@ -583,7 +583,7 @@ fun HomeBottomFloatingBar(
                     BottomDockMode.NAV_DOCK -> {
                         LiquidGlassNavigationDock(
                             currentTab = currentTab,
-                            christmasThemeEnabled = christmasThemeEnabled,
+                            newYearThemeEnabled = newYearThemeEnabled,
                             onSelectTab = onSelectTab,
                             onReselectTab = onReselectTab,
                             onQuickAddClick = onQuickAddClick
@@ -637,7 +637,7 @@ fun HomeBottomFloatingBar(
 @Composable
 private fun LiquidGlassNavigationDock(
     currentTab: AppTab,
-    christmasThemeEnabled: Boolean = false,
+    newYearThemeEnabled: Boolean = false,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
     onQuickAddClick: () -> Unit
@@ -728,8 +728,8 @@ private fun LiquidGlassNavigationDock(
         label = "dock_gear_rotation"
     )
 
-    val primaryColor = if (christmasThemeEnabled) {
-        if (isDark) ChristmasThemeColors.DarkPineGreen else ChristmasThemeColors.LightPineGreen
+    val primaryColor = if (newYearThemeEnabled) {
+        if (isDark) NewYearThemeColors.DarkNavAccent else NewYearThemeColors.LightNavAccent
     } else {
         MaterialTheme.colorScheme.primary
     }
@@ -1342,7 +1342,7 @@ private fun LiquidGlassNavigationDock(
                 CenterAddCircleButton(
                     isDark = isDark,
                     reducedMotion = reducedMotion,
-                    christmasThemeEnabled = christmasThemeEnabled,
+                    newYearThemeEnabled = newYearThemeEnabled,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onQuickAddClick()
@@ -1495,7 +1495,7 @@ private fun DockTabItemsRow(
 private fun CenterAddCircleButton(
     isDark: Boolean,
     reducedMotion: Boolean,
-    christmasThemeEnabled: Boolean = false,
+    newYearThemeEnabled: Boolean = false,
     onClick: () -> Unit
 ) {
     val density = LocalDensity.current
@@ -1540,16 +1540,23 @@ private fun CenterAddCircleButton(
     }
 
     val topColor = when {
-        christmasThemeEnabled -> ChristmasThemeColors.SantaRedTop
+        newYearThemeEnabled && isDark -> NewYearThemeColors.DarkAddTop
+        newYearThemeEnabled -> NewYearThemeColors.LightAddTop
         isDark -> AppleBlueDark
         else -> AppleBlueLight
     }
     val bottomColor = when {
-        christmasThemeEnabled -> ChristmasThemeColors.SantaRedBottom
+        newYearThemeEnabled && isDark -> NewYearThemeColors.DarkAddBottom
+        newYearThemeEnabled -> NewYearThemeColors.LightAddBottom
         isDark -> Color(0xFF0064E0)
         else -> Color(0xFF005ED1)
     }
-    val buttonBrush = remember(isDark, christmasThemeEnabled) {
+    val plusTint = if (newYearThemeEnabled && isDark) {
+        NewYearThemeColors.DarkAddPlusTint
+    } else {
+        Color.White
+    }
+    val buttonBrush = remember(isDark, newYearThemeEnabled) {
         Brush.verticalGradient(listOf(topColor, bottomColor))
     }
     val rimBrush = remember {
@@ -1673,14 +1680,14 @@ private fun CenterAddCircleButton(
                 val cx = w * 0.5f
                 val cy = h * 0.5f
                 drawLine(
-                    color = Color.White,
+                    color = plusTint,
                     start = Offset(cx - arm, cy),
                     end = Offset(cx + arm, cy),
                     strokeWidth = strokePx,
                     cap = StrokeCap.Round
                 )
                 drawLine(
-                    color = Color.White,
+                    color = plusTint,
                     start = Offset(cx, cy - arm),
                     end = Offset(cx, cy + arm),
                     strokeWidth = strokePx,
@@ -1689,18 +1696,28 @@ private fun CenterAddCircleButton(
             }
         }
 
-        // 冬日圣诞帽：按 50dp 圆按钮顶弧（θ=26°）三点共圆扣戴，锚点锁定帽檐中心 (0.4375, 0.71875)，clip=false 防裁切
-        if (christmasThemeEnabled) {
+        // 元旦跨年星芒挂件：锚定 + 按钮右上角外沿（不遮挡中央 + 号，clip=false 防裁切），点击时联动弹簧缩放与微晃
+        if (newYearThemeEnabled) {
             Image(
-                painter = painterResource(id = R.drawable.ic_christmas_santa_hat),
+                painter = painterResource(id = R.drawable.ic_new_year_sparkles),
                 contentDescription = null,
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = 18.dp, y = (-18.5).dp)
-                    .size(34.dp)
+                    .align(Alignment.TopEnd)
+                    .offset(x = 7.dp, y = (-7).dp)
+                    .size(24.dp)
                     .graphicsLayer {
-                        rotationZ = 26f
-                        transformOrigin = TransformOrigin(0.4375f, 0.71875f)
+                        @Suppress("UNUSED_VARIABLE")
+                        val ignored = buttonTick
+                        val lift = if (reducedMotion) 0f else liftSpring.value.coerceIn(-0.2f, 1.25f)
+                        val sparkleScale = 1f + 0.18f * lift
+                        scaleX = sparkleScale
+                        scaleY = sparkleScale
+                        rotationZ = if (reducedMotion) {
+                            0f
+                        } else {
+                            12f * lift + 7f * sin(lift * PI.toFloat())
+                        }
+                        transformOrigin = TransformOrigin(0.35f, 0.65f)
                     }
             )
         }

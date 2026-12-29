@@ -313,8 +313,21 @@ class PickupViewModel(
 
     fun updateProductRemark(itemId: Long, productName: String) {
         viewModelScope.launch {
-            repository.updateProductRemark(itemId, productName)
-            showToast(if (productName.isBlank()) "已清空商品备注" else "已保存商品备注：${productName.trim()}")
+            val trimmed = productName.trim()
+            repository.updateProductRemark(itemId, trimmed)
+            if (trimmed.isNotEmpty()) {
+                settingsDataStore.recordRemarkPreset(trimmed)
+            }
+            showToast(if (trimmed.isEmpty()) "已清空商品备注" else "已保存商品备注：$trimmed")
+        }
+    }
+
+    fun removeRemarkPreset(preset: String) {
+        val target = preset.trim()
+        if (target.isEmpty()) return
+        viewModelScope.launch {
+            settingsDataStore.removeRemarkPreset(target)
+            showToast("已移除常用备注：$target")
         }
     }
 
@@ -352,6 +365,9 @@ class PickupViewModel(
                 return@launch
             }
             if (outcome == PickupRepository.DetailUpdateOutcome.NOT_FOUND) return@launch
+            if (remarkChanged && trimmedRemark.isNotEmpty()) {
+                settingsDataStore.recordRemarkPreset(trimmedRemark)
+            }
 
             val label = if (stationNumber > 0) {
                 val rule = settingsState.value.stationRules.firstOrNull { it.stationNumber == stationNumber }
@@ -536,21 +552,41 @@ class PickupViewModel(
         }
     }
 
+    private fun formatNoNewIngestFeedback(
+        report: PickupRepository.IngestMessageReport,
+        isScreenshot: Boolean
+    ): String {
+        val recognized = report.recognizedCount
+        if (recognized <= 0) {
+            return if (isScreenshot) "未在截图中识别到有效取件码" else "未识别到有效取件码"
+        }
+        return when {
+            report.existingPendingCount > 0 && report.skippedPickedUpOrDismissedCount > 0 ->
+                "已识别 $recognized 个取件码，均已在待取或已取记录中"
+            report.existingPendingCount > 0 ->
+                "已识别 $recognized 个取件码，均已在待取列表中"
+            report.skippedPickedUpOrDismissedCount > 0 ->
+                "已识别 $recognized 个取件码，均已标记已取或已删除"
+            else ->
+                if (isScreenshot) "未在截图中识别到新的有效取件码" else "未识别到新的有效取件码"
+        }
+    }
+
     fun pasteAndParseSms(
         rawText: String,
         preferredStationNumber: Int? = null
     ) {
         viewModelScope.launch {
-            val count = repository.ingestRawMessage(
+            val report = repository.ingestRawMessageReport(
                 rawText = rawText,
                 source = PickupItemEntity.SOURCE_MANUAL,
                 senderOrPackage = "clipboard",
                 preferredStationNumber = preferredStationNumber
             )
-            if (count > 0) {
-                showToast("智能解析成功：提取 $count 个取件码")
+            if (report.addedOrUpdatedCount > 0) {
+                showToast("智能解析成功：提取 ${report.addedOrUpdatedCount} 个取件码")
             } else {
-                showToast("未识别到新的有效取件码")
+                showToast(formatNoNewIngestFeedback(report, isScreenshot = false))
             }
         }
     }
@@ -583,7 +619,7 @@ class PickupViewModel(
                     ocrLines = ocrResult.lines
                 )
                 if (preparedItems.isEmpty()) {
-                    showToast("未在截图中识别到新的有效取件码")
+                    showToast("未在截图中识别到有效取件码")
                     onFinished(0, recognizedText)
                     return@launch
                 }
@@ -597,16 +633,16 @@ class PickupViewModel(
                     onFinished(-1, recognizedText)
                     return@launch
                 }
-                val count = repository.ingestPreparedScreenshotItems(
+                val report = repository.ingestPreparedScreenshotItemsReport(
                     items = preparedItems,
                     forcePreferredStation = preferredStationNumber != null
                 )
-                if (count > 0) {
-                    showToast("截图识别成功：提取 $count 个取件码")
+                if (report.addedOrUpdatedCount > 0) {
+                    showToast("截图识别成功：提取 ${report.addedOrUpdatedCount} 个取件码")
                 } else {
-                    showToast("未在截图中识别到新的有效取件码")
+                    showToast(formatNoNewIngestFeedback(report, isScreenshot = true))
                 }
-                onFinished(count, recognizedText)
+                onFinished(report.addedOrUpdatedCount, recognizedText)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -656,6 +692,9 @@ class PickupViewModel(
                 productName = productName,
                 subLocation = subLocation
             )
+            if (added && productName.trim().isNotEmpty()) {
+                settingsDataStore.recordRemarkPreset(productName.trim())
+            }
             showToast(
                 if (added) "已添加取件码 $cleanCode" else "取件码 $cleanCode 已在待取列表中"
             )
@@ -800,6 +839,13 @@ class PickupViewModel(
         }
     }
 
+    fun setShowProductRemark(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setShowProductRemark(enabled)
+            showToast(if (enabled) "已开启：商品备注" else "已关闭：商品备注")
+        }
+    }
+
     fun setShowWidgetProductRemark(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setShowWidgetProductRemark(enabled)
@@ -821,10 +867,10 @@ class PickupViewModel(
         }
     }
 
-    fun setChristmasThemeEnabled(enabled: Boolean) {
+    fun setNewYearThemeEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            settingsDataStore.setChristmasThemeEnabled(enabled)
-            showToast(if (enabled) "已开启：冬日圣诞主题" else "已关闭：冬日圣诞主题")
+            settingsDataStore.setNewYearThemeEnabled(enabled)
+            showToast(if (enabled) "已开启：元旦跨年主题" else "已关闭：元旦跨年主题")
         }
     }
 

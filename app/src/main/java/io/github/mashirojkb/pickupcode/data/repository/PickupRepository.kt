@@ -189,17 +189,24 @@ class PickupRepository(
         finalList to stationRules
     }
 
+    data class IngestMessageReport(
+        val recognizedCount: Int = 0,
+        val addedOrUpdatedCount: Int = 0,
+        val existingPendingCount: Int = 0,
+        val skippedPickedUpOrDismissedCount: Int = 0
+    )
+
     /**
-     * 将已完成目标快递房确认（或预解析）的截图取件码批量写入本地数据库
+     * 将已完成目标快递房确认（或预解析）的截图取件码批量写入本地数据库，并返回精细分类统计。
      */
-    suspend fun ingestPreparedScreenshotItems(
+    suspend fun ingestPreparedScreenshotItemsReport(
         items: List<ParsedPickupResult>,
         messageTimestamp: Long = System.currentTimeMillis(),
         forcePreferredStation: Boolean = false
-    ): Int = withContext(Dispatchers.IO) {
+    ): IngestMessageReport = withContext(Dispatchers.IO) {
         awaitStartupRecovery()
         ensureWriteAllowed()
-        if (items.isEmpty()) return@withContext 0
+        if (items.isEmpty()) return@withContext IngestMessageReport()
         val effectiveItems = if (forcePreferredStation) {
             items.map { parsed ->
                 if (parsed.stationNumber > 0) {
@@ -211,7 +218,7 @@ class PickupRepository(
         } else {
             items
         }
-        persistParsedPickupResults(
+        persistParsedPickupResultsReport(
             effectiveParsedList = effectiveItems,
             source = PickupItemEntity.SOURCE_MANUAL,
             effectiveSender = "screenshot_ocr",
@@ -222,11 +229,22 @@ class PickupRepository(
     }
 
     /**
-     * 解析并入库一条原始短信/通知，自动排除已取快递与墓碑来源，返回新增或合并更新的记录数。
-     * 支持传入 [preloadedSettings] 消除批量扫描短信时的 N+1 次 DataStore 读取；
-     * 若本条消息触发自动建站变更了规则，将通过 [onStationRulesUpdated] 回调同步更新批扫快照。
+     * 将已完成目标快递房确认（或预解析）的截图取件码批量写入本地数据库
      */
-    suspend fun ingestRawMessage(
+    suspend fun ingestPreparedScreenshotItems(
+        items: List<ParsedPickupResult>,
+        messageTimestamp: Long = System.currentTimeMillis(),
+        forcePreferredStation: Boolean = false
+    ): Int = ingestPreparedScreenshotItemsReport(
+        items = items,
+        messageTimestamp = messageTimestamp,
+        forcePreferredStation = forcePreferredStation
+    ).addedOrUpdatedCount
+
+    /**
+     * 解析并入库一条原始短信/通知，返回精细分类统计（识别数、新增/更新数、已在待取数、已取/已删跳过数）。
+     */
+    suspend fun ingestRawMessageReport(
         rawText: String,
         source: String,
         senderOrPackage: String = "",
@@ -237,7 +255,7 @@ class PickupRepository(
         ocrLines: List<OcrRecognizedLine> = emptyList(),
         preloadedSettings: AppSettings? = null,
         onStationRulesUpdated: ((List<StationRule>) -> Unit)? = null
-    ): Int = withContext(Dispatchers.IO) {
+    ): IngestMessageReport = withContext(Dispatchers.IO) {
         awaitStartupRecovery()
         ensureWriteAllowed()
         val settingsSnapshot = preloadedSettings ?: settingsDataStore.settingsFlow.first()
@@ -265,7 +283,10 @@ class PickupRepository(
                     messageTimestamp = messageTimestamp
                 )
                 if (autoMarkedCount > 0) {
-                    return@withContext autoMarkedCount
+                    return@withContext IngestMessageReport(
+                        recognizedCount = autoMarkedCount,
+                        addedOrUpdatedCount = autoMarkedCount
+                    )
                 }
             }
         }
@@ -288,7 +309,7 @@ class PickupRepository(
                 excludedCodeTokens = excludedCodeTokens
             )
         }
-        if (parsedList.isEmpty()) return@withContext 0
+        if (parsedList.isEmpty()) return@withContext IngestMessageReport()
 
         // 可选：自动添加新驿站（默认开启，使用 DataStore 事务级原子查重避免重复建站；满 100 站时归入待分类）
         val stationResolvedList = if (preferredStationNumber == null && settingsSnapshot.autoAddNewStation) {
@@ -322,7 +343,7 @@ class PickupRepository(
             senderOrPackage
         }
 
-        return@withContext persistParsedPickupResults(
+        return@withContext persistParsedPickupResultsReport(
             effectiveParsedList = effectiveParsedList,
             source = source,
             effectiveSender = effectiveSender,
@@ -331,6 +352,35 @@ class PickupRepository(
             allowOverwriteAutoRemark = senderOrPackage == "screenshot_ocr"
         )
     }
+
+    /**
+     * 解析并入库一条原始短信/通知，自动排除已取快递与墓碑来源，返回新增或合并更新的记录数。
+     * 支持传入 [preloadedSettings] 消除批量扫描短信时的 N+1 次 DataStore 读取；
+     * 若本条消息触发自动建站变更了规则，将通过 [onStationRulesUpdated] 回调同步更新批扫快照。
+     */
+    suspend fun ingestRawMessage(
+        rawText: String,
+        source: String,
+        senderOrPackage: String = "",
+        messageTimestamp: Long = System.currentTimeMillis(),
+        preferredStationNumber: Int? = null,
+        preloadedStationRules: List<StationRule>? = null,
+        preloadedExcludedTokens: List<String>? = null,
+        ocrLines: List<OcrRecognizedLine> = emptyList(),
+        preloadedSettings: AppSettings? = null,
+        onStationRulesUpdated: ((List<StationRule>) -> Unit)? = null
+    ): Int = ingestRawMessageReport(
+        rawText = rawText,
+        source = source,
+        senderOrPackage = senderOrPackage,
+        messageTimestamp = messageTimestamp,
+        preferredStationNumber = preferredStationNumber,
+        preloadedStationRules = preloadedStationRules,
+        preloadedExcludedTokens = preloadedExcludedTokens,
+        ocrLines = ocrLines,
+        preloadedSettings = preloadedSettings,
+        onStationRulesUpdated = onStationRulesUpdated
+    ).addedOrUpdatedCount
 
     private suspend fun resolveAutoLearnStations(
         parsedList: List<ParsedPickupResult>,
@@ -374,15 +424,17 @@ class PickupRepository(
         return resolved to currentRules
     }
 
-    private suspend fun persistParsedPickupResults(
+    private suspend fun persistParsedPickupResultsReport(
         effectiveParsedList: List<ParsedPickupResult>,
         source: String,
         effectiveSender: String,
         messageTimestamp: Long,
         forcePreferredStation: Boolean,
         allowOverwriteAutoRemark: Boolean
-    ): Int = ingestMutex.withLock {
+    ): IngestMessageReport = ingestMutex.withLock {
         var affectedCount = 0
+        var existingPendingCount = 0
+        var skippedPickedUpOrDismissedCount = 0
         val now = System.currentTimeMillis()
         val windowStart = minOf(messageTimestamp, now) - RETENTION_SEVEN_DAYS_MILLIS
         val isAutoSource = source == PickupItemEntity.SOURCE_SMS || source == PickupItemEntity.SOURCE_NOTIFICATION
@@ -403,6 +455,7 @@ class PickupRepository(
             if (sourceFingerprint.isNotEmpty()) {
                 val tombstone = pickupDao.findProcessedSource(sourceFingerprint)
                 if (tombstone != null && tombstone.kind == ProcessedSourceEntity.KIND_DISMISSED_PARCEL) {
+                    skippedPickedUpOrDismissedCount++
                     continue
                 }
             }
@@ -471,6 +524,7 @@ class PickupRepository(
                             messageTimestamp = messageTimestamp
                         )
                     }
+                    skippedPickedUpOrDismissedCount++
                     continue
                 }
 
@@ -518,6 +572,8 @@ class PickupRepository(
                 }
                 if (merged != matchedExisting || redundantAutoArchives.isNotEmpty()) {
                     affectedCount++
+                } else {
+                    existingPendingCount++
                 }
             } else {
                 pickupDao.insert(
@@ -544,7 +600,12 @@ class PickupRepository(
                 affectedCount++
             }
         }
-        affectedCount
+        IngestMessageReport(
+            recognizedCount = effectiveParsedList.size,
+            addedOrUpdatedCount = affectedCount,
+            existingPendingCount = existingPendingCount,
+            skippedPickedUpOrDismissedCount = skippedPickedUpOrDismissedCount
+        )
     }
 
     private fun findRedundantAutoArchivesToAbsorb(

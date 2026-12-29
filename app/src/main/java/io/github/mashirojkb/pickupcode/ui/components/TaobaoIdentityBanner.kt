@@ -154,36 +154,28 @@ enum class IdentityCodeType(
         secondaryColor = DouyinRedEnd,
         isIdentityCodeEntry = false
     ),
+    MEITUAN(
+        title = "美团订单",
+        subtitle = "直达美团订单中心",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFFFC300),
+        secondaryColor = Color(0xFFFFD84D),
+        isIdentityCodeEntry = false
+    ),
+    TAOBAO_SHANGOU(
+        title = "淘宝闪购订单",
+        subtitle = "直达淘宝闪购订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFFF6E02),
+        secondaryColor = Color(0xFFFF4A00),
+        isIdentityCodeEntry = false
+    ),
     XIAOHONGSHU(
         title = "小红书订单",
         subtitle = "直达小红书商城订单",
         badgeLabel = "查件直达",
         primaryColor = Color(0xFFFF2442),
         secondaryColor = Color(0xFFFF5C72),
-        isIdentityCodeEntry = false
-    ),
-    DEWU(
-        title = "得物订单",
-        subtitle = "直达得物买家订单",
-        badgeLabel = "查件直达",
-        primaryColor = Color(0xFF00C7C7),
-        secondaryColor = Color(0xFF1AE0E0),
-        isIdentityCodeEntry = false
-    ),
-    VIPSHOP(
-        title = "唯品会订单",
-        subtitle = "直达唯品会我的订单",
-        badgeLabel = "查件直达",
-        primaryColor = Color(0xFFF10180),
-        secondaryColor = Color(0xFFFF4D9E),
-        isIdentityCodeEntry = false
-    ),
-    BILIBILI(
-        title = "B站会员购",
-        subtitle = "直达哔哩哔哩会员购订单",
-        badgeLabel = "查件直达",
-        primaryColor = Color(0xFFFB7299),
-        secondaryColor = Color(0xFFFF94B2),
         isIdentityCodeEntry = false
     ),
     KUAISHOU(
@@ -194,20 +186,36 @@ enum class IdentityCodeType(
         secondaryColor = Color(0xFFFF7A33),
         isIdentityCodeEntry = false
     ),
-    MEITUAN(
-        title = "美团订单",
-        subtitle = "直达美团订单中心",
-        badgeLabel = "查件直达",
-        primaryColor = Color(0xFFFFC300),
-        secondaryColor = Color(0xFFFFD84D),
-        isIdentityCodeEntry = false
-    ),
     ALIBABA_1688(
         title = "阿里巴巴待收货",
         subtitle = "直达阿里巴巴待收货订单",
         badgeLabel = "查件直达",
         primaryColor = Color(0xFFFF5000),
         secondaryColor = Color(0xFFFF7A29),
+        isIdentityCodeEntry = false
+    ),
+    VIPSHOP(
+        title = "唯品会订单",
+        subtitle = "直达唯品会我的订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFF10180),
+        secondaryColor = Color(0xFFFF4D9E),
+        isIdentityCodeEntry = false
+    ),
+    DEWU(
+        title = "得物订单",
+        subtitle = "直达得物买家订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFF00C7C7),
+        secondaryColor = Color(0xFF1AE0E0),
+        isIdentityCodeEntry = false
+    ),
+    BILIBILI(
+        title = "B站会员购",
+        subtitle = "直达哔哩哔哩会员购订单",
+        badgeLabel = "查件直达",
+        primaryColor = Color(0xFFFB7299),
+        secondaryColor = Color(0xFFFF94B2),
         isIdentityCodeEntry = false
     )
 }
@@ -227,8 +235,11 @@ object TaobaoDeepLinkLauncher {
     const val KUAISHOU_NEBULA_PACKAGE = "com.kuaishou.nebula"
     const val MEITUAN_PACKAGE = "com.sankuai.meituan"
     const val ALIBABA_1688_PACKAGE = "com.alibaba.wireless"
+    const val TAOBAO_SHANGOU_PACKAGE = "me.ele"
 
-    // 菜鸟身份码 DeepLink
+    // 菜鸟身份码 DeepLink（优先菜鸟原生出库身份码，未装菜鸟时降级淘宝）
+    const val CAINIAO_NATIVE_ID_CODE_DEEPLINK = "cainiao://router/station_code"
+    const val CAINIAO_NATIVE_ID_CODE_FALLBACK_DEEPLINK = "cainiao://desktop/station_code"
     const val CAINIAO_IDENTITY_DEEPLINK =
         "tbopen://m.taobao.com/tbopen/index.html?h5Url=https://market.m.taobao.com/app/cn-yz/multi-activity/authCode.html"
 
@@ -262,19 +273,32 @@ object TaobaoDeepLinkLauncher {
     const val DOUYIN_ORDER_DEEPLINK = "snssdk1128://ecom_order_list"
     const val DOUYIN_LITE_ORDER_DEEPLINK = "snssdk2329://ecom_order_list"
 
-    // 新增 6 大平台订单 DeepLink
-    const val XIAOHONGSHU_ORDER_DEEPLINK = "xhsdiscover://rn/eva-seraph/order-list"
-    const val DEWU_ORDER_DEEPLINK = "dewu://app/buyerOrderList"
+    // 主流平台订单 DeepLink（结合实测多级降级兜底）
+    const val XIAOHONGSHU_ORDER_DEEPLINK = "xhsdiscover://rn/lancer-order/order/list"
+    const val XIAOHONGSHU_ORDER_FALLBACK_1_DEEPLINK = "xhsdiscover://rn/eva-seraph/order-list"
+    const val XIAOHONGSHU_ORDER_FALLBACK_2_DEEPLINK = "xhsdiscover://rn/order/list"
+    const val DEWU_ORDER_DEEPLINK = "dewuapp://m.dewu.com/router/order/buyer/orderList?tabId=0"
+    const val DEWU_ORDER_LEGACY_DEEPLINK = "dewu://app/buyerOrderList"
     const val VIPSHOP_ORDER_DEEPLINK = "vipshop://showOrderList"
     const val BILIBILI_MALL_ORDER_DEEPLINK = "bilibili://mall/order/list"
     const val BILIBILI_MALL_HOME_DEEPLINK = "bilibili://mall"
-    const val KUAISHOU_ORDER_DEEPLINK = "kwai://merchant/order/list"
-    const val MEITUAN_ORDER_DEEPLINK = "imeituan://www.meituan.com/ordercenterlist"
+    const val KUAISHOU_ORDER_DEEPLINK =
+        "kwai://webview?url=https%3A%2F%2Fapp.kwaixiaodian.com%2Fpage%2Fkwaishop-trade-order-list-app%3FlayoutType%3D4%26hyId%3DkwaishopOrder"
+    const val KUAISHOU_ORDER_LEGACY_DEEPLINK = "kwai://merchant/order/list"
+    const val KUAISHOU_NEBULA_ORDER_DEEPLINK =
+        "ksnebula://webview?url=https%3A%2F%2Fapp.kwaixiaodian.com%2Fpage%2Fkwaishop-trade-order-list-app%3FlayoutType%3D4%26hyId%3DkwaishopOrder"
+    const val MEITUAN_ORDER_DEEPLINK = "imeituan://www.meituan.com/orderTab"
+    const val MEITUAN_ORDER_SLASH_DEEPLINK = "imeituan://www.meituan.com/orderTab/"
+    const val MEITUAN_ORDER_LEGACY_DEEPLINK = "imeituan://www.meituan.com/ordercenterlist"
     // 阿里巴巴（1688）待收货与订单列表 DeepLink（官方 shortcuts + BuyerOrderListActivity 实测验证）
     const val ALIBABA_1688_ORDER_DEEPLINK =
         "wireless1688://ma.m.1688.com/fromwap?tonative=https%3A%2F%2Ftrade2.m.1688.com%2Fpage%2FbuyerOrderList.html%3Fstatus%3Dwaitbuyerreceive"
     const val ALIBABA_1688_ORDER_FALLBACK_DEEPLINK =
         "wireless1688://ma.m.1688.com/fromwap?tonative=https%3A%2F%2Ftrade2.m.1688.com%2Fpage%2FbuyerOrderList.html"
+    // 淘宝闪购（原饿了么）全部订单 DeepLink
+    const val TAOBAO_SHANGOU_ORDER_DEEPLINK = "eleme://orderlist?tabIndex=0&needGoback=true"
+    const val TAOBAO_SHANGOU_ORDER_FALLBACK_1_DEEPLINK = "eleme://orderlist?tabIndex=0"
+    const val TAOBAO_SHANGOU_ORDER_FALLBACK_2_DEEPLINK = "eleme://orderlist"
 
     const val DEEPLINK_INTENT_FLAGS: Int =
         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -296,6 +320,8 @@ object TaobaoDeepLinkLauncher {
     internal fun resolveDeepLinkCandidates(type: IdentityCodeType): List<Pair<String, String?>> = when (type) {
         IdentityCodeType.CAINIAO_APP -> emptyList()
         IdentityCodeType.CAINIAO -> listOf(
+            CAINIAO_NATIVE_ID_CODE_DEEPLINK to CAINIAO_APP_PACKAGE,
+            CAINIAO_NATIVE_ID_CODE_FALLBACK_DEEPLINK to CAINIAO_APP_PACKAGE,
             CAINIAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE,
             TAOBAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE
         )
@@ -336,10 +362,13 @@ object TaobaoDeepLinkLauncher {
         )
         IdentityCodeType.XIAOHONGSHU -> listOf(
             XIAOHONGSHU_ORDER_DEEPLINK to XIAOHONGSHU_PACKAGE,
+            XIAOHONGSHU_ORDER_FALLBACK_1_DEEPLINK to XIAOHONGSHU_PACKAGE,
+            XIAOHONGSHU_ORDER_FALLBACK_2_DEEPLINK to XIAOHONGSHU_PACKAGE,
             "xhsdiscover://home" to XIAOHONGSHU_PACKAGE
         )
         IdentityCodeType.DEWU -> listOf(
             DEWU_ORDER_DEEPLINK to DEWU_PACKAGE,
+            DEWU_ORDER_LEGACY_DEEPLINK to DEWU_PACKAGE,
             "dewu://" to DEWU_PACKAGE
         )
         IdentityCodeType.VIPSHOP -> listOf(
@@ -352,18 +381,29 @@ object TaobaoDeepLinkLauncher {
         )
         IdentityCodeType.KUAISHOU -> listOf(
             KUAISHOU_ORDER_DEEPLINK to KUAISHOU_PACKAGE,
-            KUAISHOU_ORDER_DEEPLINK to KUAISHOU_NEBULA_PACKAGE,
+            KUAISHOU_ORDER_LEGACY_DEEPLINK to KUAISHOU_PACKAGE,
+            "kwai://merchanthome" to KUAISHOU_PACKAGE,
             "kwai://" to KUAISHOU_PACKAGE,
-            "kwai://" to KUAISHOU_NEBULA_PACKAGE
+            KUAISHOU_NEBULA_ORDER_DEEPLINK to KUAISHOU_NEBULA_PACKAGE,
+            "ksnebula://merchanthome" to KUAISHOU_NEBULA_PACKAGE,
+            "ksnebula://" to KUAISHOU_NEBULA_PACKAGE
         )
         IdentityCodeType.MEITUAN -> listOf(
             MEITUAN_ORDER_DEEPLINK to MEITUAN_PACKAGE,
+            MEITUAN_ORDER_SLASH_DEEPLINK to MEITUAN_PACKAGE,
+            MEITUAN_ORDER_LEGACY_DEEPLINK to MEITUAN_PACKAGE,
             MEITUAN_ORDER_DEEPLINK to null
         )
         IdentityCodeType.ALIBABA_1688 -> listOf(
             ALIBABA_1688_ORDER_DEEPLINK to ALIBABA_1688_PACKAGE,
             ALIBABA_1688_ORDER_FALLBACK_DEEPLINK to ALIBABA_1688_PACKAGE,
             ALIBABA_1688_ORDER_DEEPLINK to null
+        )
+        IdentityCodeType.TAOBAO_SHANGOU -> listOf(
+            TAOBAO_SHANGOU_ORDER_DEEPLINK to TAOBAO_SHANGOU_PACKAGE,
+            TAOBAO_SHANGOU_ORDER_FALLBACK_1_DEEPLINK to TAOBAO_SHANGOU_PACKAGE,
+            TAOBAO_SHANGOU_ORDER_FALLBACK_2_DEEPLINK to TAOBAO_SHANGOU_PACKAGE,
+            TAOBAO_SHANGOU_ORDER_DEEPLINK to null
         )
     }
 
@@ -407,10 +447,7 @@ object TaobaoDeepLinkLauncher {
 
             IdentityCodeType.CAINIAO -> launchThreeTier(
                 context = context,
-                deepLinks = listOf(
-                    CAINIAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE,
-                    TAOBAO_IDENTITY_DEEPLINK to TAOBAO_PACKAGE
-                ),
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.CAINIAO),
                 hostPackages = listOf(CAINIAO_APP_PACKAGE, TAOBAO_PACKAGE),
                 webFallbackUrl = null,
                 missingMessage = "未检测到淘宝或菜鸟客户端，请先安装后再试",
@@ -514,10 +551,7 @@ object TaobaoDeepLinkLauncher {
 
             IdentityCodeType.XIAOHONGSHU -> launchThreeTier(
                 context = context,
-                deepLinks = listOf(
-                    XIAOHONGSHU_ORDER_DEEPLINK to XIAOHONGSHU_PACKAGE,
-                    "xhsdiscover://home" to XIAOHONGSHU_PACKAGE
-                ),
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.XIAOHONGSHU),
                 hostPackages = listOf(XIAOHONGSHU_PACKAGE),
                 webFallbackUrl = "https://www.xiaohongshu.com",
                 missingMessage = "未检测到小红书客户端",
@@ -526,10 +560,7 @@ object TaobaoDeepLinkLauncher {
 
             IdentityCodeType.DEWU -> launchThreeTier(
                 context = context,
-                deepLinks = listOf(
-                    DEWU_ORDER_DEEPLINK to DEWU_PACKAGE,
-                    "dewu://" to DEWU_PACKAGE
-                ),
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.DEWU),
                 hostPackages = listOf(DEWU_PACKAGE),
                 webFallbackUrl = "https://m.dewu.com",
                 missingMessage = "未检测到得物客户端",
@@ -538,10 +569,7 @@ object TaobaoDeepLinkLauncher {
 
             IdentityCodeType.VIPSHOP -> launchThreeTier(
                 context = context,
-                deepLinks = listOf(
-                    VIPSHOP_ORDER_DEEPLINK to VIPSHOP_PACKAGE,
-                    "vipshop://" to VIPSHOP_PACKAGE
-                ),
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.VIPSHOP),
                 hostPackages = listOf(VIPSHOP_PACKAGE),
                 webFallbackUrl = "https://m.vip.com",
                 missingMessage = "未检测到唯品会客户端",
@@ -550,10 +578,7 @@ object TaobaoDeepLinkLauncher {
 
             IdentityCodeType.BILIBILI -> launchThreeTier(
                 context = context,
-                deepLinks = listOf(
-                    BILIBILI_MALL_ORDER_DEEPLINK to BILIBILI_PACKAGE,
-                    BILIBILI_MALL_HOME_DEEPLINK to BILIBILI_PACKAGE
-                ),
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.BILIBILI),
                 hostPackages = listOf(BILIBILI_PACKAGE),
                 webFallbackUrl = "https://mall.bilibili.com/neul-next/index.html?page=order_list",
                 missingMessage = "未检测到哔哩哔哩客户端",
@@ -562,26 +587,18 @@ object TaobaoDeepLinkLauncher {
 
             IdentityCodeType.KUAISHOU -> launchThreeTier(
                 context = context,
-                deepLinks = listOf(
-                    KUAISHOU_ORDER_DEEPLINK to KUAISHOU_PACKAGE,
-                    KUAISHOU_ORDER_DEEPLINK to KUAISHOU_NEBULA_PACKAGE,
-                    "kwai://" to KUAISHOU_PACKAGE,
-                    "kwai://" to KUAISHOU_NEBULA_PACKAGE
-                ),
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.KUAISHOU),
                 hostPackages = listOf(KUAISHOU_PACKAGE, KUAISHOU_NEBULA_PACKAGE),
-                webFallbackUrl = "https://m.kuaishou.com",
+                webFallbackUrl = "https://app.kwaixiaodian.com/page/kwaishop-trade-order-list-app?layoutType=4&hyId=kwaishopOrder",
                 missingMessage = "未检测到快手或快手极速版",
                 onFeedbackMessage = onFeedbackMessage
             )
 
             IdentityCodeType.MEITUAN -> launchThreeTier(
                 context = context,
-                deepLinks = listOf(
-                    MEITUAN_ORDER_DEEPLINK to MEITUAN_PACKAGE,
-                    MEITUAN_ORDER_DEEPLINK to null
-                ),
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.MEITUAN),
                 hostPackages = listOf(MEITUAN_PACKAGE),
-                webFallbackUrl = "https://i.meituan.com",
+                webFallbackUrl = "https://i.meituan.com/orderTab",
                 missingMessage = "未检测到美团客户端",
                 onFeedbackMessage = onFeedbackMessage
             )
@@ -592,6 +609,15 @@ object TaobaoDeepLinkLauncher {
                 hostPackages = listOf(ALIBABA_1688_PACKAGE),
                 webFallbackUrl = "https://trade2.m.1688.com/page/buyerOrderList.html?status=waitbuyerreceive",
                 missingMessage = "未检测到阿里巴巴客户端",
+                onFeedbackMessage = onFeedbackMessage
+            )
+
+            IdentityCodeType.TAOBAO_SHANGOU -> launchThreeTier(
+                context = context,
+                deepLinks = resolveDeepLinkCandidates(IdentityCodeType.TAOBAO_SHANGOU),
+                hostPackages = listOf(TAOBAO_SHANGOU_PACKAGE),
+                webFallbackUrl = "https://h5.ele.me/order/",
+                missingMessage = "未检测到淘宝闪购（饿了么）客户端",
                 onFeedbackMessage = onFeedbackMessage
             )
         }

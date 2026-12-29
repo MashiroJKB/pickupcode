@@ -287,8 +287,9 @@ object AppLocalizer {
         "菜鸟身份码" to "菜鳥身分碼",
         "淘宝身份码" to "淘寶身分碼",
         "京东身份码" to "京東身分碼",
-        "冬日圣诞主题" to "冬日聖誕主題",
-        "开启背景飘雪、圣诞帽与节日空状态装饰" to "開啟背景飄雪、聖誕帽與節日空狀態裝飾",
+        "元旦跨年主题" to "元旦跨年主題",
+        "已开启：元旦跨年主题" to "已開啟：元旦跨年主題",
+        "已关闭：元旦跨年主题" to "已關閉：元旦跨年主題",
         "添加桌面小组件" to "新增桌面小工具",
         "在桌面一眼看码、点「已取」直接核销" to "在桌面一眼看碼、點「已取」直接核銷",
         "在桌面一眼看码核销，按以下步骤即可添加" to "在桌面一眼看碼核銷，依以下步驟即可新增",
@@ -652,7 +653,14 @@ object AppLocalizer {
         "待分类快递房" to "Unclassified",
         "已取" to "Done",
         "松手已取" to "Release",
+        "确认恢复备份" to "Confirm Backup Restore",
         "确认覆盖恢复备份" to "Confirm Backup Restore",
+        "覆盖恢复" to "Overwrite",
+        "合并恢复" to "Merge",
+        "确认合并恢复" to "Merge Backup",
+        "同时应用备份中的设置" to "Also apply backup settings",
+        "保留本机已有包裹并去重补录备份记录，缺失的快递房规则将自动补齐。" to "Keeps local parcels, merges new backup records, and adds missing station rules.",
+        "将用备份文件替换当前全部包裹记录、快递房规则与偏好设置。" to "Replaces all current parcels, station rules, and preferences with the backup.",
         "恢复将用备份文件替换当前全部包裹记录、快递房规则与偏好设置。" to "Restoring will replace all current parcels, station rules, and preferences with this backup.",
         "数据类型" to "Data",
         "当前" to "Current",
@@ -732,6 +740,17 @@ object AppLocalizer {
         "直达美团订单中心" to "Open Meituan order center",
         "阿里巴巴待收货" to "Alibaba Receiving",
         "直达阿里巴巴待收货订单" to "Open Alibaba receiving orders",
+        "淘宝闪购订单" to "Taobao Instant Orders",
+        "淘宝闪购" to "Taobao Instant",
+        "直达淘宝闪购订单" to "Open Taobao Instant orders",
+        "生鲜" to "Fresh",
+        "水果" to "Fruit",
+        "零食" to "Snacks",
+        "日用品" to "Daily",
+        "药品" to "Medicine",
+        "衣服" to "Clothes",
+        "书籍" to "Books",
+        "文件" to "Docs",
 
         // 设置一级页
         "短信读取权限未开启" to "SMS Permission Disabled",
@@ -1195,9 +1214,11 @@ object AppLocalizer {
         "已保存规则修改" to "Rule changes saved",
         "暂无历史包裹可清空" to "No history to clear",
         "未识别到新的有效取件码" to "No new pickup codes found",
+        "未识别到有效取件码" to "No valid pickup codes found",
         "正在离线识别截图，请稍候…" to "Scanning screenshot offline…",
         "未在截图中识别到文字内容" to "No text detected in screenshot",
         "未在截图中识别到新的有效取件码" to "No new pickup codes found in screenshot",
+        "未在截图中识别到有效取件码" to "No valid pickup codes found in screenshot",
         "截图识别失败，请换一张清晰截图重试" to "OCR failed; try a clearer screenshot",
         "已复制规则口令，可直接分享给他人导入" to "Rule token copied to clipboard",
         "未识别到有效的识别规则口令" to "Invalid rule token",
@@ -1234,6 +1255,8 @@ object AppLocalizer {
         "已关闭：快递房一键已取" to "Disabled: Mark-All per Station",
         "已开启：桌面组件显示商品备注" to "Enabled: Widget Remarks",
         "已关闭：桌面组件显示商品备注" to "Disabled: Widget Remarks",
+        "已开启：商品备注" to "Enabled: Item Remarks",
+        "已关闭：商品备注" to "Disabled: Item Remarks",
         "已开启：使用原生图标" to "Enabled: Original Brand Icons",
         "已关闭：使用原生图标" to "Disabled: Original Brand Icons",
         "已开启：共用原图标" to "Enabled: Original Brand Icons",
@@ -1241,11 +1264,10 @@ object AppLocalizer {
         "已开启：识别后自动删除原图" to "Enabled: Auto-Delete OCR Screenshot",
         "已关闭：识别后自动删除原图" to "Disabled: Auto-Delete OCR Screenshot",
 
-        // 冬日圣诞主题
-        "冬日圣诞主题" to "Winter Christmas Theme",
-        "开启背景飘雪、圣诞帽与节日空状态装饰" to "Snowfall backdrop, Santa hat & festive empty state",
-        "已开启：冬日圣诞主题" to "Enabled: Winter Christmas Theme",
-        "已关闭：冬日圣诞主题" to "Disabled: Winter Christmas Theme",
+        // 元旦跨年主题
+        "元旦跨年主题" to "New Year Theme",
+        "已开启：元旦跨年主题" to "Enabled: New Year Theme",
+        "已关闭：元旦跨年主题" to "Disabled: New Year Theme",
 
         // 分享长图与备份错误提示
         "待取快递清单" to "Pending Parcels",
@@ -1657,6 +1679,17 @@ object AppLocalizer {
         Regex("""^已将\s+(.+)\s+移至「(.+)」$""") to { m -> "Moved ${m.groupValues[1]} to ${translateToEnglish(m.groupValues[2])}" },
         Regex("""^已将\s*(\d+)\s*件待分类快递移至「(.+)」$""") to { m -> "Moved ${m.groupValues[1]} parcel(s) to ${translateToEnglish(m.groupValues[2])}" },
         Regex("""^已保存商品备注：(.+)$""") to { m -> "Saved remark: ${m.groupValues[1]}" },
+        Regex("""^已移除常用备注：(.+)$""") to { m -> "Removed remark preset: ${m.groupValues[1]}" },
+        Regex("""^已识别\s*(\d+)\s*个取件码，均已在待取列表中$""") to { m -> "Detected ${m.groupValues[1]} code(s); all already pending" },
+        Regex("""^已识别\s*(\d+)\s*个取件码，均已标记已取或已删除$""") to { m -> "Detected ${m.groupValues[1]} code(s); all already picked up or deleted" },
+        Regex("""^已识别\s*(\d+)\s*个取件码，均已在待取或已取记录中$""") to { m -> "Detected ${m.groupValues[1]} code(s); all already in pending or history" },
+        Regex("""^合并完成：新增\s*(\d+)\s*条(?:、更新\s*(\d+)\s*条)?(?:、跳过重复\s*(\d+)\s*条)?$""") to { m ->
+            buildString {
+                append("Merged: +${m.groupValues[1]}")
+                if (m.groupValues[2].isNotEmpty()) append(", updated ${m.groupValues[2]}")
+                if (m.groupValues[3].isNotEmpty()) append(", skipped ${m.groupValues[3]}")
+            }
+        },
         Regex("""^该快递房已存在取件码\s+(.+)$""") to { m -> "Code ${m.groupValues[1]} already exists in this station" },
         Regex("""^已更新取件码：(.+)$""") to { m -> "Updated code: ${m.groupValues[1]}" },
         Regex("""^已归入\s+(.+)$""") to { m -> "Assigned to ${translateToEnglish(m.groupValues[1])}" },

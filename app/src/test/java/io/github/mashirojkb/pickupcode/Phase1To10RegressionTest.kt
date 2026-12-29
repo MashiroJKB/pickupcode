@@ -473,8 +473,8 @@ class Phase1To10RegressionTest {
     @Test
     fun phase8_widget16ShortcutsUniqueRequestCodesAndPddFallback() {
         val codes = IdentityCodeType.entries.map { PickupWidgetProvider.widgetShortcutRequestCode(it) }
-        assertEquals(17, codes.size)
-        assertEquals(17, codes.toSet().size)
+        assertEquals(18, codes.size)
+        assertEquals(18, codes.toSet().size)
 
         val pddIdCodeCandidates = TaobaoDeepLinkLauncher.resolveDeepLinkCandidates(IdentityCodeType.PINDUODUO_ID_CODE)
         assertTrue(pddIdCodeCandidates.any { (uri, _) -> uri == "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE" })
@@ -488,6 +488,13 @@ class Phase1To10RegressionTest {
         assertEquals(
             TaobaoDeepLinkLauncher.ALIBABA_1688_ORDER_DEEPLINK to TaobaoDeepLinkLauncher.ALIBABA_1688_PACKAGE,
             ali1688Candidates.first()
+        )
+
+        val shangouCandidates = TaobaoDeepLinkLauncher.resolveDeepLinkCandidates(IdentityCodeType.TAOBAO_SHANGOU)
+        assertTrue(shangouCandidates.size >= 3)
+        assertEquals(
+            TaobaoDeepLinkLauncher.TAOBAO_SHANGOU_ORDER_DEEPLINK to TaobaoDeepLinkLauncher.TAOBAO_SHANGOU_PACKAGE,
+            shangouCandidates.first()
         )
     }
 

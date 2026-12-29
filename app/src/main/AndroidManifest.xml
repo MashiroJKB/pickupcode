@@ -36,6 +36,11 @@
         <package android:name="com.kuaishou.nebula" />
         <package android:name="com.sankuai.meituan" />
         <package android:name="com.alibaba.wireless" />
+        <package android:name="me.ele" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="cainiao" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="tbopen" />
@@ -70,6 +75,10 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="dewuapp" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
             <data android:scheme="vipshop" />
         </intent>
         <intent>
@@ -82,11 +91,19 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="ksnebula" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
             <data android:scheme="imeituan" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="wireless1688" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="eleme" />
         </intent>
     </queries>
 

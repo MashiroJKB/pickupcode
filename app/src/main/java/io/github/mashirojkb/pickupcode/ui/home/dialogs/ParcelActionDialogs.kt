@@ -35,9 +35,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -137,6 +139,7 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
+import io.github.mashirojkb.pickupcode.ui.theme.horizontalScrollEdgeFade
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import io.github.mashirojkb.pickupcode.util.RomRestrictedGuide
@@ -156,6 +159,8 @@ fun RawMessageDetailDialog(
     item: PickupItemEntity,
     stationRules: List<StationRule>,
     isSubLocationEnabledForStation: (Int) -> Boolean = { false },
+    remarkPresets: List<String> = emptyList(),
+    onRemoveRemarkPreset: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onSaveChanges: (
         code: String,
@@ -455,6 +460,13 @@ fun RawMessageDetailDialog(
                     shape = RoundedCornerShape(AppleCorners.InnerCard),
                     modifier = Modifier.fillMaxWidth()
                 )
+                ProductRemarkPresetStrip(
+                    presets = remarkPresets,
+                    currentText = productRemarkInput,
+                    onSelectPreset = { preset -> productRemarkInput = preset },
+                    onRemovePreset = onRemoveRemarkPreset,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -545,11 +557,95 @@ fun RawMessageDetailDialog(
 }
 
 /**
+ * 常用商品备注横向预设胶囊条：
+ * - 单击即刻填入商品备注，当前文本命中时主色高亮；
+ * - 长按移除不需要的预设项，单行滚动并配边缘渐隐防止撑高弹窗。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ProductRemarkPresetStrip(
+    presets: List<String>,
+    currentText: String,
+    onSelectPreset: (String) -> Unit,
+    onRemovePreset: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (presets.isEmpty()) return
+    val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val rowState = rememberLazyListState()
+    val trimmedCurrent = currentText.trim()
+
+    LazyRow(
+        state = rowState,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScrollEdgeFade(
+                startFadeWidth = if (rowState.canScrollBackward) 16.dp else 0.dp,
+                endFadeWidth = if (rowState.canScrollForward) 16.dp else 0.dp
+            )
+    ) {
+        items(
+            items = presets,
+            key = { "remark_preset_$it" }
+        ) { preset ->
+            val selected = trimmedCurrent.equals(preset, ignoreCase = true)
+            val chipBg by animateColorAsState(
+                targetValue = if (selected) {
+                    primaryColor.copy(alpha = if (isDark) 0.28f else 0.14f)
+                } else {
+                    groupedSurface
+                },
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                label = "remark_preset_bg"
+            )
+            val chipFg by animateColorAsState(
+                targetValue = if (selected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                label = "remark_preset_fg"
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(AppleCorners.PillShape)
+                    .background(chipBg, AppleCorners.PillShape)
+                    .combinedClickable(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectPreset(preset)
+                        },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onRemovePreset(preset)
+                        }
+                    )
+                    .padding(horizontal = 11.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = preset,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                    ),
+                    color = chipFg,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
  * 2. 商品名称快速备注弹窗
  */
 @Composable
 fun EditProductRemarkDialog(
     item: PickupItemEntity,
+    remarkPresets: List<String> = emptyList(),
+    onRemoveRemarkPreset: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
@@ -597,6 +693,13 @@ fun EditProductRemarkDialog(
                 maxLines = 3,
                 shape = RoundedCornerShape(AppleCorners.InnerCard),
                 modifier = Modifier.fillMaxWidth()
+            )
+            ProductRemarkPresetStrip(
+                presets = remarkPresets,
+                currentText = text,
+                onSelectPreset = { preset -> text = preset },
+                onRemovePreset = onRemoveRemarkPreset,
+                modifier = Modifier.padding(top = 10.dp)
             )
 
             Spacer(modifier = Modifier.height(18.dp))

@@ -74,11 +74,12 @@ fun AppearanceSettingsScreen(
     onOpenAppIconPicker: () -> Unit,
     onToggleElderMode: (Boolean) -> Unit = {},
     onToggleSwipeToMarkPickedUp: (Boolean) -> Unit = {},
+    onToggleShowProductRemark: (Boolean) -> Unit = {},
     onSelectAppLanguage: (AppLanguage) -> Unit = {},
     onSelectPickupSortMode: (PickupSortMode) -> Unit,
     onToggleStationCollapse: (Boolean) -> Unit,
     onToggleStationMarkAll: (Boolean) -> Unit,
-    onToggleChristmasTheme: (Boolean) -> Unit = {},
+    onToggleNewYearTheme: (Boolean) -> Unit = {},
     onReorderHomeSections: (List<HomeSectionType>) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -168,7 +169,7 @@ fun AppearanceSettingsScreen(
                 }
             }
 
-            // 2. 主题与语言（应用图标 / 冬日圣诞主题 / 应用语言单行弹窗）
+            // 2. 主题与语言（应用图标 / 元旦跨年主题 / 应用语言单行弹窗）
             item(key = "theme_and_language_card") {
                 Column(
                     modifier = Modifier
@@ -252,7 +253,7 @@ fun AppearanceSettingsScreen(
                                 .fillMaxWidth()
                                 .settingsRowClick {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleChristmasTheme(!settings.christmasThemeEnabled)
+                                    onToggleNewYearTheme(!settings.newYearThemeEnabled)
                                 }
                                 .padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
@@ -262,11 +263,11 @@ fun AppearanceSettingsScreen(
                             ) {
                                 AppleSettingsIconBadge(
                                     icon = AppIcons.AutoAwesome,
-                                    containerColor = Color(0xFFD93E3E)
+                                    containerColor = Color(0xFFC99532)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
-                                    text = "冬日圣诞主题",
+                                    text = "元旦跨年主题",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -276,10 +277,10 @@ fun AppearanceSettingsScreen(
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             LiquidSwitch(
-                                checked = settings.christmasThemeEnabled,
+                                checked = settings.newYearThemeEnabled,
                                 onCheckedChange = { enabled ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleChristmasTheme(enabled)
+                                    onToggleNewYearTheme(enabled)
                                 }
                             )
                         }
@@ -463,6 +464,47 @@ fun AppearanceSettingsScreen(
                                 onCheckedChange = { enabled ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleSwipeToMarkPickedUp(enabled)
+                                }
+                            )
+                        }
+
+                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .settingsRowClick {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleShowProductRemark(!settings.showProductRemark)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                AppleSettingsIconBadge(
+                                    icon = AppIcons.EditNote,
+                                    containerColor = statusAmber
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = "商品备注",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            LiquidSwitch(
+                                checked = settings.showProductRemark,
+                                onCheckedChange = { enabled ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleShowProductRemark(enabled)
                                 }
                             )
                         }

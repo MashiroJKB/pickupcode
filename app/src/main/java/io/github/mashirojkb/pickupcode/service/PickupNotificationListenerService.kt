@@ -148,6 +148,7 @@ class PickupNotificationListenerService : NotificationListenerService() {
             "com.sankuai.meituan",              // 美团
             "com.sankuai.meituan.takeoutnew",   // 美团外卖/团购
             "com.meituan.retail.v.android",     // 美团优选
+            "me.ele",                           // 淘宝闪购（饿了么）
             "com.eg.android.AlipayGphone",      // 支付宝（菜鸟小程序通知）
             PACKAGE_WECHAT,                     // 微信（严格限定服务通知与快递代取消息）
             "com.sf.activity",                  // 顺丰速运

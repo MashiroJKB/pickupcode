@@ -491,8 +491,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.9" }
-        }.getOrDefault("4.0.9")
+            info.versionName.orEmpty().ifBlank { "4.0.10" }
+        }.getOrDefault("4.0.10")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -1464,7 +1464,7 @@ fun PickupMainApp(
                     drawLayer(backdropLayer)
                 }
         ) {
-            LiquidGlassBackdrop(christmasThemeEnabled = settings.christmasThemeEnabled) {
+            LiquidGlassBackdrop(newYearThemeEnabled = settings.newYearThemeEnabled) {
                 val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val reducedMotion = rememberReducedMotionEnabled()
@@ -1567,6 +1567,7 @@ fun PickupMainApp(
                                                 enableStationCollapse = settings.enableStationCollapse,
                                                 enableStationMarkAll = settings.enableStationMarkAll,
                                                 swipeToMarkPickedUpEnabled = settings.swipeToMarkPickedUpEnabled,
+                                                showProductRemark = settings.showProductRemark,
                                                 overdueAlertEnabled = settings.overdueAlertEnabled,
                                                 overdueAlertDays = settings.overdueAlertDays,
                                                 homeSectionOrder = settings.homeSectionOrder,
@@ -1586,7 +1587,7 @@ fun PickupMainApp(
                                                 useOriginalBrandIcons = settings.useOriginalBrandIcons,
                                                 identityCodeOrder = settings.identityCodeOrder,
                                                 isTabActive = currentTab == AppTab.HOME,
-                                                christmasThemeEnabled = settings.christmasThemeEnabled,
+                                                newYearThemeEnabled = settings.newYearThemeEnabled,
                                                 hasSmsPermission = hasSmsPermission,
                                                 supportsScreenshotOcr = ScreenshotOcrHelper.isSupported,
                                                 onEnterShareMode = {
@@ -1678,7 +1679,7 @@ fun PickupMainApp(
                     selectedCount = activeSelectedCount,
                     isShareSelectionMode = isShareSelectionMode,
                     undoEntry = undoToaster.activeEntry,
-                    christmasThemeEnabled = settings.christmasThemeEnabled,
+                    newYearThemeEnabled = settings.newYearThemeEnabled,
                     onSelectTab = navigateToTab,
                     onReselectTab = { tab ->
                         scrollToTopJob?.cancel()
@@ -1765,13 +1766,14 @@ fun PickupMainApp(
                             viewModel.setElderModeEnabled(context, enabled)
                         },
                         onToggleSwipeToMarkPickedUp = viewModel::setSwipeToMarkPickedUpEnabled,
+                        onToggleShowProductRemark = viewModel::setShowProductRemark,
                         onSelectAppLanguage = { lang ->
                             viewModel.setAppLanguage(context, lang)
                         },
                         onSelectPickupSortMode = viewModel::setPickupSortMode,
                         onToggleStationCollapse = viewModel::setEnableStationCollapse,
                         onToggleStationMarkAll = viewModel::setEnableStationMarkAll,
-                        onToggleChristmasTheme = viewModel::setChristmasThemeEnabled,
+                        onToggleNewYearTheme = viewModel::setNewYearThemeEnabled,
                         onReorderHomeSections = viewModel::reorderHomeSections,
                         onBack = { activeSettingsSubPageName = null }
                     )
@@ -2074,6 +2076,8 @@ fun PickupMainApp(
             item = latestItem,
             stationRules = settings.stationRules,
             isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
+            remarkPresets = settings.remarkPresets,
+            onRemoveRemarkPreset = viewModel::removeRemarkPreset,
             onDismiss = { activeDetailItem = null },
             onSaveChanges = { newCode, codeChanged, newStation, stationChanged, newRemark, remarkChanged, newSubLoc, subLocChanged ->
                 viewModel.saveItemDetailChanges(
@@ -2102,6 +2106,8 @@ fun PickupMainApp(
         val latestItem = items.firstOrNull { it.id == currentItem.id } ?: currentItem
         EditProductRemarkDialog(
             item = latestItem,
+            remarkPresets = settings.remarkPresets,
+            onRemoveRemarkPreset = viewModel::removeRemarkPreset,
             onDismiss = { activeEditProductItem = null },
             onConfirm = { newRemark ->
                 viewModel.updateProductRemark(latestItem.id, newRemark)
@@ -2144,6 +2150,8 @@ fun PickupMainApp(
             stationRules = settings.stationRules,
             initialStationNumber = quickAddTargetStation,
             isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
+            remarkPresets = settings.remarkPresets,
+            onRemoveRemarkPreset = viewModel::removeRemarkPreset,
             supportsScreenshotOcr = ScreenshotOcrHelper.isSupported,
             isRecognizingScreenshot = isRecognizingScreenshot,
             onDismiss = {
@@ -2184,13 +2192,13 @@ fun PickupMainApp(
                     pendingBackupRestorePreview = null
                 }
             },
-            onConfirm = {
+            onConfirm = { restoreOptions ->
                 if (isApplyingBackupRestore) return@BackupRestoreConfirmDialog
                 isApplyingBackupRestore = true
                 val app = context.applicationContext as PickupApplication
                 // 使用独立于界面的 Application 级作用域执行恢复，避免旋屏/切后台/销毁 Activity 打断写入与补偿回滚
                 app.appScope.launch {
-                    val res = LocalBackupManager.applyRestorePayload(app, backupPreview.payload)
+                    val res = LocalBackupManager.applyRestorePayload(app, backupPreview.payload, restoreOptions)
                     val refreshedIcon = AppIconManager.getPendingIconSwitch()?.target
                         ?: AppIconManager.getActiveIconStyle(app)
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
@@ -2198,11 +2206,20 @@ fun PickupMainApp(
                         pendingBackupRestorePreview = null
                         res.onSuccess { summary ->
                             activeAppIconStyle = refreshedIcon
+                            val baseMsg = if (summary.mode == io.github.mashirojkb.pickupcode.data.backup.BackupRestoreMode.MERGE) {
+                                buildString {
+                                    append("合并完成：新增 ${summary.mergedAddedCount} 条")
+                                    if (summary.mergedUpdatedCount > 0) append("、更新 ${summary.mergedUpdatedCount} 条")
+                                    if (summary.mergedSkippedCount > 0) append("、跳过重复 ${summary.mergedSkippedCount} 条")
+                                }
+                            } else {
+                                "恢复完成：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则"
+                            }
                             if (summary.refreshWarnings.isEmpty()) {
-                                viewModel.showToast("恢复完成：${summary.itemCount} 条包裹、${summary.ruleCount} 条规则")
+                                viewModel.showToast(baseMsg)
                             } else {
                                 viewModel.showToast(
-                                    "数据已恢复（${summary.itemCount} 条包裹），但${summary.refreshWarnings.joinToString("、")}，可稍后重试"
+                                    "$baseMsg，但${summary.refreshWarnings.joinToString("、")}，可稍后重试"
                                 )
                             }
                         }.onFailure { err ->
@@ -2385,7 +2402,7 @@ fun PickupMainApp(
                         stationRules = settings.stationRules,
                         includeRemarks = includeRemarks,
                         sortMode = settings.pickupSortMode,
-                        christmasThemeEnabled = settings.christmasThemeEnabled,
+                        newYearThemeEnabled = settings.newYearThemeEnabled,
                         isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
                         customSubLocationRules = settings.customSubLocationRules
                     )

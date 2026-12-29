@@ -63,7 +63,7 @@ class IdentityCodeConfigTest {
 
     @Test
     fun `maintains exact platform ordering and unified vector barcode corner badge mapping`() {
-        assertEquals(17, IdentityCodeType.entries.size)
+        assertEquals(18, IdentityCodeType.entries.size)
         assertEquals(
             listOf(
                 IdentityCodeType.CAINIAO_APP,
@@ -76,13 +76,14 @@ class IdentityCodeConfigTest {
                 IdentityCodeType.JD,
                 IdentityCodeType.JD_ORDER,
                 IdentityCodeType.DOUYIN,
-                IdentityCodeType.XIAOHONGSHU,
-                IdentityCodeType.DEWU,
-                IdentityCodeType.VIPSHOP,
-                IdentityCodeType.BILIBILI,
-                IdentityCodeType.KUAISHOU,
                 IdentityCodeType.MEITUAN,
-                IdentityCodeType.ALIBABA_1688
+                IdentityCodeType.TAOBAO_SHANGOU,
+                IdentityCodeType.XIAOHONGSHU,
+                IdentityCodeType.KUAISHOU,
+                IdentityCodeType.ALIBABA_1688,
+                IdentityCodeType.VIPSHOP,
+                IdentityCodeType.DEWU,
+                IdentityCodeType.BILIBILI
             ),
             IdentityCodeType.entries
         )
@@ -96,23 +97,61 @@ class IdentityCodeConfigTest {
         assertEquals("京东身份码", IdentityCodeType.JD.title)
         assertEquals("京东订单", IdentityCodeType.JD_ORDER.title)
         assertEquals("抖音订单", IdentityCodeType.DOUYIN.title)
-        assertEquals("小红书订单", IdentityCodeType.XIAOHONGSHU.title)
-        assertEquals("得物订单", IdentityCodeType.DEWU.title)
-        assertEquals("唯品会订单", IdentityCodeType.VIPSHOP.title)
-        assertEquals("B站会员购", IdentityCodeType.BILIBILI.title)
-        assertEquals("快手小店", IdentityCodeType.KUAISHOU.title)
         assertEquals("美团订单", IdentityCodeType.MEITUAN.title)
+        assertEquals("淘宝闪购订单", IdentityCodeType.TAOBAO_SHANGOU.title)
+        assertEquals("小红书订单", IdentityCodeType.XIAOHONGSHU.title)
+        assertEquals("快手小店", IdentityCodeType.KUAISHOU.title)
         assertEquals("阿里巴巴待收货", IdentityCodeType.ALIBABA_1688.title)
+        assertEquals("唯品会订单", IdentityCodeType.VIPSHOP.title)
+        assertEquals("得物订单", IdentityCodeType.DEWU.title)
+        assertEquals("B站会员购", IdentityCodeType.BILIBILI.title)
         assertEquals("com.cainiao.wireless", TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE)
         assertEquals("com.alibaba.wireless", TaobaoDeepLinkLauncher.ALIBABA_1688_PACKAGE)
+        assertEquals("me.ele", TaobaoDeepLinkLauncher.TAOBAO_SHANGOU_PACKAGE)
         assertEquals(
             "wireless1688://ma.m.1688.com/fromwap?tonative=https%3A%2F%2Ftrade2.m.1688.com%2Fpage%2FbuyerOrderList.html%3Fstatus%3Dwaitbuyerreceive",
             TaobaoDeepLinkLauncher.ALIBABA_1688_ORDER_DEEPLINK
         )
         assertEquals(
+            "eleme://orderlist?tabIndex=0&needGoback=true",
+            TaobaoDeepLinkLauncher.TAOBAO_SHANGOU_ORDER_DEEPLINK
+        )
+        assertEquals(
             "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE",
             TaobaoDeepLinkLauncher.PINDUODUO_ID_CODE_DEEPLINK
         )
+        // 验证 5 平台升级后的多级降级顺序（菜鸟原生优先、美团 orderTab、快手极速版 ksnebula、得物 dewuapp、小红书 lancer-order）
+        val cainiaoCandidates = TaobaoDeepLinkLauncher.resolveDeepLinkCandidates(IdentityCodeType.CAINIAO)
+        assertEquals(
+            TaobaoDeepLinkLauncher.CAINIAO_NATIVE_ID_CODE_DEEPLINK to TaobaoDeepLinkLauncher.CAINIAO_APP_PACKAGE,
+            cainiaoCandidates.first()
+        )
+        assertTrue(cainiaoCandidates.any { (u, p) -> u == TaobaoDeepLinkLauncher.CAINIAO_IDENTITY_DEEPLINK && p == TaobaoDeepLinkLauncher.TAOBAO_PACKAGE })
+
+        val meituanCandidates = TaobaoDeepLinkLauncher.resolveDeepLinkCandidates(IdentityCodeType.MEITUAN)
+        assertEquals(
+            "imeituan://www.meituan.com/orderTab" to TaobaoDeepLinkLauncher.MEITUAN_PACKAGE,
+            meituanCandidates.first()
+        )
+        val kuaishouCandidates = TaobaoDeepLinkLauncher.resolveDeepLinkCandidates(IdentityCodeType.KUAISHOU)
+        assertTrue(kuaishouCandidates.any { (u, p) -> u.startsWith("ksnebula://") && p == TaobaoDeepLinkLauncher.KUAISHOU_NEBULA_PACKAGE })
+        val dewuCandidates = TaobaoDeepLinkLauncher.resolveDeepLinkCandidates(IdentityCodeType.DEWU)
+        assertEquals(
+            "dewuapp://m.dewu.com/router/order/buyer/orderList?tabId=0" to TaobaoDeepLinkLauncher.DEWU_PACKAGE,
+            dewuCandidates.first()
+        )
+        val xhsCandidates = TaobaoDeepLinkLauncher.resolveDeepLinkCandidates(IdentityCodeType.XIAOHONGSHU)
+        assertEquals(
+            "xhsdiscover://rn/lancer-order/order/list" to TaobaoDeepLinkLauncher.XIAOHONGSHU_PACKAGE,
+            xhsCandidates.first()
+        )
+        // 商品备注预设胶囊序列化、去重、长度过滤与空数组不回弹默认值校验
+        assertEquals(SettingsDataStore.DEFAULT_REMARK_PRESETS, SettingsDataStore.parseRemarkPresetsJson(null))
+        assertEquals(emptyList<String>(), SettingsDataStore.parseRemarkPresetsJson("[]"))
+        val encodedPresets = SettingsDataStore.serializeRemarkPresetsJson(
+            listOf(" 生鲜 ", "生鲜", "这是一段超过十个字的超长商品标题不应收录", "猫粮")
+        )
+        assertEquals(listOf("生鲜", "猫粮"), SettingsDataStore.parseRemarkPresetsJson(encodedPresets))
 
         // 全平台统一纯矢量角标规范与「共用原图标」开关校验：
         // - 身份码入口带 BARCODE 角标；
@@ -952,28 +991,55 @@ class IdentityCodeConfigTest {
     }
 
     @Test
-    fun `validates winter christmas theme defaults, backup round-trip, snowfall and share palette`() {
+    fun `validates new year theme defaults, backup round-trip, legacy christmas json compat, starfield and share palette`() {
         val defaults = io.github.mashirojkb.pickupcode.data.local.AppSettings()
-        assertTrue(defaults.christmasThemeEnabled)
+        assertTrue(defaults.newYearThemeEnabled)
+        assertTrue(defaults.showProductRemark)
 
         val jsonOff = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.serialize(
-            settings = defaults.copy(christmasThemeEnabled = false),
+            settings = defaults.copy(newYearThemeEnabled = false, showProductRemark = false),
             items = emptyList()
         )
         val restoredOff = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.parse(jsonOff)
         org.junit.Assert.assertNotNull(restoredOff)
-        assertFalse(restoredOff!!.preferences.christmasThemeEnabled)
+        assertFalse(restoredOff!!.preferences.newYearThemeEnabled)
+        assertFalse(restoredOff.preferences.showProductRemark)
 
-        val particles = io.github.mashirojkb.pickupcode.ui.components.createSnowParticles(count = 30)
+        // 向后兼容：反序列化含历史 christmasThemeEnabled 字段的旧备份 JSON 平滑忽略不崩溃，且默认启用元旦跨年主题
+        val legacyJson = jsonOff.replace("\"newYearThemeEnabled\":false", "\"christmasThemeEnabled\":false")
+        val restoredLegacy = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.parse(legacyJson)
+        org.junit.Assert.assertNotNull(restoredLegacy)
+        assertTrue(restoredLegacy!!.preferences.newYearThemeEnabled)
+
+        val particles = io.github.mashirojkb.pickupcode.ui.components.createNewYearStarParticles(count = 30)
         assertEquals(30, particles.size)
-        assertEquals(6, particles.count { it.isSixPointFlake })
+        val starCount = particles.count { it.isFourPointStar }
+        assertTrue(starCount in 4..6)
 
-        val normalLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = false, christmasThemeEnabled = false)
-        val xmasLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = false, christmasThemeEnabled = true)
-        assertNotEquals(normalLight.backgroundColor, xmasLight.backgroundColor)
-        assertEquals(0xFFECF2F8.toInt(), xmasLight.backgroundColor)
+        val confetti = io.github.mashirojkb.pickupcode.ui.components.createNewYearConfettiPieces(count = 26)
+        assertEquals(26, confetti.size)
 
-        val xmasDark = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = true, christmasThemeEnabled = true)
-        assertEquals(0xFF0F1724.toInt(), xmasDark.backgroundColor)
+        val normalLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = false, newYearThemeEnabled = false)
+        val nyLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = false, newYearThemeEnabled = true)
+        assertNotEquals(normalLight.backgroundColor, nyLight.backgroundColor)
+        assertEquals(0xFFF7F4EE.toInt(), nyLight.backgroundColor)
+
+        val nyDark = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = true, newYearThemeEnabled = true)
+        assertEquals(0xFF0D1322.toInt(), nyDark.backgroundColor)
+
+        assertEquals(
+            "元旦跨年主題",
+            io.github.mashirojkb.pickupcode.util.AppLocalizer.translate(
+                "元旦跨年主题",
+                io.github.mashirojkb.pickupcode.util.AppLanguage.ZH_TW
+            )
+        )
+        assertEquals(
+            "New Year Theme",
+            io.github.mashirojkb.pickupcode.util.AppLocalizer.translate(
+                "元旦跨年主题",
+                io.github.mashirojkb.pickupcode.util.AppLanguage.EN
+            )
+        )
     }
 }

@@ -114,7 +114,8 @@ import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LocalListRowResizing
 import io.github.mashirojkb.pickupcode.ui.components.RollingCounterText
-import io.github.mashirojkb.pickupcode.ui.components.SnowfallBackground
+import io.github.mashirojkb.pickupcode.ui.components.NewYearClearConfettiBurst
+import io.github.mashirojkb.pickupcode.ui.components.NewYearStarfieldBackground
 import io.github.mashirojkb.pickupcode.ui.components.STATION_COLLAPSE_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_EXPAND_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_TRIANGLE_SPRING
@@ -161,6 +162,7 @@ fun HomeScreen(
     enableStationCollapse: Boolean = true,
     enableStationMarkAll: Boolean = true,
     swipeToMarkPickedUpEnabled: Boolean = true,
+    showProductRemark: Boolean = true,
     overdueAlertEnabled: Boolean = true,
     overdueAlertDays: Int = 3,
     homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
@@ -180,7 +182,7 @@ fun HomeScreen(
     useOriginalBrandIcons: Boolean = false,
     identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     isTabActive: Boolean = true,
-    christmasThemeEnabled: Boolean = false,
+    newYearThemeEnabled: Boolean = false,
     hasSmsPermission: Boolean,
     hasAnyRecognitionPermission: Boolean = hasSmsPermission,
     supportsScreenshotOcr: Boolean = true,
@@ -476,8 +478,8 @@ fun HomeScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (christmasThemeEnabled) {
-            SnowfallBackground(
+        if (newYearThemeEnabled) {
+            NewYearStarfieldBackground(
                 isDark = isDark,
                 isActive = isTabActive
             )
@@ -625,7 +627,7 @@ fun HomeScreen(
                                             EmptyPickupStateCard(
                                                 hasAnyRecognitionPermission = hasAnyRecognitionPermission,
                                                 supportsScreenshotOcr = supportsScreenshotOcr,
-                                                christmasThemeEnabled = christmasThemeEnabled,
+                                                newYearThemeEnabled = newYearThemeEnabled,
                                                 justClearedAll = justClearedAllParcels,
                                                 onOpenPermissionsSettings = onOpenPermissionsSettings,
                                                 onQuickAddClick = onQuickAddClick,
@@ -680,6 +682,7 @@ fun HomeScreen(
                                                     collapseEnabled = effectiveCollapseEnabled,
                                                     showMarkAllAction = enableStationMarkAll,
                                                     swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled,
+                                                    showProductRemark = showProductRemark,
                                                     parentScrollableState = listState,
                                                     swipeController = swipeController,
                                                     consumeRestoredEntrance = consumeRestoredEntrance,
@@ -1775,7 +1778,7 @@ private fun ForwardArrowIcon(
 private fun EmptyPickupStateCard(
     hasAnyRecognitionPermission: Boolean,
     supportsScreenshotOcr: Boolean = true,
-    christmasThemeEnabled: Boolean = false,
+    newYearThemeEnabled: Boolean = false,
     justClearedAll: Boolean = false,
     onOpenPermissionsSettings: () -> Unit,
     onQuickAddClick: () -> Unit,
@@ -1832,8 +1835,7 @@ private fun EmptyPickupStateCard(
     val checkSegmentPath = remember { Path() }
     val checkPathMeasure = remember { PathMeasure() }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
@@ -1847,11 +1849,16 @@ private fun EmptyPickupStateCard(
                 transformOrigin = TransformOrigin(0.5f, 0.25f)
             }
             .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+    ) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 28.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(if (christmasThemeEnabled) 76.dp else 62.dp)
+            modifier = Modifier.size(if (newYearThemeEnabled) 76.dp else 62.dp)
         ) {
             if (justClearedAll && !reducedMotion) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1868,7 +1875,7 @@ private fun EmptyPickupStateCard(
                 }
             }
 
-            if (christmasThemeEnabled) {
+            if (newYearThemeEnabled) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -1879,25 +1886,11 @@ private fun EmptyPickupStateCard(
                             scaleY = s
                         }
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(72.dp)
-                            .background(
-                                color = if (isDark) {
-                                    Color(0xFF52A668).copy(alpha = 0.14f)
-                                } else {
-                                    Color(0xFF2E6F40).copy(alpha = 0.09f)
-                                },
-                                shape = CircleShape
-                            )
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_christmas_tree),
-                            contentDescription = null,
-                            modifier = Modifier.size(62.dp)
-                        )
-                    }
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_new_year_fireworks),
+                        contentDescription = null,
+                        modifier = Modifier.size(68.dp)
+                    )
                     if (justClearedAll) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -2074,6 +2067,14 @@ private fun EmptyPickupStateCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 softWrap = false,
                 maxLines = 1
+            )
+        }
+    }
+        if (newYearThemeEnabled && justClearedAll) {
+            NewYearClearConfettiBurst(
+                play = true,
+                isDark = isDark,
+                modifier = Modifier.matchParentSize()
             )
         }
     }

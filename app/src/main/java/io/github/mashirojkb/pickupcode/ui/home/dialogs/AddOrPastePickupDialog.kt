@@ -159,6 +159,8 @@ fun AddOrPastePickupDialog(
     stationRules: List<StationRule>,
     initialStationNumber: Int? = null,
     isSubLocationEnabledForStation: (Int) -> Boolean = { false },
+    remarkPresets: List<String> = emptyList(),
+    onRemoveRemarkPreset: (String) -> Unit = {},
     supportsScreenshotOcr: Boolean = true,
     isRecognizingScreenshot: Boolean = false,
     onDismiss: () -> Unit,
@@ -384,6 +386,13 @@ fun AddOrPastePickupDialog(
                                 singleLine = true,
                                 shape = RoundedCornerShape(AppleCorners.InnerCard),
                                 modifier = Modifier.fillMaxWidth()
+                            )
+                            ProductRemarkPresetStrip(
+                                presets = remarkPresets,
+                                currentText = manualProduct,
+                                onSelectPreset = { preset -> manualProduct = preset },
+                                onRemovePreset = onRemoveRemarkPreset,
+                                modifier = Modifier.padding(top = 8.dp)
                             )
                         }
 

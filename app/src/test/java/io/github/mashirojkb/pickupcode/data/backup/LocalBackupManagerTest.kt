@@ -678,4 +678,129 @@ class LocalBackupManagerTest {
         assertEquals(ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT, srcMap[dismissedFp]!!.expiresAt)
         assertEquals(shortExpiresAt, srcMap[doneFp]!!.expiresAt)
     }
+
+    @Test
+    fun `planMergeRestore deduplicates items preserves custom remarks reconciles status and avoids conflicting tombstones`() {
+        val now = 1_790_000_000_000L
+        val existingPending = PickupItemEntity(
+            id = 10L,
+            code = "1-2-3045",
+            normalizedCode = "1-2-3045",
+            stationNumber = 0,
+            productName = "猫粮",
+            isCustomRemark = true,
+            rawMessage = "【1号房】取件码1-2-3045",
+            source = PickupItemEntity.SOURCE_SMS,
+            sourceFingerprint = "fp_existing_1",
+            isPickedUp = false,
+            createdAt = now - 3_600_000L,
+            updatedAt = now - 3_000_000L
+        )
+        val existingAutoArchive = PickupItemEntity(
+            id = 11L,
+            code = "2-3-4056",
+            normalizedCode = "2-3-4056",
+            stationNumber = 2,
+            rawMessage = "【2号房】取件码2-3-4056",
+            source = PickupItemEntity.SOURCE_SMS,
+            sourceFingerprint = "fp_auto_archive",
+            isPickedUp = true,
+            pickedUpAt = now - 5_000_000L,
+            isAutoArchived = true,
+            createdAt = now - 5_000_000L,
+            updatedAt = now - 5_000_000L
+        )
+        val backupUpdated1 = existingPending.copy(
+            id = 0L,
+            stationNumber = 3,
+            productName = "自动抓取商品",
+            isCustomRemark = false,
+            isPickedUp = true,
+            pickedUpAt = now - 1_000_000L,
+            isAutoArchived = false,
+            updatedAt = now - 1_000_000L
+        )
+        val backupPendingForArchive = existingAutoArchive.copy(
+            id = 0L,
+            isPickedUp = false,
+            pickedUpAt = null,
+            isAutoArchived = false,
+            updatedAt = now - 500_000L
+        )
+        val backupBrandNew = PickupItemEntity(
+            id = 0L,
+            code = "9-9-9099",
+            normalizedCode = "9-9-9099",
+            stationNumber = 1,
+            rawMessage = "【1号房】取件码9-9-9099",
+            source = PickupItemEntity.SOURCE_SMS,
+            sourceFingerprint = "fp_new_item",
+            isPickedUp = false,
+            createdAt = now - 2_000_000L,
+            updatedAt = now - 2_000_000L
+        )
+        val conflictingDismissed = ProcessedSourceEntity(
+            fingerprint = "fp_new_item",
+            kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+            createdAt = now - 2_000_000L,
+            expiresAt = ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT
+        )
+        val validDismissed = ProcessedSourceEntity(
+            fingerprint = "fp_deleted_elsewhere",
+            kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+            createdAt = now - 2_000_000L,
+            expiresAt = ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT
+        )
+        val payload = LocalBackupPayload(
+            schemaVersion = LocalBackupManager.CURRENT_SCHEMA_VERSION,
+            exportedAtMillis = now,
+            stationRules = SettingsDataStore.defaultStationRules(3),
+            excludedTokens = emptyList(),
+            preferences = LocalBackupPreferences(
+                remarkPresets = listOf("生鲜", "猫粮"),
+                hasExplicitRemarkPresets = true
+            ),
+            pickupItems = listOf(backupUpdated1, backupPendingForArchive, backupBrandNew),
+            processedSources = listOf(conflictingDismissed, validDismissed),
+            hasProcessedSources = true
+        )
+
+        val plan = LocalBackupManager.planMergeRestore(
+            currentItems = listOf(existingPending, existingAutoArchive),
+            currentSources = emptyList(),
+            payload = payload,
+            nowMillis = now
+        )
+
+        // 1. 仅新增 1 条全新记录
+        assertEquals(1, plan.itemsToInsert.size)
+        assertEquals("9-9-9099", plan.itemsToInsert.single().code)
+
+        // 2. 两条既有记录均得到合理合并更新：
+        // - id=10：补齐站点 3、采用人工已取状态，但绝不覆盖用户手工填写的「猫粮」备注
+        // - id=11：推定自动归档遇到待取记录时恢复为待取
+        val updatedMap = plan.itemsToUpdate.associateBy { it.id }
+        val merged10 = updatedMap[10L]!!
+        assertEquals(3, merged10.stationNumber)
+        assertEquals("猫粮", merged10.productName)
+        assertTrue(merged10.isCustomRemark)
+        assertTrue(merged10.isPickedUp)
+
+        val merged11 = updatedMap[11L]!!
+        assertFalse(merged11.isPickedUp)
+        assertFalse(merged11.isAutoArchived)
+
+        // 3. 过滤掉与新合入活跃包裹冲突的 DISMISSED 墓碑，仅保留有效墓碑
+        assertEquals(listOf("fp_deleted_elsewhere"), plan.sourcesToUpsert.map { it.fingerprint })
+
+        // 4. remarkPresets 随备份 JSON 完整往返保留
+        val serialized = LocalBackupManager.serialize(
+            settings = AppSettings(remarkPresets = listOf("生鲜", "猫粮")),
+            items = emptyList(),
+            exportedAtMillis = now
+        )
+        val reparsed = LocalBackupManager.parseStrict(serialized).getOrThrow()
+        assertTrue(reparsed.preferences.hasExplicitRemarkPresets)
+        assertEquals(listOf("生鲜", "猫粮"), reparsed.preferences.remarkPresets)
+    }
 }

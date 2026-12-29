@@ -173,14 +173,16 @@ data class AppSettings(
     val showKuaishouIdentityBanner: Boolean = false,
     val showMeituanIdentityBanner: Boolean = false,
     val showAlibaba1688IdentityBanner: Boolean = false,
+    val showTaobaoShangouIdentityBanner: Boolean = false,
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     val enableStationCollapse: Boolean = true,
     val enableStationMarkAll: Boolean = true,
+    val showProductRemark: Boolean = true,
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
     val autoDeleteScreenshotAfterOcr: Boolean = false,
-    val christmasThemeEnabled: Boolean = true,
+    val newYearThemeEnabled: Boolean = true,
     val dailyRandomAppIcon: Boolean = false,
     val lastDailyIconRotateDate: String = "",
     val dailyIconShuffleQueue: List<String> = emptyList(),
@@ -212,7 +214,8 @@ data class AppSettings(
     val appShortcutIds: List<String> = io.github.mashirojkb.pickupcode.util.AppShortcutsManager.defaultShortcutIds(),
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules(),
-    val excludedCodeTokens: List<String> = emptyList()
+    val excludedCodeTokens: List<String> = emptyList(),
+    val remarkPresets: List<String> = SettingsDataStore.DEFAULT_REMARK_PRESETS
 ) {
     fun isIdentityCodeEnabled(type: IdentityCodeType): Boolean = when (type) {
         IdentityCodeType.CAINIAO_APP -> showCainiaoAppIdentityBanner
@@ -232,6 +235,7 @@ data class AppSettings(
         IdentityCodeType.KUAISHOU -> showKuaishouIdentityBanner
         IdentityCodeType.MEITUAN -> showMeituanIdentityBanner
         IdentityCodeType.ALIBABA_1688 -> showAlibaba1688IdentityBanner
+        IdentityCodeType.TAOBAO_SHANGOU -> showTaobaoShangouIdentityBanner
     }
 
     fun enabledIdentityTypes(): List<IdentityCodeType> =
@@ -276,14 +280,16 @@ class SettingsDataStore(private val context: Context) {
         val showKuaishou = prefs[KEY_SHOW_KUAISHOU_IDENTITY] ?: false
         val showMeituan = prefs[KEY_SHOW_MEITUAN_IDENTITY] ?: false
         val showAlibaba1688 = prefs[KEY_SHOW_ALIBABA_1688_IDENTITY] ?: false
+        val showTaobaoShangou = prefs[KEY_SHOW_TAOBAO_SHANGOU_IDENTITY] ?: false
         val identityCodeOrder = parseIdentityCodeOrder(prefs[KEY_IDENTITY_CODE_ORDER])
         val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
         val enableStationCollapse = prefs[KEY_ENABLE_STATION_COLLAPSE] ?: true
         val enableStationMarkAll = prefs[KEY_ENABLE_STATION_MARK_ALL] ?: true
+        val showProductRemark = prefs[KEY_SHOW_PRODUCT_REMARK] ?: true
         val showWidgetProductRemark = prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] ?: true
         val useOriginalBrandIcons = prefs[KEY_USE_ORIGINAL_BRAND_ICONS] ?: false
         val autoDeleteScreenshotAfterOcr = prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] ?: false
-        val christmasThemeEnabled = prefs[KEY_CHRISTMAS_THEME_ENABLED] ?: true
+        val newYearThemeEnabled = prefs[KEY_NEW_YEAR_THEME_ENABLED] ?: true
         val dailyRandomAppIcon = prefs[KEY_DAILY_RANDOM_APP_ICON] ?: false
         val lastDailyIconRotateDate = prefs[KEY_LAST_DAILY_ICON_ROTATE_DATE].orEmpty()
         val dailyIconShuffleQueue = prefs[KEY_DAILY_ICON_SHUFFLE_QUEUE]
@@ -325,6 +331,7 @@ class SettingsDataStore(private val context: Context) {
             parseStationRulesJson(rulesJson)
         }
         val excludedCodeTokens = parseExcludedCodeTokensJson(prefs[KEY_EXCLUDED_CODE_TOKENS_JSON])
+        val remarkPresets = parseRemarkPresetsJson(prefs[KEY_REMARK_PRESETS_JSON])
 
         AppSettings(
             stationCountPrompted = stationCountPrompted,
@@ -349,14 +356,16 @@ class SettingsDataStore(private val context: Context) {
             showKuaishouIdentityBanner = showKuaishou,
             showMeituanIdentityBanner = showMeituan,
             showAlibaba1688IdentityBanner = showAlibaba1688,
+            showTaobaoShangouIdentityBanner = showTaobaoShangou,
             identityCodeOrder = identityCodeOrder,
             pickupSortMode = pickupSortMode,
             enableStationCollapse = enableStationCollapse,
             enableStationMarkAll = enableStationMarkAll,
+            showProductRemark = showProductRemark,
             showWidgetProductRemark = showWidgetProductRemark,
             useOriginalBrandIcons = useOriginalBrandIcons,
             autoDeleteScreenshotAfterOcr = autoDeleteScreenshotAfterOcr,
-            christmasThemeEnabled = christmasThemeEnabled,
+            newYearThemeEnabled = newYearThemeEnabled,
             dailyRandomAppIcon = dailyRandomAppIcon,
             lastDailyIconRotateDate = lastDailyIconRotateDate,
             dailyIconShuffleQueue = dailyIconShuffleQueue,
@@ -388,7 +397,8 @@ class SettingsDataStore(private val context: Context) {
             appShortcutIds = appShortcutIds,
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules,
-            excludedCodeTokens = excludedCodeTokens
+            excludedCodeTokens = excludedCodeTokens,
+            remarkPresets = remarkPresets
         )
     }
 
@@ -718,10 +728,11 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_PICKUP_SORT_MODE] = p.pickupSortMode.key
             prefs[KEY_ENABLE_STATION_COLLAPSE] = p.enableStationCollapse
             prefs[KEY_ENABLE_STATION_MARK_ALL] = p.enableStationMarkAll
+            prefs[KEY_SHOW_PRODUCT_REMARK] = p.showProductRemark
             prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] = p.showWidgetProductRemark
             prefs[KEY_USE_ORIGINAL_BRAND_ICONS] = p.useOriginalBrandIcons
             prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] = p.autoDeleteScreenshotAfterOcr
-            prefs[KEY_CHRISTMAS_THEME_ENABLED] = p.christmasThemeEnabled
+            prefs[KEY_NEW_YEAR_THEME_ENABLED] = p.newYearThemeEnabled
             prefs[KEY_LIVE_UPDATE_ENABLED] = p.liveUpdateEnabled
             prefs[KEY_LIVE_UPDATE_MODE] = p.liveUpdateMode.key
             prefs[KEY_LIVE_UPDATE_START_MINUTE] = p.liveUpdateStartMinute.coerceIn(0, 1439)
@@ -753,6 +764,66 @@ class SettingsDataStore(private val context: Context) {
                     prefs[identityBannerPrefKey(type)] = type.name in p.enabledIdentityCodes
                 }
             }
+            if (p.hasExplicitRemarkPresets) {
+                prefs[KEY_REMARK_PRESETS_JSON] = serializeRemarkPresetsJson(p.remarkPresets)
+            }
+        }
+    }
+
+    /**
+     * 合并恢复且未勾选「应用备份设置」时：保留本机现有设置，仅按站点编号补齐备份中缺失的快递房规则，
+     * 避免备份中的新站点包裹落为无名称占位符。
+     */
+    suspend fun mergeMissingStationRulesFromBackup(backupRules: List<StationRule>): Int {
+        if (backupRules.isEmpty()) return 0
+        var addedCount = 0
+        context.dataStore.edit { prefs ->
+            val currentJson = prefs[KEY_STATION_RULES_JSON]
+            val currentRules = if (currentJson.isNullOrBlank()) {
+                defaultStationRules()
+            } else {
+                parseStationRulesJson(currentJson)
+            }
+            val existingNums = currentRules.mapTo(hashSetOf()) { it.stationNumber }
+            val toAppend = backupRules.filter { it.stationNumber in 1..MAX_STATION_NUMBER && it.stationNumber !in existingNums }
+            if (toAppend.isNotEmpty()) {
+                addedCount = toAppend.size
+                prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(currentRules + toAppend)
+                prefs[KEY_STATION_COUNT_PROMPTED] = true
+            }
+        }
+        return addedCount
+    }
+
+    /**
+     * 将短商品备注（1..10 字）收录至常用备注预设顶部，最多保留 14 项；长商品名不污染预设。
+     */
+    suspend fun recordRemarkPreset(rawRemark: String) {
+        val cleaned = normalizeRemarkPreset(rawRemark) ?: return
+        context.dataStore.edit { prefs ->
+            val current = parseRemarkPresetsJson(prefs[KEY_REMARK_PRESETS_JSON])
+            val updated = buildList {
+                add(cleaned)
+                current.forEach { existing ->
+                    if (!existing.equals(cleaned, ignoreCase = true) && size < MAX_REMARK_PRESETS) {
+                        add(existing)
+                    }
+                }
+            }
+            prefs[KEY_REMARK_PRESETS_JSON] = serializeRemarkPresetsJson(updated)
+        }
+    }
+
+    /**
+     * 长按移除单条常用商品备注预设（支持清空，不会回弹默认值）。
+     */
+    suspend fun removeRemarkPreset(preset: String) {
+        val target = preset.trim()
+        if (target.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = parseRemarkPresetsJson(prefs[KEY_REMARK_PRESETS_JSON])
+            val updated = current.filterNot { it.equals(target, ignoreCase = true) }
+            prefs[KEY_REMARK_PRESETS_JSON] = serializeRemarkPresetsJson(updated)
         }
     }
 
@@ -860,6 +931,12 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setShowProductRemark(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SHOW_PRODUCT_REMARK] = enabled
+        }
+    }
+
     suspend fun setShowWidgetProductRemark(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] = enabled
@@ -878,9 +955,9 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun setChristmasThemeEnabled(enabled: Boolean) {
+    suspend fun setNewYearThemeEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
-            prefs[KEY_CHRISTMAS_THEME_ENABLED] = enabled
+            prefs[KEY_NEW_YEAR_THEME_ENABLED] = enabled
         }
     }
 
@@ -1203,6 +1280,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_SHOW_KUAISHOU_IDENTITY = booleanPreferencesKey("show_kuaishou_identity_banner")
         private val KEY_SHOW_MEITUAN_IDENTITY = booleanPreferencesKey("show_meituan_identity_banner")
         private val KEY_SHOW_ALIBABA_1688_IDENTITY = booleanPreferencesKey("show_alibaba_1688_identity_banner")
+        private val KEY_SHOW_TAOBAO_SHANGOU_IDENTITY = booleanPreferencesKey("show_taobao_shangou_identity_banner")
 
         private fun identityBannerPrefKey(type: IdentityCodeType): Preferences.Key<Boolean> = when (type) {
             IdentityCodeType.CAINIAO_APP -> KEY_SHOW_CAINIAO_APP_IDENTITY
@@ -1222,16 +1300,18 @@ class SettingsDataStore(private val context: Context) {
             IdentityCodeType.KUAISHOU -> KEY_SHOW_KUAISHOU_IDENTITY
             IdentityCodeType.MEITUAN -> KEY_SHOW_MEITUAN_IDENTITY
             IdentityCodeType.ALIBABA_1688 -> KEY_SHOW_ALIBABA_1688_IDENTITY
+            IdentityCodeType.TAOBAO_SHANGOU -> KEY_SHOW_TAOBAO_SHANGOU_IDENTITY
         }
         private val KEY_IDENTITY_CODE_ORDER = stringPreferencesKey("identity_code_order_v1")
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order_v1")
         private val KEY_PICKUP_SORT_MODE = stringPreferencesKey("pickup_sort_mode_v1")
         private val KEY_ENABLE_STATION_COLLAPSE = booleanPreferencesKey("enable_station_collapse")
         private val KEY_ENABLE_STATION_MARK_ALL = booleanPreferencesKey("enable_station_mark_all")
+        private val KEY_SHOW_PRODUCT_REMARK = booleanPreferencesKey("show_product_remark_v1")
         private val KEY_SHOW_WIDGET_PRODUCT_REMARK = booleanPreferencesKey("show_widget_product_remark")
         private val KEY_USE_ORIGINAL_BRAND_ICONS = booleanPreferencesKey("use_original_brand_icons")
         private val KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR = booleanPreferencesKey("auto_delete_screenshot_after_ocr_v1")
-        private val KEY_CHRISTMAS_THEME_ENABLED = booleanPreferencesKey("christmas_theme_enabled_v1")
+        private val KEY_NEW_YEAR_THEME_ENABLED = booleanPreferencesKey("new_year_theme_enabled_v1")
         private val KEY_DAILY_RANDOM_APP_ICON = booleanPreferencesKey("daily_random_app_icon_v1")
         private val KEY_LAST_DAILY_ICON_ROTATE_DATE = stringPreferencesKey("last_daily_icon_rotate_date_v1")
         private val KEY_DAILY_ICON_SHUFFLE_QUEUE = stringPreferencesKey("daily_icon_shuffle_queue_v1")
@@ -1264,6 +1344,52 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_APP_SHORTCUT_IDS = stringPreferencesKey("app_shortcut_ids_v1")
         private val KEY_STATION_RULES_JSON = stringPreferencesKey("station_rules_json_v4")
         private val KEY_EXCLUDED_CODE_TOKENS_JSON = stringPreferencesKey("excluded_code_tokens_json_v1")
+        private val KEY_REMARK_PRESETS_JSON = stringPreferencesKey("remark_presets_json_v1")
+
+        const val MAX_REMARK_PRESETS: Int = 14
+        const val MAX_REMARK_PRESET_LENGTH: Int = 10
+
+        val DEFAULT_REMARK_PRESETS: List<String> = listOf(
+            "生鲜", "水果", "零食", "日用品", "药品", "衣服", "书籍", "文件"
+        )
+
+        internal fun normalizeRemarkPreset(raw: String): String? {
+            val cleaned = raw.replace('\r', ' ').replace('\n', ' ').trim()
+            if (cleaned.isEmpty() || cleaned.length > MAX_REMARK_PRESET_LENGTH) return null
+            return cleaned
+        }
+
+        internal fun serializeRemarkPresetsJson(presets: List<String>): String {
+            val array = JSONArray()
+            val seen = hashSetOf<String>()
+            presets.forEach { raw ->
+                val cleaned = normalizeRemarkPreset(raw) ?: return@forEach
+                if (seen.add(cleaned.lowercase()) && array.length() < MAX_REMARK_PRESETS) {
+                    array.put(cleaned)
+                }
+            }
+            return array.toString()
+        }
+
+        internal fun parseRemarkPresetsJson(raw: String?): List<String> {
+            if (raw == null) return DEFAULT_REMARK_PRESETS
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return emptyList()
+            return try {
+                val array = JSONArray(trimmed)
+                val result = mutableListOf<String>()
+                val seen = hashSetOf<String>()
+                for (i in 0 until array.length()) {
+                    val cleaned = normalizeRemarkPreset(array.optString(i).orEmpty()) ?: continue
+                    if (seen.add(cleaned.lowercase()) && result.size < MAX_REMARK_PRESETS) {
+                        result.add(cleaned)
+                    }
+                }
+                result
+            } catch (_: Exception) {
+                DEFAULT_REMARK_PRESETS
+            }
+        }
 
         internal fun normalizeExcludedToken(raw: String): String {
             val cleaned = raw.replace('\r', ' ').replace('\n', ' ').trim()

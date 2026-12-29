@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -215,7 +216,11 @@ fun PickedUpHistoryDialog(
     }
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.95f)
+        ) {
             // 顶部标题栏：Apple Sheet 标题 + 轻量化破坏性「清空」胶囊 + 圆形单色关闭按钮
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -367,7 +372,7 @@ fun PickedUpHistoryDialog(
                 label = "history_tab_content_transition",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(436.dp)
+                    .weight(1f)
             ) { currentTab ->
                 if (currentTab == 1) {
                     HistoryMonthlyStatsSection(

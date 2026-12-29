@@ -41,6 +41,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlin.math.abs
 
 data class LocalBackupPreferences(
     val activeIconKey: String = AppIconStyle.HARA.name,
@@ -48,10 +49,11 @@ data class LocalBackupPreferences(
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     val enableStationCollapse: Boolean = true,
     val enableStationMarkAll: Boolean = true,
+    val showProductRemark: Boolean = true,
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
     val autoDeleteScreenshotAfterOcr: Boolean = false,
-    val christmasThemeEnabled: Boolean = true,
+    val newYearThemeEnabled: Boolean = true,
     val liveUpdateEnabled: Boolean = true,
     val liveUpdateMode: LiveUpdateMode = LiveUpdateMode.SCHEDULED,
     val liveUpdateStartMinute: Int = SettingsDataStore.DEFAULT_LIVE_UPDATE_START_MINUTE,
@@ -78,7 +80,9 @@ data class LocalBackupPreferences(
     val identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     val enabledIdentityCodes: Set<String> = emptySet(),
     val hasExplicitEnabledIdentityCodes: Boolean = false,
-    val appShortcutIds: List<String> = emptyList()
+    val appShortcutIds: List<String> = emptyList(),
+    val remarkPresets: List<String> = SettingsDataStore.DEFAULT_REMARK_PRESETS,
+    val hasExplicitRemarkPresets: Boolean = false
 )
 
 data class LocalBackupPayload(
@@ -103,12 +107,33 @@ data class BackupRestorePreview(
     val backupRuleCount: Int
 )
 
+enum class BackupRestoreMode {
+    OVERWRITE,
+    MERGE
+}
+
+data class BackupRestoreOptions(
+    val mode: BackupRestoreMode = BackupRestoreMode.OVERWRITE,
+    val applySettingsOnMerge: Boolean = false
+)
+
+internal data class BackupMergePlan(
+    val itemsToInsert: List<PickupItemEntity>,
+    val itemsToUpdate: List<PickupItemEntity>,
+    val skippedItemCount: Int,
+    val sourcesToUpsert: List<ProcessedSourceEntity>
+)
+
 data class BackupRestoreSummary(
     val itemCount: Int,
     val ruleCount: Int,
     val excludedTokenCount: Int,
     val refreshWarnings: List<String> = emptyList(),
-    val normalizedOutOfRangeCount: Int = 0
+    val normalizedOutOfRangeCount: Int = 0,
+    val mode: BackupRestoreMode = BackupRestoreMode.OVERWRITE,
+    val mergedAddedCount: Int = 0,
+    val mergedUpdatedCount: Int = 0,
+    val mergedSkippedCount: Int = 0
 )
 
 enum class StartupRecoveryStatus {
@@ -259,10 +284,11 @@ object LocalBackupManager {
             put("pickupSortMode", settings.pickupSortMode.key)
             put("enableStationCollapse", settings.enableStationCollapse)
             put("enableStationMarkAll", settings.enableStationMarkAll)
+            put("showProductRemark", settings.showProductRemark)
             put("showWidgetProductRemark", settings.showWidgetProductRemark)
             put("useOriginalBrandIcons", settings.useOriginalBrandIcons)
             put("autoDeleteScreenshotAfterOcr", settings.autoDeleteScreenshotAfterOcr)
-            put("christmasThemeEnabled", settings.christmasThemeEnabled)
+            put("newYearThemeEnabled", settings.newYearThemeEnabled)
             put("liveUpdateEnabled", settings.liveUpdateEnabled)
             put("liveUpdateMode", settings.liveUpdateMode.key)
             put("liveUpdateStartMinute", settings.liveUpdateStartMinute)
@@ -299,6 +325,9 @@ object LocalBackupManager {
             val shortcutArr = JSONArray()
             settings.appShortcutIds.forEach { shortcutArr.put(it) }
             put("appShortcutIds", shortcutArr)
+            val remarkPresetsArr = JSONArray()
+            settings.remarkPresets.forEach { remarkPresetsArr.put(it) }
+            put("remarkPresets", remarkPresetsArr)
         }
         root.put("preferences", prefsObj)
 
@@ -465,6 +494,21 @@ object LocalBackupManager {
                 io.github.mashirojkb.pickupcode.util.AppShortcutsManager.defaultShortcutIds()
             }
 
+            val hasExplicitRemarkPresets = prefsObj.has("remarkPresets") && !prefsObj.isNull("remarkPresets")
+            val remarkPresets = if (hasExplicitRemarkPresets) {
+                val presetArr = prefsObj.opt("remarkPresets") as? JSONArray
+                    ?: error("preferences.remarkPresets 必须是数组")
+                val parsed = mutableListOf<String>()
+                for (i in 0 until presetArr.length()) {
+                    val rawPreset = presetArr.opt(i) as? String
+                        ?: error("preferences.remarkPresets[$i] 必须是字符串")
+                    SettingsDataStore.normalizeRemarkPreset(rawPreset)?.let { parsed.add(it) }
+                }
+                parsed.distinctBy { it.lowercase() }.take(SettingsDataStore.MAX_REMARK_PRESETS)
+            } else {
+                SettingsDataStore.DEFAULT_REMARK_PRESETS
+            }
+
             val subLocOverrides = LinkedHashMap<Int, Boolean>()
             if (prefsObj.has("subLocationStationOverrides") && !prefsObj.isNull("subLocationStationOverrides")) {
                 val subLocObj = prefsObj.opt("subLocationStationOverrides") as? JSONObject
@@ -503,10 +547,12 @@ object LocalBackupManager {
                 pickupSortMode = PickupSortMode.fromKey(optionalString(prefsObj, "pickupSortMode", "preferences") ?: ""),
                 enableStationCollapse = optionalBoolean(prefsObj, "enableStationCollapse", "preferences") ?: true,
                 enableStationMarkAll = optionalBoolean(prefsObj, "enableStationMarkAll", "preferences") ?: true,
+                showProductRemark = optionalBoolean(prefsObj, "showProductRemark", "preferences") ?: true,
                 showWidgetProductRemark = optionalBoolean(prefsObj, "showWidgetProductRemark", "preferences") ?: true,
                 useOriginalBrandIcons = optionalBoolean(prefsObj, "useOriginalBrandIcons", "preferences") ?: false,
                 autoDeleteScreenshotAfterOcr = optionalBoolean(prefsObj, "autoDeleteScreenshotAfterOcr", "preferences") ?: false,
-                christmasThemeEnabled = optionalBoolean(prefsObj, "christmasThemeEnabled", "preferences") ?: true,
+                // 兼容历史备份中的旧字段 christmasThemeEnabled（平滑忽略，不报错）
+                newYearThemeEnabled = optionalBoolean(prefsObj, "newYearThemeEnabled", "preferences") ?: true,
                 liveUpdateEnabled = optionalBoolean(prefsObj, "liveUpdateEnabled", "preferences") ?: true,
                 liveUpdateMode = LiveUpdateMode.fromKey(optionalString(prefsObj, "liveUpdateMode", "preferences") ?: ""),
                 liveUpdateStartMinute = (optionalInt(prefsObj, "liveUpdateStartMinute", "preferences")
@@ -538,7 +584,9 @@ object LocalBackupManager {
                 identityCodeOrder = SettingsDataStore.parseIdentityCodeOrder(optionalString(prefsObj, "identityCodeOrder", "preferences") ?: ""),
                 enabledIdentityCodes = enabledCodes,
                 hasExplicitEnabledIdentityCodes = hasExplicitEnabledCodes,
-                appShortcutIds = shortcutIds
+                appShortcutIds = shortcutIds,
+                remarkPresets = remarkPresets,
+                hasExplicitRemarkPresets = hasExplicitRemarkPresets
             )
 
             val items = mutableListOf<PickupItemEntity>()
@@ -992,21 +1040,24 @@ object LocalBackupManager {
 
     private suspend fun syncExternalStateAfterRestore(
         app: PickupApplication,
-        payload: LocalBackupPayload
+        payload: LocalBackupPayload,
+        applySettings: Boolean = true
     ): List<String> {
         val warnings = mutableListOf<String>()
-        runCatching {
-            val targetIcon = AppIconManager.resolveStyleByBackupKey(payload.preferences.activeIconKey)
-            if (targetIcon != null && targetIcon != AppIconManager.getActiveIconStyle(app)) {
-                AppIconManager.switchAppIcon(app, targetIcon)
+        if (applySettings) {
+            runCatching {
+                val targetIcon = AppIconManager.resolveStyleByBackupKey(payload.preferences.activeIconKey)
+                if (targetIcon != null && targetIcon != AppIconManager.getActiveIconStyle(app)) {
+                    AppIconManager.switchAppIcon(app, targetIcon)
+                }
+            }.onFailure {
+                warnings.add("应用图标刷新失败")
             }
-        }.onFailure {
-            warnings.add("应用图标刷新失败")
-        }
-        runCatching {
-            PickupLiveUpdateManager.applyExcludeFromRecents(app, payload.preferences.excludeFromRecents)
-        }.onFailure {
-            warnings.add("后台任务卡设置刷新失败")
+            runCatching {
+                PickupLiveUpdateManager.applyExcludeFromRecents(app, payload.preferences.excludeFromRecents)
+            }.onFailure {
+                warnings.add("后台任务卡设置刷新失败")
+            }
         }
         runCatching {
             PickupWidgetProvider.notifyWidgetDataChangedSuspend(app)
@@ -1023,16 +1074,180 @@ object LocalBackupManager {
         }.onFailure {
             warnings.add("打烊提醒刷新失败")
         }
-        runCatching {
-            AppShortcutsManager.syncDynamicShortcuts(
-                context = app,
-                selectedIds = payload.preferences.appShortcutIds,
-                useOriginalBrandIcons = payload.preferences.useOriginalBrandIcons
-            )
-        }.onFailure {
-            warnings.add("快捷方式刷新失败")
+        if (applySettings) {
+            runCatching {
+                AppShortcutsManager.syncDynamicShortcuts(
+                    context = app,
+                    selectedIds = payload.preferences.appShortcutIds,
+                    useOriginalBrandIcons = payload.preferences.useOriginalBrandIcons
+                )
+            }.onFailure {
+                warnings.add("快捷方式刷新失败")
+            }
         }
         return warnings
+    }
+
+    private const val MERGE_MATCH_WINDOW_MILLIS = 7L * 24L * 60L * 60L * 1000L
+
+    /**
+     * 纯函数合并规划器（可单测）：
+     * - 保留本机全部已有包裹，仅对同来源指纹或 7 天同码同站记录去重合并；
+     * - 合并规则：人工核销已取优先于旧待取（除非待取方更新时间更晚说明手动恢复），推定自动归档遇待取则恢复待取；
+     * - 人工商品备注、有效快递房号、二级位置与原始短信空缺互补，绝不覆盖用户手工填写的备注；
+     * - 仅追加本机缺失或有效期更长的防重墓碑，且绝不为刚合入的活跃包裹写入互相冲突的 DISMISSED 墓碑。
+     */
+    internal fun planMergeRestore(
+        currentItems: List<PickupItemEntity>,
+        currentSources: List<ProcessedSourceEntity>,
+        payload: LocalBackupPayload,
+        nowMillis: Long = System.currentTimeMillis()
+    ): BackupMergePlan {
+        val workingExisting = currentItems.toMutableList()
+        val updatedById = LinkedHashMap<Long, PickupItemEntity>()
+        val itemsToInsert = mutableListOf<PickupItemEntity>()
+        var skippedCount = 0
+
+        fun findMatchIndex(candidate: PickupItemEntity, list: List<PickupItemEntity>): Int {
+            if (candidate.sourceFingerprint.isNotBlank()) {
+                val byFp = list.indexOfFirst {
+                    it.sourceFingerprint.isNotBlank() && it.sourceFingerprint == candidate.sourceFingerprint
+                }
+                if (byFp >= 0) return byFp
+            }
+            return list.indexOfFirst { existing ->
+                if (existing.normalizedCode != candidate.normalizedCode) return@indexOfFirst false
+                if (abs(existing.createdAt - candidate.createdAt) > MERGE_MATCH_WINDOW_MILLIS) return@indexOfFirst false
+                existing.stationNumber == 0 ||
+                    candidate.stationNumber == 0 ||
+                    existing.stationNumber == candidate.stationNumber
+            }
+        }
+
+        fun mergeRecord(existing: PickupItemEntity, incoming: PickupItemEntity): PickupItemEntity {
+            val (mergedPickedUp, mergedPickedUpAt, mergedAutoArchived) = when {
+                existing.isPickedUp && incoming.isPickedUp -> {
+                    val autoArchived = existing.isAutoArchived && incoming.isAutoArchived
+                    val bestPickedUpAt = maxOf(existing.pickedUpAt ?: 0L, incoming.pickedUpAt ?: 0L)
+                        .takeIf { it > 0L }
+                    Triple(true, bestPickedUpAt, autoArchived)
+                }
+                existing.isPickedUp && !incoming.isPickedUp -> {
+                    if (existing.isAutoArchived) {
+                        Triple(false, null, false)
+                    } else {
+                        val existingTs = maxOf(existing.pickedUpAt ?: 0L, existing.updatedAt)
+                        if (incoming.updatedAt > existingTs) {
+                            Triple(false, null, false)
+                        } else {
+                            Triple(true, existing.pickedUpAt, false)
+                        }
+                    }
+                }
+                !existing.isPickedUp && incoming.isPickedUp -> {
+                    if (incoming.isAutoArchived) {
+                        Triple(false, null, false)
+                    } else {
+                        val incomingTs = maxOf(incoming.pickedUpAt ?: 0L, incoming.updatedAt)
+                        if (existing.updatedAt > incomingTs) {
+                            Triple(false, null, false)
+                        } else {
+                            Triple(true, incoming.pickedUpAt, false)
+                        }
+                    }
+                }
+                else -> Triple(false, null, false)
+            }
+
+            val (mergedProduct, mergedCustomRemark) = when {
+                existing.isCustomRemark && incoming.isCustomRemark -> {
+                    if (incoming.productName.isNotBlank() && incoming.updatedAt > existing.updatedAt) {
+                        incoming.productName to true
+                    } else {
+                        existing.productName to true
+                    }
+                }
+                existing.isCustomRemark -> existing.productName to true
+                incoming.isCustomRemark && incoming.productName.isNotBlank() -> incoming.productName to true
+                existing.productName.isBlank() && incoming.productName.isNotBlank() -> incoming.productName to false
+                else -> existing.productName to existing.isCustomRemark
+            }
+
+            val mergedStation = if (existing.stationNumber == 0 && incoming.stationNumber in 1..100) {
+                incoming.stationNumber
+            } else {
+                existing.stationNumber
+            }
+            val mergedStationRaw = existing.stationRawName.ifBlank { incoming.stationRawName }
+            val mergedSubLoc = existing.subLocation.ifBlank { incoming.subLocation }
+            val mergedCompany = existing.expressCompany.ifBlank { incoming.expressCompany }
+            val mergedRawMsg = existing.rawMessage.ifBlank { incoming.rawMessage }
+            val mergedSender = existing.senderOrPackage.ifBlank { incoming.senderOrPackage }
+            val mergedOrig = existing.originalCode.ifBlank { incoming.originalCode }
+            val mergedFp = existing.sourceFingerprint.ifBlank { incoming.sourceFingerprint }
+
+            return existing.copy(
+                stationNumber = mergedStation,
+                stationRawName = mergedStationRaw,
+                subLocation = mergedSubLoc,
+                expressCompany = mergedCompany,
+                productName = mergedProduct,
+                isCustomRemark = mergedCustomRemark,
+                rawMessage = mergedRawMsg,
+                senderOrPackage = mergedSender,
+                originalCode = mergedOrig,
+                sourceFingerprint = mergedFp,
+                isPickedUp = mergedPickedUp,
+                pickedUpAt = mergedPickedUpAt,
+                isAutoArchived = mergedAutoArchived,
+                createdAt = minOf(existing.createdAt, incoming.createdAt),
+                updatedAt = maxOf(existing.updatedAt, incoming.updatedAt)
+            )
+        }
+
+        for (backupItem in payload.pickupItems) {
+            val matchExistingIdx = findMatchIndex(backupItem, workingExisting)
+            if (matchExistingIdx >= 0) {
+                val current = workingExisting[matchExistingIdx]
+                val merged = mergeRecord(current, backupItem)
+                if (merged != current) {
+                    workingExisting[matchExistingIdx] = merged
+                    updatedById[merged.id] = merged
+                } else {
+                    skippedCount++
+                }
+                continue
+            }
+            val matchInsertIdx = findMatchIndex(backupItem, itemsToInsert)
+            if (matchInsertIdx >= 0) {
+                val merged = mergeRecord(itemsToInsert[matchInsertIdx], backupItem)
+                itemsToInsert[matchInsertIdx] = merged.copy(id = 0L)
+                skippedCount++
+            } else {
+                itemsToInsert.add(backupItem.copy(id = 0L))
+            }
+        }
+
+        val activeItemFingerprints = buildSet {
+            workingExisting.forEach { if (it.sourceFingerprint.isNotBlank()) add(it.sourceFingerprint) }
+            itemsToInsert.forEach { if (it.sourceFingerprint.isNotBlank()) add(it.sourceFingerprint) }
+        }
+        val currentSourceByFp = currentSources.associateBy { it.fingerprint }
+        val sourcesToUpsert = payload.processedSources.filter { src ->
+            if (src.expiresAt <= nowMillis || src.fingerprint.isBlank()) return@filter false
+            if (src.kind == ProcessedSourceEntity.KIND_DISMISSED_PARCEL && src.fingerprint in activeItemFingerprints) {
+                return@filter false
+            }
+            val existingSrc = currentSourceByFp[src.fingerprint]
+            existingSrc == null || src.expiresAt > existingSrc.expiresAt
+        }
+
+        return BackupMergePlan(
+            itemsToInsert = itemsToInsert,
+            itemsToUpdate = updatedById.values.toList(),
+            skippedItemCount = skippedCount,
+            sourcesToUpsert = sourcesToUpsert
+        )
     }
 
     /**
@@ -1172,11 +1387,19 @@ object LocalBackupManager {
      */
     suspend fun applyRestorePayload(
         context: Context,
-        payload: LocalBackupPayload
+        payload: LocalBackupPayload,
+        options: BackupRestoreOptions = BackupRestoreOptions()
     ): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
         runCatching {
             val app = context.applicationContext as PickupApplication
             val file = journalFile(app)
+            val isMerge = options.mode == BackupRestoreMode.MERGE
+            val applySettings = !isMerge || options.applySettingsOnMerge
+            var mergedAdded = 0
+            var mergedUpdated = 0
+            var mergedSkipped = 0
+            var effectiveRuleCount = payload.stationRules.size
+
             app.repository.withIngestLock {
                 val dao = app.database.pickupDao()
                 val now = System.currentTimeMillis()
@@ -1192,6 +1415,16 @@ object LocalBackupManager {
                     exportedAtMillis = now,
                     processedSources = previousSources
                 )
+                val mergePlan = if (isMerge) {
+                    planMergeRestore(
+                        currentItems = previousItems,
+                        currentSources = previousSources,
+                        payload = payload,
+                        nowMillis = now
+                    )
+                } else {
+                    null
+                }
 
                 var activeTxId = ""
                 executeRestoreWithRollback(
@@ -1200,18 +1433,38 @@ object LocalBackupManager {
                     },
                     writeDatabase = {
                         app.database.withTransaction {
-                            dao.deleteAllItems()
-                            dao.deleteAllProcessedSources()
-                            if (payload.pickupItems.isNotEmpty()) {
-                                dao.insertAll(payload.pickupItems)
-                            }
-                            if (payload.processedSources.isNotEmpty()) {
-                                dao.insertProcessedSources(payload.processedSources)
+                            if (mergePlan != null) {
+                                if (mergePlan.itemsToInsert.isNotEmpty()) {
+                                    dao.insertAll(mergePlan.itemsToInsert)
+                                }
+                                for (updated in mergePlan.itemsToUpdate) {
+                                    dao.update(updated)
+                                }
+                                if (mergePlan.sourcesToUpsert.isNotEmpty()) {
+                                    dao.insertProcessedSources(mergePlan.sourcesToUpsert)
+                                }
+                                mergedAdded = mergePlan.itemsToInsert.size
+                                mergedUpdated = mergePlan.itemsToUpdate.size
+                                mergedSkipped = mergePlan.skippedItemCount
+                            } else {
+                                dao.deleteAllItems()
+                                dao.deleteAllProcessedSources()
+                                if (payload.pickupItems.isNotEmpty()) {
+                                    dao.insertAll(payload.pickupItems)
+                                }
+                                if (payload.processedSources.isNotEmpty()) {
+                                    dao.insertProcessedSources(payload.processedSources)
+                                }
                             }
                         }
                     },
                     writeSettings = {
-                        app.settingsDataStore.restoreFromBackup(payload)
+                        if (applySettings) {
+                            app.settingsDataStore.restoreFromBackup(payload)
+                        } else {
+                            val appendedRules = app.settingsDataStore.mergeMissingStationRulesFromBackup(payload.stationRules)
+                            effectiveRuleCount = previousSettings.stationRules.size + appendedRules
+                        }
                     },
                     rollbackDatabase = {
                         app.database.withTransaction {
@@ -1237,17 +1490,25 @@ object LocalBackupManager {
                 )
             }
 
-            val warnings = syncExternalStateAfterRestore(app, payload).toMutableList()
+            val warnings = syncExternalStateAfterRestore(
+                app = app,
+                payload = payload,
+                applySettings = applySettings
+            ).toMutableList()
             if (payload.normalizedOutOfRangeCount > 0) {
                 warnings.add("已将 ${payload.normalizedOutOfRangeCount} 处越界快递房记录归入待分类")
             }
 
             BackupRestoreSummary(
-                itemCount = payload.pickupItems.size,
-                ruleCount = payload.stationRules.size,
+                itemCount = if (isMerge) mergedAdded + mergedUpdated else payload.pickupItems.size,
+                ruleCount = effectiveRuleCount,
                 excludedTokenCount = payload.excludedTokens.size,
                 refreshWarnings = warnings,
-                normalizedOutOfRangeCount = payload.normalizedOutOfRangeCount
+                normalizedOutOfRangeCount = payload.normalizedOutOfRangeCount,
+                mode = options.mode,
+                mergedAddedCount = mergedAdded,
+                mergedUpdatedCount = mergedUpdated,
+                mergedSkippedCount = mergedSkipped
             )
         }
     }

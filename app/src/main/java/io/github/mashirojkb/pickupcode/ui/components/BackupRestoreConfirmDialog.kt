@@ -1,5 +1,10 @@
 package io.github.mashirojkb.pickupcode.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mashirojkb.pickupcode.data.backup.BackupRestoreMode
+import io.github.mashirojkb.pickupcode.data.backup.BackupRestoreOptions
 import io.github.mashirojkb.pickupcode.data.backup.BackupRestorePreview
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
@@ -28,22 +40,29 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 
 /**
- * 覆盖恢复备份前的数量对比与清空风险确认弹窗：
- * 展示当前设备 vs 备份文件的待取、已取和规则数量，备份将清空数据时醒目警示。
+ * 备份恢复确认弹窗（支持「覆盖恢复」与「合并恢复」双模式切换）：
+ * - 展示当前设备 vs 备份文件的待取、已取和规则数量；
+ * - 覆盖模式保留清空风险红框警示；
+ * - 合并模式保留本机现有记录并去重补录，额外提供「同时应用备份中的设置」可选勾选（默认不勾选）。
  */
 @Composable
 fun BackupRestoreConfirmDialog(
     preview: BackupRestorePreview,
     isRestoring: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: (BackupRestoreOptions) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val panelBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     val dangerRed = if (isDark) AppleRedDark else AppleRedLight
-    val willClearPending = preview.currentPendingCount > 0 && preview.backupPendingCount == 0
-    val willClearPickedUp = preview.currentPickedUpCount > 0 && preview.backupPickedUpCount == 0
-    val willClearRules = preview.currentRuleCount > 0 && preview.backupRuleCount == 0
+    val primaryBlue = MaterialTheme.colorScheme.primary
+    var selectedModeIndex by remember(preview) { mutableIntStateOf(0) }
+    var applySettingsOnMerge by remember(preview) { mutableStateOf(false) }
+    val isMergeMode = selectedModeIndex == 1
+
+    val willClearPending = !isMergeMode && preview.currentPendingCount > 0 && preview.backupPendingCount == 0
+    val willClearPickedUp = !isMergeMode && preview.currentPickedUpCount > 0 && preview.backupPickedUpCount == 0
+    val willClearRules = (!isMergeMode || applySettingsOnMerge) && preview.currentRuleCount > 0 && preview.backupRuleCount == 0
     val hasClearRisk = willClearPending || willClearPickedUp || willClearRules
 
     SpringGlassDialog(
@@ -52,17 +71,31 @@ fun BackupRestoreConfirmDialog(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "确认覆盖恢复备份",
+                text = "确认恢复备份",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            LiquidSegmentedControl(
+                options = listOf("覆盖恢复", "合并恢复"),
+                selectedIndex = selectedModeIndex,
+                onSelectIndex = { if (!isRestoring) selectedModeIndex = it },
+                accentColor = primaryBlue,
+                height = 38.dp
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "恢复将用备份文件替换当前全部包裹记录、快递房规则与偏好设置。",
+                text = if (isMergeMode) {
+                    "保留本机已有包裹并去重补录备份记录，缺失的快递房规则将自动补齐。"
+                } else {
+                    "将用备份文件替换当前全部包裹记录、快递房规则与偏好设置。"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Column(
                 modifier = Modifier
@@ -94,6 +127,46 @@ fun BackupRestoreConfirmDialog(
                     highlightDanger = willClearRules,
                     dangerColor = dangerRed
                 )
+            }
+
+            AnimatedVisibility(
+                visible = isMergeMode,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .background(panelBg, AppleCorners.InnerCardShape)
+                        .clip(AppleCorners.InnerCardShape)
+                        .settingsRowClick(enabled = !isRestoring) {
+                            applySettingsOnMerge = !applySettingsOnMerge
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    AppleAnimatedCheckCircle(
+                        isSelected = applySettingsOnMerge,
+                        activeColor = primaryBlue,
+                        unselectedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        contentDescriptionText = "同时应用备份中的设置",
+                        onToggle = {
+                            if (!isRestoring) {
+                                applySettingsOnMerge = !applySettingsOnMerge
+                            }
+                        },
+                        size = 22.dp,
+                        enabled = !isRestoring
+                    )
+                    Text(
+                        text = "同时应用备份中的设置",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             if (!preview.payload.hasProcessedSources) {
@@ -173,16 +246,25 @@ fun BackupRestoreConfirmDialog(
                         .weight(1f)
                         .height(44.dp)
                         .background(
-                            color = if (hasClearRisk) dangerRed else MaterialTheme.colorScheme.primary,
+                            color = if (hasClearRisk) dangerRed else primaryBlue,
                             shape = AppleCorners.PillShape
                         )
                         .clip(AppleCorners.PillShape)
                         .appleBounceClick(enabled = !isRestoring, pressedScale = 0.96f) {
-                            onConfirm()
+                            onConfirm(
+                                BackupRestoreOptions(
+                                    mode = if (isMergeMode) BackupRestoreMode.MERGE else BackupRestoreMode.OVERWRITE,
+                                    applySettingsOnMerge = isMergeMode && applySettingsOnMerge
+                                )
+                            )
                         }
                 ) {
                     Text(
-                        text = if (isRestoring) "恢复中…" else "确认覆盖恢复",
+                        text = when {
+                            isRestoring -> "恢复中…"
+                            isMergeMode -> "确认合并恢复"
+                            else -> "确认覆盖恢复"
+                        },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White
                     )
