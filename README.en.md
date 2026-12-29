@@ -90,14 +90,14 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
   <img src="docs/screenshots/en/widgets-4x4-4x2.png?v=4" alt="Home Screen Widgets Preview" width="92%" />
 </p>
 
-### 3. 16 Quick-Launch Platform Shortcuts
+### 3. 18 Quick-Launch Platform Shortcuts
 
-- Built-in **16 deep-link shortcuts** synced across the home screen and widgets: ID/pickup codes & orders for Cainiao, Taobao, Pinduoduo (ID Code, Pending Pickup, and Orders), and JD, plus order pages for Douyin (incl. Lite), REDnote, Poizon, Vipshop, Bilibili Mall, Kuaishou (incl. Lite), and Meituan. Toggle or drag smoothly to reorder under *Settings → Shortcuts & Widgets*.
+- Built-in **18 deep-link shortcuts** synced across the home screen and widgets: ID/pickup codes & orders for Cainiao, Taobao, Pinduoduo (ID Code, Pending Pickup, and Orders), and JD, plus order pages for Douyin (incl. Lite), Meituan, Taobao Instant Orders, REDnote, Kuaishou (incl. Lite), Alibaba Receiving (1688), Vipshop, Poizon, and Bilibili Mall. Toggle or drag smoothly to reorder under *Settings → Shortcuts & Widgets*.
 - Unified pure-vector corner barcode badges distinguish ID/pickup code entries from order links, with a toggle to display original clean icons.
 - **Dual Quick Settings Tiles**: Pull down your notification shade for **Screenshot OCR** (one-shot capture & scan) and **Import from Photos**, styled with a custom monochrome parcel-box icon featuring the hidden `"34"` ITF-25 barcode easter egg.
 
 <p align="center">
-  <img src="docs/screenshots/en/shortcuts.png?v=4" alt="16 Quick Shortcuts and Appearance Settings" width="92%" />
+  <img src="docs/screenshots/en/shortcuts.png?v=4" alt="18 Quick Shortcuts and Appearance Settings" width="92%" />
 </p>
 
 ### 4. 63 Pure-Vector Artist App Icons & Daily Rotation
@@ -124,8 +124,8 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 
 ### 6. Structured Settings, Trilingual UI, Local JSON Backup & QR Rules
 
-- **Clean Sub-Page Settings, Trilingual UI & Winter Theme**: Organized into 7 clean sub-pages (*Appearance & Layout*, *Shortcuts & Widgets*, *Parsing & Rules*, *Notifications*, *Permissions*, *Data & Backup*, *About & Updates* — with zero clutter text on the top-level menu beyond the version number), instant in-app switching across **简体中文 / 繁體中文 / English** (covering all 63 artist icons, widgets, sub-location tags, and QS tiles), a toggleable **Winter Christmas Theme**, and App Shortcuts configuration.
-- **Zero-Permission Local JSON Backup**: Export and restore `pickupcode-backup-YYYYMMDD.json` via Android's Storage Access Framework (SAF) with no storage permissions — backing up station rules, sub-location toggles, ignored tokens, preferences, and all pending/archived parcels.
+- **Clean Sub-Page Settings, Trilingual UI & New Year Theme**: Organized into 7 clean sub-pages (*Appearance & Layout*, *Shortcuts & Widgets*, *Parsing & Rules*, *Notifications*, *Permissions*, *Data & Backup*, *About & Updates* — with zero clutter text on the top-level menu beyond the version number), instant in-app switching across **简体中文 / 繁體中文 / English** (covering all 63 artist icons, widgets, sub-location tags, and QS tiles), a toggleable **New Year Theme**, home item-remark display toggle, and App Shortcuts configuration.
+- **Zero-Permission Local JSON Backup**: Export and restore `pickupcode-backup-YYYYMMDD.json` via Android's Storage Access Framework (SAF) with no storage permissions — supporting both **Overwrite** and **Merge** restore modes for station rules, sub-location toggles, remark presets, ignored tokens, preferences, and all pending/archived parcels.
 - **Streamlined First Run & QR Rule Sharing**: Fresh installs simply ask for your station count and let you choose **Default Rules** or jump straight into **Custom Rules** without forced permission dialogs. Includes a parser simulator and one-tap text token or local QR code rule sharing.
 
 <p align="center">
@@ -157,8 +157,8 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 
 | Edition | APK Filename | Size | Differences & Highlights |
 | :--- | :--- | :--- | :--- |
-| **Standard (Recommended)** | `pickupcode-v4.0.4.apk` | ~35.2 MB | **Includes embedded offline RapidOCR** (16 KB page-aligned), dual QS OCR tiles, 63 vector icons, 16 shortcuts, locker/shelf sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, Winter Christmas Theme, local JSON backup & Android 16 Live Updates |
-| **Lite (`lite`)** | `pickupcode-v4.0.4_lite.apk` | ~4.4 MB | **Excludes offline OCR engine** for a minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, Winter Christmas Theme, JSON backup & Live Updates |
+| **Standard (Recommended)** | `pickupcode-v4.0.10.apk` | ~35.5 MB | **Includes embedded offline RapidOCR** (16 KB page-aligned), dual QS OCR tiles, 63 vector icons, 18 shortcuts, locker/shelf sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, New Year Theme, local JSON backup (overwrite/merge) & Android 16 Live Updates |
+| **Lite (`lite`)** | `pickupcode-v4.0.10_lite.apk` | ~4.7 MB | **Excludes offline OCR engine** for a minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, New Year Theme, JSON backup & Live Updates |
 
 ### Download Channels
 
@@ -173,7 +173,7 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 
 ### Standard vs. `lite` — can I upgrade between them?
 
-- Choose **`lite` (~4.4 MB)** if you only rely on SMS/notifications, or **Standard (~35.2 MB)** if you also scan parcel screenshots offline.
+- Choose **`lite` (~4.7 MB)** if you only rely on SMS/notifications, or **Standard (~35.5 MB)** if you also scan parcel screenshots offline.
 - Within the `4.x.x` series, both editions share the same package ID and formal release keystore and can be installed directly over each other without losing data. **Starting with `v4.0.0`, the app uses a formal release signing key and cannot coexist with or directly overwrite `3.x.x`**: export a JSON backup under *Settings → Data & Backup*, uninstall 3.x, install 4.x, and import your backup to restore everything.
 
 ### Granted SMS permission but messages are still missed?
@@ -199,7 +199,12 @@ See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, a
 
 ## Credits
 
-- [RapidOCR](https://github.com/RapidAI/RapidOCR) / PaddleOCR (PP-OCRv4) for on-device OCR
+- [RapidOCR](https://github.com/RapidAI/RapidOCR) / [RapidOCR4J](https://github.com/hzkitty/RapidOCR4J) (Apache-2.0), [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) & [OpenCV](https://github.com/opencv/opencv) (Apache-2.0) for on-device OCR and local image processing
+- [ZXing](https://github.com/zxing/zxing) (Apache-2.0) for offline QR code generation and decoding
+- [Reorderable](https://github.com/Calvin-LL/Reorderable) (Apache-2.0) for smooth drag-and-drop list reordering
+- [compose-wheel-picker](https://github.com/zj565061763/compose-wheel-picker) (MIT) for wheel picker controls
+- [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji) (MIT) as the source for the derived New Year sparkles and fireworks flat vector drawables
+- [miuix](https://github.com/compose-miuix-ui/miuix) (Apache-2.0) for overlay dialog and pull-to-dismiss interaction references
 - [Obtainium](https://github.com/ImranR98/Obtainium) for open-source update tracking
 - [@beibianyang886](https://github.com/beibianyang886) for developing the open-source iOS app [PickupCodes](https://github.com/beibianyang886/pickup-codes)
 
@@ -216,5 +221,6 @@ See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, a
 ## License & Disclaimer
 
 - Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Runs 100% offline with zero network permissions.
+- **Third-Party Notices**: Third-party open-source libraries and vector drawables derived from [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji) (MIT) remain subject to their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full notices.
 - **Icon Artwork Notice**: All 63 launcher icons are original XML `VectorDrawable` artworks inspired by various art movements around a parcel-box motif, with no affiliation, endorsement, or commercial sponsorship from any artist or estate. Please open an [Issue](https://github.com/MashiroJKB/pickupcode/issues) if any icon raises concerns.
 - Third-party platform names and icons belong to their respective owners and are used solely for local quick-launch identification.
