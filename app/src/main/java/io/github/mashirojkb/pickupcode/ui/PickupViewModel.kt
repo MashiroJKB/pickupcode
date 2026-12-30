@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.mashirojkb.pickupcode.data.backup.RecoveryWriteBlockedException
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
@@ -15,6 +16,7 @@ import io.github.mashirojkb.pickupcode.data.repository.AllTimeSmsScanResult
 import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
 import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -46,8 +48,12 @@ data class AllTimeSmsScanUiState(
 
 class PickupViewModel(
     private val repository: PickupRepository,
-    private val settingsDataStore: SettingsDataStore
+    private val settingsDataStore: SettingsDataStore,
+    private val workScopeOverride: CoroutineScope? = null
 ) : ViewModel() {
+
+    private val activeScope: CoroutineScope
+        get() = workScopeOverride ?: viewModelScope
 
     private val _isItemsLoaded = MutableStateFlow(false)
     val isItemsLoaded: StateFlow<Boolean> = _isItemsLoaded.asStateFlow()
@@ -65,7 +71,7 @@ class PickupViewModel(
             }
         }
         .stateIn(
-            scope = viewModelScope,
+            scope = activeScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
@@ -73,7 +79,7 @@ class PickupViewModel(
     val settingsState: StateFlow<AppSettings> = repository.settingsFlow
         .onEach { _isSettingsLoaded.value = true }
         .stateIn(
-            scope = viewModelScope,
+            scope = activeScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = AppSettings()
         )
@@ -94,7 +100,9 @@ class PickupViewModel(
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
-    private var isSmsScanRunning: Boolean = false
+    @Volatile
+    internal var isSmsScanRunning: Boolean = false
+        private set
     private var lastSmsScanCompletedAtMs: Long = 0L
 
     private val _allTimeSmsScanState = MutableStateFlow(AllTimeSmsScanUiState())
@@ -109,21 +117,42 @@ class PickupViewModel(
         }
     }
 
+    private fun launchWriteGuarded(
+        silentOnRecoveryBlocked: Boolean = false,
+        onRecoveryBlocked: (() -> Unit)? = null,
+        block: suspend CoroutineScope.() -> Unit
+    ): Job = activeScope.launch {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RecoveryWriteBlockedException) {
+            onRecoveryBlocked?.invoke()
+            if (!silentOnRecoveryBlocked) {
+                showToast(RECOVERY_WRITE_BLOCKED_TOAST)
+            }
+        }
+    }
+
     /**
      * 每次打开应用（冷启动与热启动）自动扫描最近 7 天短信，自动排除已取快递
      */
     fun scanRecentSmsOnAppOpen(context: Context) {
         val now = System.currentTimeMillis()
         if (isSmsScanRunning || now - lastSmsScanCompletedAtMs < 1200L) return
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         isSmsScanRunning = true
-        viewModelScope.launch {
+        activeScope.launch {
             try {
                 val count = repository.scanRecentSmsInbox(appContext)
                 lastSmsScanCompletedAtMs = System.currentTimeMillis()
                 if (count > 0) {
                     showToast("已自动同步 $count 条新取件码")
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: RecoveryWriteBlockedException) {
+                // 处于启动恢复失败锁定态时静默跳过自动扫短信，避免打断或崩掉保护弹窗
             } finally {
                 isSmsScanRunning = false
             }
@@ -180,7 +209,7 @@ class PickupViewModel(
         _selectedItemIds.value = _selectedItemIds.value - idSet
         if (itemsToConfirm.isEmpty()) return emptyList()
         val idsToConfirm = itemsToConfirm.map { it.id }
-        viewModelScope.launch {
+        launchWriteGuarded {
             repository.confirmPickedUpBatch(idsToConfirm)
         }
         return itemsToConfirm
@@ -198,7 +227,7 @@ class PickupViewModel(
         if (itemsToConfirm.isEmpty()) return emptyList()
 
         val idsToConfirm = itemsToConfirm.map { it.id }
-        viewModelScope.launch {
+        launchWriteGuarded {
             repository.confirmPickedUpBatch(idsToConfirm)
         }
         return itemsToConfirm
@@ -218,7 +247,7 @@ class PickupViewModel(
      */
     fun markSingleItemPickedUp(item: PickupItemEntity) {
         _selectedItemIds.value = _selectedItemIds.value - item.id
-        viewModelScope.launch {
+        launchWriteGuarded {
             repository.confirmPickedUpBatch(listOf(item.id))
             showToast("已将 ${item.code} 标为已取，可在历史包裹中恢复")
         }
@@ -229,7 +258,7 @@ class PickupViewModel(
      */
     fun quickMarkSingleItemPickedUpSilent(item: PickupItemEntity) {
         _selectedItemIds.value = _selectedItemIds.value - item.id
-        viewModelScope.launch {
+        launchWriteGuarded {
             repository.confirmPickedUpBatch(listOf(item.id))
         }
     }
@@ -239,7 +268,7 @@ class PickupViewModel(
      */
     fun undoPickedUpBatchSilent(itemIds: List<Long>) {
         if (itemIds.isEmpty()) return
-        viewModelScope.launch {
+        launchWriteGuarded {
             repository.undoPickedUpBatch(itemIds)
         }
     }
@@ -260,7 +289,7 @@ class PickupViewModel(
 
         val idsToConfirm = itemsToConfirm.map { it.id }
         _selectedItemIds.value = _selectedItemIds.value - idsToConfirm.toSet()
-        viewModelScope.launch {
+        launchWriteGuarded {
             repository.confirmPickedUpBatch(idsToConfirm)
         }
         return itemsToConfirm
@@ -279,7 +308,7 @@ class PickupViewModel(
      * 从「历史包裹」中将单条已取快递恢复回待取列表
      */
     fun restorePickedUpItem(item: PickupItemEntity) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             repository.undoPickedUpBatch(listOf(item.id))
             showToast("已将 ${item.code} 恢复至待取列表")
         }
@@ -290,7 +319,7 @@ class PickupViewModel(
         targetStationNumber: Int
     ) {
         if (items.isEmpty() || targetStationNumber <= 0) return
-        viewModelScope.launch {
+        launchWriteGuarded {
             val moved = repository.moveItemsToStation(
                 itemIds = items.map { it.id },
                 targetStationNumber = targetStationNumber
@@ -312,7 +341,7 @@ class PickupViewModel(
     }
 
     fun updateProductRemark(itemId: Long, productName: String) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             val trimmed = productName.trim()
             repository.updateProductRemark(itemId, trimmed)
             if (trimmed.isNotEmpty()) {
@@ -345,7 +374,7 @@ class PickupViewModel(
         subLocation: String = "",
         subLocationChanged: Boolean = false
     ) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             val cleanCode = code.trim().uppercase()
             val trimmedRemark = productRemark.trim()
             val trimmedSubLocation = subLocation.trim()
@@ -362,9 +391,9 @@ class PickupViewModel(
             )
             if (outcome == PickupRepository.DetailUpdateOutcome.DUPLICATE_CONFLICT) {
                 showToast("该快递房已存在取件码 $cleanCode")
-                return@launch
+                return@launchWriteGuarded
             }
-            if (outcome == PickupRepository.DetailUpdateOutcome.NOT_FOUND) return@launch
+            if (outcome == PickupRepository.DetailUpdateOutcome.NOT_FOUND) return@launchWriteGuarded
             if (remarkChanged && trimmedRemark.isNotEmpty()) {
                 settingsDataStore.recordRemarkPreset(trimmedRemark)
             }
@@ -401,12 +430,12 @@ class PickupViewModel(
      */
     fun startAllTimeSmsScan(context: Context, includeDismissed: Boolean) {
         if (_allTimeSmsScanState.value.isScanning) return
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         isAwaitingScanDialogDismissReset = false
         _allTimeSmsScanState.value = AllTimeSmsScanUiState(isScanning = true)
         var lastAddedHistory = 0
         var lastAddedPending = 0
-        allTimeSmsScanJob = viewModelScope.launch {
+        allTimeSmsScanJob = activeScope.launch {
             try {
                 val result = repository.scanAllTimeSmsInbox(
                     context = appContext,
@@ -480,6 +509,9 @@ class PickupViewModel(
                     showToast(partialMsg)
                 }
                 throw e
+            } catch (_: RecoveryWriteBlockedException) {
+                _allTimeSmsScanState.value = AllTimeSmsScanUiState()
+                showToast(RECOVERY_WRITE_BLOCKED_TOAST)
             } catch (_: Exception) {
                 _allTimeSmsScanState.value = AllTimeSmsScanUiState()
                 showToast("历史短信扫描失败，请稍后重试")
@@ -516,7 +548,7 @@ class PickupViewModel(
      * 清空全部已取历史包裹
      */
     fun clearAllPickedUpHistory() {
-        viewModelScope.launch {
+        launchWriteGuarded {
             val deleted = repository.clearAllPickedUpHistory()
             if (deleted > 0) {
                 showToast("已清空 $deleted 条历史包裹")
@@ -527,7 +559,7 @@ class PickupViewModel(
     }
 
     fun deleteItem(item: PickupItemEntity) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             _selectedItemIds.value = _selectedItemIds.value - item.id
             repository.deleteItem(item.id)
             showToast("已删除取件码 ${item.code}")
@@ -546,7 +578,7 @@ class PickupViewModel(
         }
 
         _selectedItemIds.value = emptySet()
-        viewModelScope.launch {
+        launchWriteGuarded {
             repository.deleteItemsBatch(idsToDelete)
             showToast("已删除 ${idsToDelete.size} 条取件码")
         }
@@ -576,7 +608,7 @@ class PickupViewModel(
         rawText: String,
         preferredStationNumber: Int? = null
     ) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             val report = repository.ingestRawMessageReport(
                 rawText = rawText,
                 source = PickupItemEntity.SOURCE_MANUAL,
@@ -645,6 +677,9 @@ class PickupViewModel(
                 onFinished(report.addedOrUpdatedCount, recognizedText)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (_: RecoveryWriteBlockedException) {
+                showToast(RECOVERY_WRITE_BLOCKED_TOAST)
+                onFinished(0, "")
             } catch (_: Exception) {
                 showToast("截图识别失败，请换一张清晰截图重试")
                 onFinished(0, "")
@@ -659,7 +694,7 @@ class PickupViewModel(
         onCompleted: (addedCount: Int) -> Unit = {}
     ) {
         _pendingScreenshotAssign.value = null
-        viewModelScope.launch {
+        launchWriteGuarded(onRecoveryBlocked = { onCompleted(0) }) {
             val count = repository.ingestPreparedScreenshotItems(
                 items = assignedItems,
                 forcePreferredStation = true
@@ -685,7 +720,7 @@ class PickupViewModel(
     ) {
         val cleanCode = code.trim().uppercase()
         if (cleanCode.isEmpty()) return
-        viewModelScope.launch {
+        launchWriteGuarded {
             val added = repository.addManualPickupCode(
                 code = cleanCode,
                 stationNumber = stationNumber,
@@ -709,7 +744,7 @@ class PickupViewModel(
 
     fun configureInitialStationCount(count: Int) {
         val safeCount = count.coerceIn(1, 20)
-        viewModelScope.launch {
+        launchWriteGuarded {
             settingsDataStore.configureStationRulesByCount(safeCount)
             repository.reapplyStationRules()
             showToast("已配置 $safeCount 个快递房识别规则")
@@ -717,7 +752,7 @@ class PickupViewModel(
     }
 
     fun applyStationRulesPreset(presetName: String, rules: List<io.github.mashirojkb.pickupcode.data.local.StationRule>) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             settingsDataStore.configureStationRulesPreset(rules)
             repository.reapplyStationRules()
             showToast("已套用「$presetName」")
@@ -1130,7 +1165,7 @@ class PickupViewModel(
         newStationName: String,
         newStationKeywords: List<String>
     ) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             val newNum = settingsDataStore.splitStationRule(
                 sourceStationNumber = sourceStationNumber,
                 sourceRemainingKeywords = sourceRemainingKeywords,
@@ -1222,7 +1257,7 @@ class PickupViewModel(
     }
 
     fun importStationRulesFromText(rawText: String) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             val count = settingsDataStore.importStationRulesToken(rawText)
             if (count > 0) {
                 repository.reapplyStationRules()
@@ -1234,11 +1269,11 @@ class PickupViewModel(
     }
 
     fun addStationRule(displayName: String, badgeNumber: Int?, keywords: List<String>) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             val num = settingsDataStore.addStationRule(displayName, badgeNumber, keywords)
             if (num <= 0) {
                 showToast("快递房数量已达上限（100 个）")
-                return@launch
+                return@launchWriteGuarded
             }
             repository.reapplyStationRules()
             val trimmedName = displayName.trim().ifEmpty { "${num}号快递房" }
@@ -1253,7 +1288,7 @@ class PickupViewModel(
     }
 
     fun deleteStationRule(stationNumber: Int) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             val name = settingsState.value.stationRules
                 .firstOrNull { it.stationNumber == stationNumber }
                 ?.displayName
@@ -1275,7 +1310,7 @@ class PickupViewModel(
             showToast("关键词「$trimmed」已存在")
             return
         }
-        viewModelScope.launch {
+        launchWriteGuarded {
             settingsDataStore.addKeywordToStation(stationNumber, trimmed)
             repository.reapplyStationRules()
             val name = settingsState.value.stationRules
@@ -1287,7 +1322,7 @@ class PickupViewModel(
     }
 
     fun removeStationKeyword(stationNumber: Int, keyword: String) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             settingsDataStore.removeKeywordFromStation(stationNumber, keyword)
             repository.reapplyStationRules()
             showToast("已移除关键词「$keyword」")
@@ -1301,7 +1336,7 @@ class PickupViewModel(
         keywords: List<String>,
         pendingNewKeyword: String = ""
     ) {
-        viewModelScope.launch {
+        launchWriteGuarded {
             val extra = pendingNewKeyword.trim()
             val mergedKeywords = if (extra.isNotEmpty() && keywords.none { it.equals(extra, ignoreCase = true) }) {
                 keywords + extra
@@ -1320,11 +1355,11 @@ class PickupViewModel(
             showToast("请输入需要屏蔽的门牌或编号")
             return
         }
-        viewModelScope.launch {
+        launchWriteGuarded {
             val added = settingsDataStore.addExcludedCodeToken(cleaned)
             if (!added) {
                 showToast("屏蔽词「$cleaned」已存在")
-                return@launch
+                return@launchWriteGuarded
             }
             val purged = repository.purgePendingItemsMatchingExcludedToken(cleaned)
             if (purged > 0) {
@@ -1343,11 +1378,15 @@ class PickupViewModel(
     }
 
     fun resetStationRules() {
-        viewModelScope.launch {
+        launchWriteGuarded {
             settingsDataStore.resetStationRulesToDefault()
             repository.reapplyStationRules()
             showToast("已恢复默认识别规则")
         }
+    }
+
+    companion object {
+        internal const val RECOVERY_WRITE_BLOCKED_TOAST = "存在待处理的备份恢复快照，请先完成或放弃恢复"
     }
 
     class Factory(

@@ -717,10 +717,26 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun restoreFromBackup(payload: LocalBackupPayload) {
+    suspend fun restoreFromBackup(
+        payload: LocalBackupPayload,
+        preserveReferencedStationNumbers: Set<Int> = emptySet()
+    ): Int {
         val p = payload.preferences
+        var effectiveRuleCount = payload.stationRules.size
         context.dataStore.edit { prefs ->
-            prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(payload.stationRules)
+            val currentJson = prefs[KEY_STATION_RULES_JSON]
+            val currentRules = if (currentJson.isNullOrBlank()) {
+                defaultStationRules()
+            } else {
+                parseStationRulesJson(currentJson)
+            }
+            val effectiveRules = resolveRulesForBackupRestore(
+                backupRules = payload.stationRules,
+                currentRules = currentRules,
+                preserveReferencedStationNumbers = preserveReferencedStationNumbers
+            )
+            effectiveRuleCount = effectiveRules.size
+            prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(effectiveRules)
             prefs[KEY_STATION_COUNT_PROMPTED] = true
             prefs[KEY_WIDGET_ONBOARDING_PROMPTED] = true
             prefs[KEY_EXCLUDED_CODE_TOKENS_JSON] = serializeExcludedCodeTokensJson(payload.excludedTokens)
@@ -768,11 +784,12 @@ class SettingsDataStore(private val context: Context) {
                 prefs[KEY_REMARK_PRESETS_JSON] = serializeRemarkPresetsJson(p.remarkPresets)
             }
         }
+        return effectiveRuleCount
     }
 
     /**
      * 合并恢复且未勾选「应用备份设置」时：保留本机现有设置，仅按站点编号补齐备份中缺失的快递房规则，
-     * 避免备份中的新站点包裹落为无名称占位符。
+     * 避免备份中的新站点包裹落为无名称占位符；同时跳过与本机规则重名的跨设备异号重复规则。
      */
     suspend fun mergeMissingStationRulesFromBackup(backupRules: List<StationRule>): Int {
         if (backupRules.isEmpty()) return 0
@@ -784,8 +801,7 @@ class SettingsDataStore(private val context: Context) {
             } else {
                 parseStationRulesJson(currentJson)
             }
-            val existingNums = currentRules.mapTo(hashSetOf()) { it.stationNumber }
-            val toAppend = backupRules.filter { it.stationNumber in 1..MAX_STATION_NUMBER && it.stationNumber !in existingNums }
+            val toAppend = resolveMissingRulesForMerge(currentRules, backupRules)
             if (toAppend.isNotEmpty()) {
                 addedCount = toAppend.size
                 prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(currentRules + toAppend)
@@ -1766,6 +1782,43 @@ class SettingsDataStore(private val context: Context) {
         const val MAX_STATION_NUMBER = 100
         private val WHITESPACE_REGEX = Regex("""\s+""")
         private val NAME_NUMBER_PREFIX_REGEX = Regex("""^(\d{1,2})号""")
+
+        internal fun resolveRulesForBackupRestore(
+            backupRules: List<StationRule>,
+            currentRules: List<StationRule>,
+            preserveReferencedStationNumbers: Set<Int>
+        ): List<StationRule> {
+            if (preserveReferencedStationNumbers.isEmpty()) return backupRules
+            val backupNums = backupRules.mapTo(hashSetOf()) { it.stationNumber }
+            val preserved = currentRules.filter { rule ->
+                rule.stationNumber in preserveReferencedStationNumbers &&
+                    rule.stationNumber in 1..MAX_STATION_NUMBER &&
+                    rule.stationNumber !in backupNums
+            }
+            return if (preserved.isEmpty()) backupRules else backupRules + preserved
+        }
+
+        internal fun resolveMissingRulesForMerge(
+            currentRules: List<StationRule>,
+            backupRules: List<StationRule>
+        ): List<StationRule> {
+            val existingNums = currentRules.mapTo(hashSetOf()) { it.stationNumber }
+            val existingNames = currentRules
+                .map { it.displayName.trim().lowercase().replace(WHITESPACE_REGEX, "") }
+                .filter { it.isNotEmpty() }
+                .toHashSet()
+            val result = mutableListOf<StationRule>()
+            for (rule in backupRules) {
+                if (rule.stationNumber !in 1..MAX_STATION_NUMBER) continue
+                if (rule.stationNumber in existingNums) continue
+                val normName = rule.displayName.trim().lowercase().replace(WHITESPACE_REGEX, "")
+                if (normName.isNotEmpty() && normName in existingNames) continue
+                existingNums.add(rule.stationNumber)
+                if (normName.isNotEmpty()) existingNames.add(normName)
+                result.add(rule)
+            }
+            return result
+        }
 
         internal fun allocateNextStationNumber(currentRules: List<StationRule>): Int? {
             val usedNumbers = currentRules.map { it.stationNumber }.toSet()

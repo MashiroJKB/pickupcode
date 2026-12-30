@@ -1295,6 +1295,17 @@ object AppLocalizer {
         "未检测到快手或快手极速版" to "Kuaishou app not installed",
         "未检测到美团客户端" to "Meituan app not installed",
         "未检测到阿里巴巴客户端" to "Alibaba app not installed",
+        "未检测到淘宝闪购（饿了么）客户端" to "Taobao Instant (Ele.me) app not installed",
+        "存在待处理的备份恢复快照，请先完成或放弃恢复" to "Pending backup recovery snapshot; please retry or abandon first",
+        "请先导出当前备份" to "Please export a current backup first",
+        "请检查存储权限" to "Please check storage permissions",
+        "已保留原数据" to "original data preserved",
+        "应用图标刷新失败" to "app icon refresh failed",
+        "后台任务卡设置刷新失败" to "recents visibility refresh failed",
+        "桌面组件刷新失败" to "widget refresh failed",
+        "通知刷新失败" to "notification refresh failed",
+        "打烊提醒刷新失败" to "closing reminder refresh failed",
+        "快捷方式刷新失败" to "shortcuts refresh failed",
 
         // 受限设置与首次引导补全
         "限制" to "Restricted",
@@ -1683,6 +1694,18 @@ object AppLocalizer {
         Regex("""^已识别\s*(\d+)\s*个取件码，均已在待取列表中$""") to { m -> "Detected ${m.groupValues[1]} code(s); all already pending" },
         Regex("""^已识别\s*(\d+)\s*个取件码，均已标记已取或已删除$""") to { m -> "Detected ${m.groupValues[1]} code(s); all already picked up or deleted" },
         Regex("""^已识别\s*(\d+)\s*个取件码，均已在待取或已取记录中$""") to { m -> "Detected ${m.groupValues[1]} code(s); all already in pending or history" },
+        Regex("""^(.+?)，但(.+?)，可稍后重试$""") to { m ->
+            val baseEn = translateToEnglish(m.groupValues[1])
+            val warningsEn = m.groupValues[2]
+                .split("、")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(", ") { translateToEnglish(it) }
+            "$baseEn (warning: $warningsEn; retry later)"
+        },
+        Regex("""^已将\s*(\d+)\s*处越界快递房记录归入待分类$""") to { m ->
+            "moved ${m.groupValues[1]} out-of-range station item(s) to unclassified"
+        },
         Regex("""^合并完成：新增\s*(\d+)\s*条(?:、更新\s*(\d+)\s*条)?(?:、跳过重复\s*(\d+)\s*条)?$""") to { m ->
             buildString {
                 append("Merged: +${m.groupValues[1]}")
@@ -1695,6 +1718,8 @@ object AppLocalizer {
         Regex("""^已归入\s+(.+)$""") to { m -> "Assigned to ${translateToEnglish(m.groupValues[1])}" },
         Regex("""^已复制密码\s+(.+)，未检测到浏览器$""") to { m -> "Copied code ${m.groupValues[1]}; no browser app found" },
         Regex("""^导出失败：(.+)$""") to { m -> "Export failed: ${translateToEnglish(m.groupValues[1])}" },
-        Regex("""^恢复失败：(.+)$""") to { m -> "Restore failed: ${translateToEnglish(m.groupValues[1])}" }
+        Regex("""^恢复失败：(.+)$""") to { m -> "Restore failed: ${translateToEnglish(m.groupValues[1])}" },
+        Regex("""^重试恢复失败：(.+)$""") to { m -> "Retry recovery failed: ${translateToEnglish(m.groupValues[1])}" },
+        Regex("""^操作失败：(.+)$""") to { m -> "Action failed: ${translateToEnglish(m.groupValues[1])}" }
     )
 }

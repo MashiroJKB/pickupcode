@@ -72,11 +72,31 @@ class PickupApplication : Application() {
         }
     }
 
+    internal fun lockWritesAfterFailedRestore(reason: String) {
+        _startupRecoveryState.value = StartupRecoveryReport(
+            status = StartupRecoveryStatus.FAILED_LOCKED,
+            errorReason = reason.ifBlank { "存在未完成的备份恢复快照，已暂停新写入以保护数据" }
+        )
+    }
+
+    private suspend fun syncPeripheralStatesSafe() {
+        runCatching {
+            io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(applicationContext)
+        }
+        runCatching { PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext) }
+        runCatching {
+            io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(applicationContext)
+        }
+    }
+
     suspend fun retryStartupRecovery(): StartupRecoveryReport {
         val report = LocalBackupManager.recoverInterruptedRestoreReport(applicationContext)
         _startupRecoveryState.value = report
         if (report.status != StartupRecoveryStatus.FAILED_LOCKED) {
             runCatching { applyOneTimeV409DataRepairIfNeeded() }
+        }
+        if (report.status == StartupRecoveryStatus.IDLE) {
+            syncPeripheralStatesSafe()
         }
         return report
     }
@@ -86,6 +106,7 @@ class PickupApplication : Application() {
         if (result.isSuccess) {
             _startupRecoveryState.value = StartupRecoveryReport(StartupRecoveryStatus.IDLE)
             runCatching { applyOneTimeV409DataRepairIfNeeded() }
+            syncPeripheralStatesSafe()
         }
         return result
     }

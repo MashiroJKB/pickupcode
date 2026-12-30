@@ -1,5 +1,6 @@
 package io.github.mashirojkb.pickupcode.data.repository
 
+import io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupDao
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
@@ -13,6 +14,7 @@ import io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard
 import io.github.mashirojkb.pickupcode.util.drawNextDailyIconFromShuffleBag
 import kotlin.random.Random
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -28,6 +30,115 @@ import java.io.File
  * PickupCode v4.0.4 代码审查 8 项问题全覆盖回归单测（P1 #2/#3/#4 + P2 #5/#6/#7/#8）。
  */
 class ReviewFixesRegressionTest {
+    private val reviewNow = 1_760_000_000_000L
+    private val reviewDay = 86_400_000L
+    private val reviewSms = "【菜鸟驿站】凭取件码 1-2-3045 到3号房取件，营业时间08:30-21:00。"
+
+    private fun reviewItem(at: Long, raw: String = reviewSms) = PickupItemEntity(
+        code = "1-2-3045", stationNumber = 3, rawMessage = raw, createdAt = at,
+        originalCode = "1-2-3045", source = PickupItemEntity.SOURCE_SMS,
+        sourceFingerprint = ProcessedSourceEntity.computeParcelSourceFingerprint(raw, at, "1-2-3045")
+    )
+
+    private fun reviewPayload(vararg rows: PickupItemEntity) =
+        LocalBackupManager.parseStrict(
+            LocalBackupManager.serialize(AppSettings(), rows.toList())
+        ).getOrThrow()
+
+    // 与上面的历史扫描测试共用内存 DAO，扫描显式传入设置，不访问 Android DataStore。
+    private fun reviewRepository(dao: InMemoryPickupDao): PickupRepository {
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe")
+            .apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val settings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        return PickupRepository(dao, settings, runInDbTransaction = dao::runAtomicTransaction)
+    }
+
+    @Test
+    fun stationlessReminderMustNotDeleteOtherStationsHistory() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val repo = reviewRepository(dao)
+        suspend fun scan(daysAgo: Int, text: String) {
+            repo.ingestHistoryScanMessage(
+                text, "1000", reviewNow - daysAgo * reviewDay,
+                reviewNow - 7 * reviewDay, reviewNow, AppSettings(), false
+            )
+        }
+        scan(8, reviewSms.replace("3号房", "1号房"))
+        scan(8, reviewSms.replace("3号房", "2号房"))
+        scan(0, reviewSms)
+        val before = dao.getPickedUpItemsSnapshot()
+        assertEquals(setOf(1, 2), before.map { it.stationNumber }.toSet())
+        scan(6, "【菜鸟驿站】凭取件码 1-2-3045 到站取件，请尽快领取。")
+        val surviving = dao.getAllItemsSnapshot().map { it.id }.toSet()
+        assertTrue("无站点短信不应删除其他明确站点的记录", before.all { it.id in surviving })
+    }
+
+    @Test
+    fun mergingIntoEmptyDatabasePreservesCodeReuseAfterPickup() {
+        val picked = reviewItem(reviewNow - 3 * reviewDay).copy(
+            isPickedUp = true, pickedUpAt = reviewNow - 2 * reviewDay,
+            updatedAt = reviewNow - 2 * reviewDay
+        )
+        val fresh = reviewItem(reviewNow)
+        for (rows in listOf(listOf(picked, fresh), listOf(fresh, picked))) {
+            val payload = reviewPayload(*rows.toTypedArray())
+            assertEquals(2, payload.pickupItems.size)
+            val plan = LocalBackupManager.planMergeRestore(emptyList(), emptyList(), payload)
+            assertEquals(listOf(false, true), plan.itemsToInsert.map { it.isPickedUp }.sorted())
+        }
+    }
+
+    @Test
+    fun mergeMustNotAttachUnclassifiedRemarkToArbitraryStation() {
+        val first = reviewItem(reviewNow - reviewDay, reviewSms.replace("3号房", "1号房"))
+            .copy(id = 1, stationNumber = 1)
+        val second = reviewItem(reviewNow - reviewDay, reviewSms.replace("3号房", "2号房"))
+            .copy(id = 2, stationNumber = 2)
+        val text = "【菜鸟驿站】凭取件码 1-2-3045 到站取件，请尽快领取。"
+        val unknown = reviewItem(reviewNow, text).copy(
+            stationNumber = 0, stationRawName = "", productName = "未分站", isCustomRemark = true
+        )
+        val payload = reviewPayload(unknown)
+        for (current in listOf(listOf(first, second), listOf(second, first))) {
+            val plan = LocalBackupManager.planMergeRestore(current, emptyList(), payload)
+            assertTrue("有多个候选站点时不得静默改写任意一件的备注",
+                plan.itemsToUpdate.none { it.productName == "未分站" })
+        }
+    }
+
+    @Test
+    fun deletingMergedParcelAlsoSuppressesReminderOnRescan() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val repo = reviewRepository(dao)
+        val original = reviewItem(reviewNow - reviewDay).copy(id = 17)
+        val reminder = reviewSms + "请尽快领取"
+        dao.insert(original)
+        val plan = LocalBackupManager.planMergeRestore(
+            listOf(original), emptyList(), reviewPayload(reviewItem(reviewNow, reminder))
+        )
+        dao.insertAll(plan.itemsToInsert)
+        for (row in plan.itemsToUpdate) dao.update(row)
+        dao.insertProcessedSources(plan.sourcesToUpsert)
+        repo.deleteItemsBatch(dao.getAllItemsSnapshot().map { it.id })
+        assertTrue(dao.getAllItemsSnapshot().isEmpty())
+        repo.ingestHistoryScanMessage(
+            reminder, "1000", reviewNow, reviewNow - 7 * reviewDay, reviewNow, AppSettings(), false
+        )
+        assertTrue("已删除的合并包裹不应因重扫催取短信而回流", dao.getAllItemsSnapshot().isEmpty())
+    }
+
+    @Test
+    fun editingRemarkAloneShouldNotUndoConfirmedPickup() {
+        val base = reviewItem(reviewNow - reviewDay)
+        val picked = base.copy(
+            id = 1, isPickedUp = true, pickedUpAt = reviewNow - 60_000, updatedAt = reviewNow - 60_000
+        )
+        val edited = base.copy(productName = "饼干", isCustomRemark = true, updatedAt = reviewNow)
+        val plan = LocalBackupManager.planMergeRestore(listOf(picked), emptyList(), reviewPayload(edited))
+        assertTrue("修改备注不足以证明用户撤销了核销", plan.itemsToUpdate.none { !it.isPickedUp })
+    }
+
 
     // ─── P1 #2: 旧签收消息与同码歧义防误核销 ────────────────────────────────────
 
@@ -1099,6 +1210,170 @@ class ReviewFixesRegressionTest {
 
         val exportReadResult = repo.withReadLockAllowingRecoveryLocked { "export-ok" }
         assertEquals("export-ok", exportReadResult)
+    }
+
+    @Test
+    fun failedRestoreLocksInProcessQueuedWritesAndAllowsRecoveryRetry() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("pickupcode_v4011_lock_integration").toFile()
+        try {
+            val journalFile = File(dir, "restore_rollback_journal.json")
+            val dao = InMemoryPickupDao()
+            val oldParcel = PickupItemEntity(
+                code = "3-1-1234",
+                stationNumber = 1,
+                rawMessage = "【1号房】取件码3-1-1234",
+                createdAt = reviewNow - reviewDay
+            )
+            dao.insert(oldParcel)
+            val oldSnapshotJson = LocalBackupManager.serialize(
+                settings = AppSettings(),
+                items = dao.getAllItemsSnapshot(),
+                exportedAtMillis = reviewNow
+            )
+
+            val writeLocked = java.util.concurrent.atomic.AtomicBoolean(false)
+            val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+            val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+            val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+            val repo = PickupRepository(
+                pickupDao = dao,
+                settingsDataStore = dummySettings,
+                runInDbTransaction = dao::runAtomicTransaction,
+                ensureWriteAllowed = {
+                    if (writeLocked.get()) {
+                        throw io.github.mashirojkb.pickupcode.data.backup.RecoveryWriteBlockedException("locked-after-restore-failure")
+                    }
+                }
+            )
+
+            val enteredRestoreLock = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val allowRestoreToFail = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+            // 阶段 1：启动恢复持锁并在持锁期间使设置写入与数据库回滚双双失败
+            val restoreJob = async(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching {
+                    repo.withIngestLock {
+                        enteredRestoreLock.complete(Unit)
+                        allowRestoreToFail.await()
+                        LocalBackupManager.runRestoreWithFailureLockGuard(
+                            journalFile = journalFile,
+                            onLockWritesRequired = { writeLocked.set(true) }
+                        ) {
+                            LocalBackupManager.executeRestoreWithRollback(
+                                persistJournal = { LocalBackupManager.writeRestoreJournalAtomic(journalFile, oldSnapshotJson) },
+                                writeDatabase = { dao.deleteAllItems() },
+                                writeSettings = { throw IllegalStateException("simulated settings failure") },
+                                rollbackDatabase = { throw IllegalStateException("simulated db rollback failure") },
+                                markJournalCommitted = { LocalBackupManager.markRestoreJournalCommittedAtomic(journalFile) },
+                                clearJournal = { LocalBackupManager.clearRestoreJournalFiles(journalFile) }
+                            )
+                        }
+                    }
+                }
+            }
+            enteredRestoreLock.await()
+
+            // 阶段 2：在恢复尚未失败前排队的同进程写库，通过外层检查但在 ingestMutex 等待
+            val queuedWrite = async(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { repo.addManualPickupCode("1-2-3045", 1, "排队写入") }
+            }
+            kotlinx.coroutines.delay(40)
+            allowRestoreToFail.complete(Unit)
+
+            val restoreResult = restoreJob.await()
+            assertTrue("恢复与回滚双失败必须返回失败", restoreResult.isFailure)
+            assertTrue("磁盘残留 PREPARING 时必须立刻进入同进程写锁定", writeLocked.get())
+
+            val queuedResult = queuedWrite.await()
+            assertTrue(
+                "恢复期间排队的写操作在拿锁后必须被二次校验拦截",
+                queuedResult.exceptionOrNull() is io.github.mashirojkb.pickupcode.data.backup.RecoveryWriteBlockedException
+            )
+            val newInProcessWrite = runCatching { repo.addManualPickupCode("1-2-3045", 1, "锁后新增") }
+            assertTrue(
+                "同进程后续写入必须立即被阻断",
+                newInProcessWrite.exceptionOrNull() is io.github.mashirojkb.pickupcode.data.backup.RecoveryWriteBlockedException
+            )
+            assertTrue("绝不能有新包裹 1-2-3045 渗入数据库", dao.getAllItemsSnapshot().none { it.code == "1-2-3045" })
+
+            // 阶段 3：模拟重启/弹窗重试恢复成功，解除锁定并允许恢复后正常写入
+            val outcome = LocalBackupManager.recoverJournalFile(journalFile) { payload ->
+                repo.withIngestLockForStartupRecovery {
+                    dao.deleteAllItems()
+                    dao.insertAll(payload.pickupItems)
+                }
+            }
+            assertTrue("重试恢复应成功回滚旧快照", outcome.rolledBack)
+            assertFalse(outcome.stillPreparing)
+            writeLocked.set(false)
+            assertEquals(listOf("3-1-1234"), dao.getAllItemsSnapshot().map { it.code })
+            assertTrue("解除锁定后可恢复正常写入", repo.addManualPickupCode("1-2-3045", 1, "恢复后新增"))
+            assertEquals(setOf("3-1-1234", "1-2-3045"), dao.getAllItemsSnapshot().map { it.code }.toSet())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun viewModelGuardedWritesDoNotCrashWhenRecoveryLocked() = runBlocking {
+        val dao = InMemoryPickupDao()
+        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
+        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
+        class TestContextStub : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+        }
+        val dummyContext = alloc.invoke(unsafe, TestContextStub::class.java) as android.content.Context
+
+        // 注入空的 settingsFlow（避免 JVM 触碰真实 DataStore）
+        val settingsFlowField = SettingsDataStore::class.java.getDeclaredField("settingsFlow")
+            .apply { isAccessible = true }
+        settingsFlowField.set(dummySettings, MutableStateFlow(AppSettings()))
+
+        val uncaughtErrors = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        val testScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() +
+                kotlinx.coroutines.Dispatchers.Unconfined +
+                kotlinx.coroutines.CoroutineExceptionHandler { _, err -> uncaughtErrors.add(err) }
+        )
+        val repo = PickupRepository(
+            pickupDao = dao,
+            settingsDataStore = dummySettings,
+            ensureWriteAllowed = {
+                throw io.github.mashirojkb.pickupcode.data.backup.RecoveryWriteBlockedException("locked-for-vm-test")
+            }
+        )
+        val vm = io.github.mashirojkb.pickupcode.ui.PickupViewModel(
+            repository = repo,
+            settingsDataStore = dummySettings,
+            workScopeOverride = testScope
+        )
+        val toasts = mutableListOf<String>()
+        val collectJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            vm.toastEvents.collect { toasts.add(it) }
+        }
+        try {
+            // 1. 启动自动扫短信遇到 FAILED_LOCKED：静默结束、不弹 Toast、不崩、isSmsScanRunning 必须复位为 false
+            vm.scanRecentSmsOnAppOpen(dummyContext)
+            kotlinx.coroutines.delay(50)
+            assertTrue("自动扫短信不得抛出未捕获异常: $uncaughtErrors", uncaughtErrors.isEmpty())
+            assertFalse("自动扫短信被锁拦截后必须复位 isSmsScanRunning", vm.isSmsScanRunning)
+            assertTrue("自动扫短信被锁拦截应静默跳过不干扰保护弹窗", toasts.isEmpty())
+
+            // 2. 用户触发写操作遇到 FAILED_LOCKED：不崩并弹出温和提示 Toast
+            vm.addManualPickupCode("1-2-3045", 1, "牛奶")
+            vm.startAllTimeSmsScan(dummyContext, includeDismissed = false)
+            kotlinx.coroutines.delay(50)
+            assertTrue("用户写操作不得抛出未捕获异常: $uncaughtErrors", uncaughtErrors.isEmpty())
+            assertFalse("全量扫描被锁拦截后必须复位 isScanning", vm.allTimeSmsScanState.value.isScanning)
+            assertTrue(
+                "用户写操作被锁拦截后应弹出恢复提示 Toast: $toasts",
+                toasts.any { it == io.github.mashirojkb.pickupcode.ui.PickupViewModel.RECOVERY_WRITE_BLOCKED_TOAST }
+            )
+        } finally {
+            collectJob.cancel()
+            testScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
     }
 
     private fun resolveProjectFile(relativeFromRepoRoot: String): File {

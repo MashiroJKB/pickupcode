@@ -1042,4 +1042,22 @@ class IdentityCodeConfigTest {
             )
         )
     }
+
+    @Test
+    fun `validates v4_0_11 english localization for new toasts and recovery warnings`() {
+        val en = io.github.mashirojkb.pickupcode.util.AppLanguage.EN
+        val cjkRegex = Regex("[\\u4E00-\\u9FFF]")
+        val samples = listOf(
+            "未检测到淘宝闪购（饿了么）客户端",
+            "存在待处理的备份恢复快照，请先完成或放弃恢复",
+            "重试恢复失败：请先导出当前备份",
+            "操作失败：请检查存储权限",
+            "合并完成：新增 2 条，但桌面组件刷新失败、通知刷新失败，可稍后重试",
+            "恢复完成：5 条包裹、3 条规则，但已将 1 处越界快递房记录归入待分类，可稍后重试"
+        )
+        samples.forEach { zh ->
+            val translated = io.github.mashirojkb.pickupcode.util.AppLocalizer.translate(zh, en)
+            assertFalse("英文翻译残留中文 [$zh] -> [$translated]", cjkRegex.containsMatchIn(translated))
+        }
+    }
 }

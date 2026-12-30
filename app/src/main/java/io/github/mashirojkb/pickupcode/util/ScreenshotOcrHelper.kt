@@ -56,10 +56,86 @@ sealed interface ScreenshotDeleteOutcome {
 object ScreenshotOcrHelper {
 
     private const val MIN_BLOCK_CONFIDENCE = 0.45f
-    private const val SAME_LINE_Y_TOLERANCE_RATIO = 0.55
+    private const val SAME_LINE_Y_TOLERANCE_RATIO = 0.62
+    internal const val MERGE_LINE_Y_TOLERANCE_RATIO = 0.70
     internal const val MIN_OCR_SHORT_EDGE_PX = 720
     internal const val MAX_OCR_UPSCALE_LONG_EDGE_PX = 1920
     internal const val MAX_OCR_NORMAL_LONG_EDGE_PX = 1440
+
+    // 完整标准分段取件码（如 4-4-1689 / J2-3-4126 / B9-8205）
+    private val COMPLETE_HYPHEN_CODE_REGEX = Regex(
+        """(?<![0-9A-Za-z-])(?:[0-9A-Za-z]{1,4}-[0-9]{1,3}-[0-9]{3,6}|[A-Za-z]\d{0,3}-\d{3,6}|\d{1,3}-\d{4,6})(?![0-9A-Za-z-])"""
+    )
+    private val COMPLETE_NUMERIC_CODE_SIGNAL_REGEX = Regex(
+        """(?<![0-9A-Za-z-])(?:\d{4,8}|[A-Za-z]\d{2,}-\d{3,})(?![0-9A-Za-z-])"""
+    )
+    private val RESCUE_CODE_HINT_REGEX = Regex(
+        """(?:取件码|件码|提货码|取货码|领取码|自提码|货架码|\d{1,3}-\d{1,2}-)"""
+    )
+
+    internal fun extractCompleteHyphenCodes(text: String): List<String> =
+        COMPLETE_HYPHEN_CODE_REGEX.findAll(text).map { it.value.uppercase() }.toList()
+
+    /**
+     * 判断主通道 OCR 文本块是否属于「疑似取件码但尚未读全」的残缺块：
+     * - 正常已完整识别出取件码的块直接返回 false，确保主路径零额外推理开销；
+     * - 仅当含取件码关键词/半截横杠 + 数字，却缺少完整标准码信号时才触发局部补扫。
+     */
+    internal fun needsSecondaryCodeRescue(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        if (!RESCUE_CODE_HINT_REGEX.containsMatchIn(trimmed)) return false
+        if (!trimmed.any { it.isDigit() }) return false
+        if (extractCompleteHyphenCodes(trimmed).isNotEmpty()) return false
+        if (COMPLETE_NUMERIC_CODE_SIGNAL_REGEX.containsMatchIn(trimmed)) return false
+        return true
+    }
+
+    /**
+     * 非破坏性增强通道字面合并：
+     * - 主通道文本块永不因增强通道未识别到而被删掉；
+     * - 增强通道仅在读出完整标准分段码且同视觉行结果更完整（或置信度更高且不丢码）时替换，
+     *   或补录主通道遗漏的标准码行；全程仅使用 OCR 原文，不做拼接或改写。
+     */
+    internal fun mergeOcrEnhancementBlocks(
+        primary: List<OcrTextBlock>,
+        enhancedChannels: List<List<OcrTextBlock>>
+    ): List<OcrTextBlock> {
+        if (enhancedChannels.isEmpty()) return primary
+        val merged = primary.toMutableList()
+        for (channel in enhancedChannels) {
+            for (candidate in channel) {
+                val candidateCodes = extractCompleteHyphenCodes(candidate.text)
+                if (candidateCodes.isEmpty()) continue
+                var matchIndex = -1
+                var minDy = Double.POSITIVE_INFINITY
+                for (i in merged.indices) {
+                    val existing = merged[i]
+                    val dy = abs(existing.centerY - candidate.centerY)
+                    val tolerance = max(existing.height, candidate.height) * MERGE_LINE_Y_TOLERANCE_RATIO
+                    if (dy <= tolerance && dy < minDy) {
+                        minDy = dy
+                        matchIndex = i
+                    }
+                }
+                if (matchIndex < 0) {
+                    merged += candidate
+                    continue
+                }
+                val existing = merged[matchIndex]
+                val existingCodes = extractCompleteHyphenCodes(existing.text)
+                val candidateBetter = candidateCodes.size > existingCodes.size ||
+                    (candidateCodes.size == existingCodes.size &&
+                        (candidate.confidence > existing.confidence ||
+                            (candidate.confidence >= existing.confidence - 0.02f &&
+                                candidate.text.trim().length > existing.text.trim().length)))
+                if (candidateBetter) {
+                    merged[matchIndex] = candidate
+                }
+            }
+        }
+        return merged
+    }
 
     // 菜鸟/快递列表左侧品牌 Logo 图标区域常见噪声水印（不含分段取件码时予以过滤）
     private val LEFT_ICON_LOGO_NOISE_REGEX = Regex(

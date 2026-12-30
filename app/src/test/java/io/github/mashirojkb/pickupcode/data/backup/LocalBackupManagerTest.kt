@@ -803,4 +803,160 @@ class LocalBackupManagerTest {
         assertTrue(reparsed.preferences.hasExplicitRemarkPresets)
         assertEquals(listOf("生鲜", "猫粮"), reparsed.preferences.remarkPresets)
     }
+
+    @Test
+    fun planMergeRestoreClearsLocalDismissedTombstonesConflictingWithMergedItems() {
+        val now = 1_790_000_000_000L
+        val deletedFp = "fp_deleted_locally_then_restored"
+        val unrelatedFp = "fp_still_deleted_unrelated"
+        val localSources = listOf(
+            ProcessedSourceEntity(
+                fingerprint = deletedFp,
+                kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+                createdAt = now - 3_600_000L,
+                expiresAt = ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT
+            ),
+            ProcessedSourceEntity(
+                fingerprint = unrelatedFp,
+                kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+                createdAt = now - 3_600_000L,
+                expiresAt = ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT
+            )
+        )
+        val restoredItem = PickupItemEntity(
+            code = "5-6-7890",
+            stationNumber = 1,
+            rawMessage = "【1号房】取件码5-6-7890",
+            source = PickupItemEntity.SOURCE_SMS,
+            sourceFingerprint = deletedFp,
+            createdAt = now - 3_600_000L
+        )
+        val payload = LocalBackupPayload(
+            schemaVersion = LocalBackupManager.CURRENT_SCHEMA_VERSION,
+            exportedAtMillis = now,
+            stationRules = emptyList(),
+            excludedTokens = emptyList(),
+            preferences = LocalBackupPreferences(),
+            pickupItems = listOf(restoredItem),
+            processedSources = emptyList(),
+            hasProcessedSources = true
+        )
+
+        val plan = LocalBackupManager.planMergeRestore(
+            currentItems = emptyList(),
+            currentSources = localSources,
+            payload = payload,
+            nowMillis = now
+        )
+        assertEquals(1, plan.itemsToInsert.size)
+        assertEquals(listOf(deletedFp), plan.dismissedFingerprintsToDelete)
+        assertTrue(plan.sourcesToUpsert.none { it.fingerprint == deletedFp })
+    }
+
+    @Test
+    fun resolveRulesForBackupRestorePreservesReferencedStationsAndAvoidsDuplicateNames() {
+        val currentRules = listOf(
+            StationRule(1, "1号驿站", listOf("1号驿站")),
+            StationRule(9, "北门9号房", listOf("北门9号房", "北门"))
+        )
+        val backupRules = listOf(
+            StationRule(1, "1号驿站", listOf("1号驿站")),
+            StationRule(2, "南门2号房", listOf("南门2号房")),
+            StationRule(3, "北门9号房", listOf("北门"))
+        )
+
+        val resolved = SettingsDataStore.resolveRulesForBackupRestore(
+            backupRules = backupRules.take(2),
+            currentRules = currentRules,
+            preserveReferencedStationNumbers = setOf(1, 9)
+        )
+        assertEquals(setOf(1, 2, 9), resolved.map { it.stationNumber }.toSet())
+
+        val missing = SettingsDataStore.resolveMissingRulesForMerge(currentRules, backupRules)
+        assertEquals(listOf(2), missing.map { it.stationNumber })
+    }
+
+    @Test
+    fun planMergeRestoreProtectsLocalCustomRemarkAdoptsNewerManualCodeEditAndGuardsZeroCreatedAt() {
+        val now = 1_790_000_000_000L
+        val fp = "fp_same_source_edit_test_12345678"
+        val localItem = PickupItemEntity(
+            id = 42L,
+            code = "1-2-3045",
+            normalizedCode = "1-2-3045",
+            originalCode = "1-2-3045",
+            stationNumber = 1,
+            productName = "牛奶",
+            isCustomRemark = true,
+            rawMessage = "【1号房】取件码1-2-3045",
+            source = PickupItemEntity.SOURCE_SMS,
+            sourceFingerprint = fp,
+            createdAt = now - 86_400_000L,
+            updatedAt = now - 60_000L
+        )
+        val backupEdited = localItem.copy(
+            id = 0L,
+            code = "1-2-3046",
+            normalizedCode = "1-2-3046",
+            productName = "饼干",
+            isCustomRemark = true,
+            createdAt = 0L,
+            updatedAt = now
+        )
+        val payload = LocalBackupPayload(
+            schemaVersion = LocalBackupManager.CURRENT_SCHEMA_VERSION,
+            exportedAtMillis = now,
+            stationRules = emptyList(),
+            excludedTokens = emptyList(),
+            preferences = LocalBackupPreferences(),
+            pickupItems = listOf(backupEdited),
+            processedSources = emptyList(),
+            hasProcessedSources = true
+        )
+
+        val plan = LocalBackupManager.planMergeRestore(
+            currentItems = listOf(localItem),
+            currentSources = emptyList(),
+            payload = payload,
+            nowMillis = now
+        )
+        val updated = plan.itemsToUpdate.single()
+        assertEquals("两边都有人工备注时必须保护本机备注不被覆盖", "牛奶", updated.productName)
+        assertEquals("同来源且本机未改码时应保留备份较新的手动改码", "1-2-3046", updated.code)
+        assertEquals("1-2-3046", updated.normalizedCode)
+        assertEquals("createdAt == 0L 不得把有效创建时间拉回 1970 年", localItem.createdAt, updated.createdAt)
+    }
+
+    @Test
+    fun planMergeRestoreHandlesLargeBackupInLinearTime() {
+        val now = 1_790_000_000_000L
+        val uniqueItems = (1..5000).map { i ->
+            val code = "A-${i / 100}-${1000 + i}"
+            PickupItemEntity(
+                code = code,
+                normalizedCode = code,
+                stationNumber = (i % 5) + 1,
+                rawMessage = "sms $i",
+                source = PickupItemEntity.SOURCE_SMS,
+                originalCode = code,
+                sourceFingerprint = "fp_unique_${i.toString().padStart(20, '0')}",
+                createdAt = now - i * 1_000L
+            )
+        }
+        val payload = LocalBackupPayload(
+            schemaVersion = LocalBackupManager.CURRENT_SCHEMA_VERSION,
+            exportedAtMillis = now,
+            stationRules = emptyList(),
+            excludedTokens = emptyList(),
+            preferences = LocalBackupPreferences(),
+            pickupItems = uniqueItems,
+            processedSources = emptyList(),
+            hasProcessedSources = true
+        )
+        val startMs = System.currentTimeMillis()
+        val plan = LocalBackupManager.planMergeRestore(emptyList(), emptyList(), payload, nowMillis = now)
+        val elapsedMs = System.currentTimeMillis() - startMs
+        assertEquals(5000, plan.itemsToInsert.size)
+        assertTrue("索引化合并 5000 条记录应远快于 O(N^2)，实际耗时 ${elapsedMs}ms", elapsedMs < 2000L)
+    }
 }

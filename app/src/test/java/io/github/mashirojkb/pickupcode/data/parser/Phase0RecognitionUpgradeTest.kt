@@ -408,4 +408,39 @@ class Phase0RecognitionUpgradeTest {
         assertEquals(listOf("30-4-3101"), parsed.map { it.code })
         assertEquals("日本PILOT百乐P500", parsed.single().productName)
     }
+
+    @Test
+    fun `secondary OCR rescue triggers only for incomplete code hints and merges non-destructively`() {
+        // 正常已读全三段码、两段码、纯数字码或普通文本一律不触发二次补扫（主路径零额外耗时）
+        assertFalse(ScreenshotOcrHelper.needsSecondaryCodeRescue("取件码 4-4-1689"))
+        assertFalse(ScreenshotOcrHelper.needsSecondaryCodeRescue("取件码 B9-8205"))
+        assertFalse(ScreenshotOcrHelper.needsSecondaryCodeRescue("取件码 845612"))
+        assertFalse(ScreenshotOcrHelper.needsSecondaryCodeRescue("圆通速递 已到达菜鸟驿站"))
+        assertFalse(ScreenshotOcrHelper.needsSecondaryCodeRescue("取件码"))
+        assertFalse(ScreenshotOcrHelper.needsSecondaryCodeRescue("12-23 17:08"))
+        assertFalse(ScreenshotOcrHelper.needsSecondaryCodeRescue("2026-12"))
+
+        // 含取件码关键词或带第二根横杠的半截三段码 + 数字但未读全时才触发局部补扫
+        assertTrue(ScreenshotOcrHelper.needsSecondaryCodeRescue("取件码 4-4-"))
+        assertTrue(ScreenshotOcrHelper.needsSecondaryCodeRescue("件码 15-8"))
+        assertTrue(ScreenshotOcrHelper.needsSecondaryCodeRescue("15-8-"))
+
+        // 非破坏性合并：增强通道漏识时绝不删除主通道正确码，仅在更完整/更高置信度时择优替换或补录
+        val primary = listOf(
+            OcrTextBlock("件码4-4-1689", left = 100.0, right = 300.0, centerY = 380.0, height = 24.0, confidence = 0.96f),
+            OcrTextBlock("取件码15-8-4156", left = 100.0, right = 300.0, centerY = 540.0, height = 24.0, confidence = 0.99f),
+            OcrTextBlock("取件码17-1-9766", left = 100.0, right = 300.0, centerY = 700.0, height = 24.0, confidence = 0.98f)
+        )
+        val contrast = listOf(
+            OcrTextBlock("取件码4-4-1689", left = 100.0, right = 300.0, centerY = 382.0, height = 24.0, confidence = 0.995f),
+            OcrTextBlock("15 8 4156", left = 100.0, right = 300.0, centerY = 542.0, height = 24.0, confidence = 0.999f),
+            OcrTextBlock("取件码9-9-2222", left = 100.0, right = 300.0, centerY = 880.0, height = 24.0, confidence = 0.97f)
+        )
+        val merged = ScreenshotOcrHelper.mergeOcrEnhancementBlocks(primary, listOf(contrast))
+        assertEquals(4, merged.size)
+        assertEquals("取件码4-4-1689", merged[0].text)
+        assertEquals("取件码15-8-4156", merged[1].text)
+        assertEquals("取件码17-1-9766", merged[2].text)
+        assertEquals("取件码9-9-2222", merged[3].text)
+    }
 }

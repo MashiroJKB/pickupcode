@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,7 +138,7 @@ fun NewYearStarfieldBackground(
 ) {
     val reducedMotion = rememberReducedMotionEnabled()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isLifecycleResumed by remember {
+    var isLifecycleResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
 
@@ -155,7 +156,7 @@ fun NewYearStarfieldBackground(
 
     val particles = remember { createNewYearStarParticles(count = 30) }
     val reusableStarPath = remember { Path() }
-    var elapsedSec by remember { mutableStateOf(0f) }
+    var elapsedSec by remember { mutableFloatStateOf(0f) }
     var frameTick by remember { mutableLongStateOf(0L) }
 
     val shouldAnimate = isActive && isLifecycleResumed && !reducedMotion

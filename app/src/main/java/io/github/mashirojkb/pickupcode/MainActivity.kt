@@ -491,8 +491,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.10" }
-        }.getOrDefault("4.0.10")
+            info.versionName.orEmpty().ifBlank { "4.0.11" }
+        }.getOrDefault("4.0.11")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -983,8 +983,11 @@ fun PickupMainApp(
         val smsGranted = checkSmsPermission(context)
         hasSmsPermission = smsGranted
         if (smsGranted) {
-            (context.applicationContext as? PickupApplication)?.ensureSmsObserverRegistered()
-            viewModel.scanRecentSmsOnAppOpen(context)
+            val app = context.applicationContext as? PickupApplication
+            app?.ensureSmsObserverRegistered()
+            if (app?.startupRecoveryState?.value?.status != io.github.mashirojkb.pickupcode.data.backup.StartupRecoveryStatus.FAILED_LOCKED) {
+                viewModel.scanRecentSmsOnAppOpen(context)
+            }
             viewModel.showToast("短信读取权限已开启")
             val notifNow = PickupNotificationListenerService.isNotificationAccessEnabled(context)
             hasNotificationAccess = notifNow
@@ -1183,8 +1186,11 @@ fun PickupMainApp(
                 }
 
                 if (smsNow) {
-                    (context.applicationContext as? PickupApplication)?.ensureSmsObserverRegistered()
-                    viewModel.scanRecentSmsOnAppOpen(context)
+                    val app = context.applicationContext as? PickupApplication
+                    app?.ensureSmsObserverRegistered()
+                    if (app?.startupRecoveryState?.value?.status != io.github.mashirojkb.pickupcode.data.backup.StartupRecoveryStatus.FAILED_LOCKED) {
+                        viewModel.scanRecentSmsOnAppOpen(context)
+                    }
                     if (!wasSmsGranted) {
                         viewModel.showToast("短信读取权限已开启")
                     }

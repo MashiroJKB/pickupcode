@@ -121,7 +121,8 @@ internal data class BackupMergePlan(
     val itemsToInsert: List<PickupItemEntity>,
     val itemsToUpdate: List<PickupItemEntity>,
     val skippedItemCount: Int,
-    val sourcesToUpsert: List<ProcessedSourceEntity>
+    val sourcesToUpsert: List<ProcessedSourceEntity>,
+    val dismissedFingerprintsToDelete: List<String> = emptyList()
 )
 
 data class BackupRestoreSummary(
@@ -1088,14 +1089,67 @@ object LocalBackupManager {
         return warnings
     }
 
-    private const val MERGE_MATCH_WINDOW_MILLIS = 7L * 24L * 60L * 60L * 1000L
+    private const val MERGE_MATCH_WINDOW_MILLIS =
+        io.github.mashirojkb.pickupcode.data.repository.PickupRepository.RETENTION_SEVEN_DAYS_MILLIS
 
     /**
-     * 纯函数合并规划器（可单测）：
-     * - 保留本机全部已有包裹，仅对同来源指纹或 7 天同码同站记录去重合并；
-     * - 合并规则：人工核销已取优先于旧待取（除非待取方更新时间更晚说明手动恢复），推定自动归档遇待取则恢复待取；
-     * - 人工商品备注、有效快递房号、二级位置与原始短信空缺互补，绝不覆盖用户手工填写的备注；
-     * - 仅追加本机缺失或有效期更长的防重墓碑，且绝不为刚合入的活跃包裹写入互相冲突的 DISMISSED 墓碑。
+     * 共享的弱匹配时间与同码复用判断（正序/逆序严格对称）：
+     * - 同码记录创建时间相差须小于 7 天；
+     * - 若任一方为真实已核销（isAutoArchived == false），且另一方到件时间晚于其核销时间 + 60s 宽限期，
+     *   视为真实核销后的同码复用新件，绝不折叠合并。
+     */
+    internal fun canWeakMatchInMerge(a: PickupItemEntity, b: PickupItemEntity): Boolean {
+        val codeA = a.normalizedCode.ifBlank { ProcessedSourceEntity.normalizeCode(a.code) }
+        val codeB = b.normalizedCode.ifBlank { ProcessedSourceEntity.normalizeCode(b.code) }
+        if (codeA.isEmpty() || codeA != codeB) return false
+        if (a.createdAt > 0L && b.createdAt > 0L && abs(a.createdAt - b.createdAt) >= MERGE_MATCH_WINDOW_MILLIS) {
+            return false
+        }
+        val grace = io.github.mashirojkb.pickupcode.data.repository.PickupRepository.PICKED_UP_REUSE_GRACE_MILLIS
+        if (a.isPickedUp && !a.isAutoArchived) {
+            val pickedAt = a.pickedUpAt
+            if (pickedAt != null && b.createdAt > 0L && b.createdAt > pickedAt + grace) {
+                return false
+            }
+        }
+        if (b.isPickedUp && !b.isAutoArchived) {
+            val pickedAt = b.pickedUpAt
+            if (pickedAt != null && a.createdAt > 0L && a.createdAt > pickedAt + grace) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * 持有入库锁期间执行恢复，并在失败后若磁盘仍残留 PREPARING 快照，立即发布锁定状态阻断后续同进程写入。
+     */
+    internal suspend fun <T> runRestoreWithFailureLockGuard(
+        journalFile: File,
+        onLockWritesRequired: (String) -> Unit,
+        block: suspend () -> T
+    ): T {
+        return try {
+            block()
+        } catch (err: Throwable) {
+            if (inspectRestoreJournalStatus(journalFile) == RestoreJournalStatus.PREPARING) {
+                onLockWritesRequired(
+                    err.message ?: "存在未完成的备份恢复快照，已暂停新写入以保护数据"
+                )
+            }
+            throw err
+        }
+    }
+
+    /**
+     * 纯函数合并规划器（可单测，索引化近似 O(N) 复杂度）：
+     * - 通过 sourceFingerprint 哈希索引与 normalizedCode 分桶索引，避免大备份 O(N²) 全表扫描；
+     * - 保留本机全部已有包裹，真实已核销后的同码复用新件正序/逆序均严格保留为两条独立记录；
+     * - 弱匹配遵循「明确站号优先、未分站仅在唯一可信候选时合并」，多站候选时绝不静默改写任意一件；
+     * - 真实已核销状态不被修改备注等普通编辑撤销，推定自动归档遇待取则恢复待取；
+     * - 本机用户手工备注绝不被覆盖；同来源较新手动改码可保留，createdAt 合并防护 0L；
+     * - 被合并吸收的副来源指纹同步写入 sourcesToUpsert，确保后续删除包裹重扫催取不再回流；
+     * - 本机已存在但与本次合入活跃包裹冲突的 DISMISSED 墓碑列入 dismissedFingerprintsToDelete，在同事务内清理。
      */
     internal fun planMergeRestore(
         currentItems: List<PickupItemEntity>,
@@ -1103,28 +1157,77 @@ object LocalBackupManager {
         payload: LocalBackupPayload,
         nowMillis: Long = System.currentTimeMillis()
     ): BackupMergePlan {
-        val workingExisting = currentItems.toMutableList()
+        class MergeSlot(
+            var item: PickupItemEntity,
+            val isExisting: Boolean
+        )
+
+        val slots = ArrayList<MergeSlot>(currentItems.size + payload.pickupItems.size)
+        val byFingerprint = HashMap<String, Int>(currentItems.size + payload.pickupItems.size)
+        val byNormCode = HashMap<String, MutableList<Int>>(currentItems.size + payload.pickupItems.size)
         val updatedById = LinkedHashMap<Long, PickupItemEntity>()
-        val itemsToInsert = mutableListOf<PickupItemEntity>()
+        val absorbedSecondarySources = LinkedHashMap<String, ProcessedSourceEntity>()
         var skippedCount = 0
 
-        fun findMatchIndex(candidate: PickupItemEntity, list: List<PickupItemEntity>): Int {
-            if (candidate.sourceFingerprint.isNotBlank()) {
-                val byFp = list.indexOfFirst {
-                    it.sourceFingerprint.isNotBlank() && it.sourceFingerprint == candidate.sourceFingerprint
-                }
-                if (byFp >= 0) return byFp
+        fun normCodeOf(item: PickupItemEntity): String =
+            item.normalizedCode.ifBlank { ProcessedSourceEntity.normalizeCode(item.code) }
+
+        fun indexSlot(slotIdx: Int, item: PickupItemEntity) {
+            if (item.sourceFingerprint.isNotBlank()) {
+                byFingerprint.putIfAbsent(item.sourceFingerprint, slotIdx)
             }
-            return list.indexOfFirst { existing ->
-                if (existing.normalizedCode != candidate.normalizedCode) return@indexOfFirst false
-                if (abs(existing.createdAt - candidate.createdAt) > MERGE_MATCH_WINDOW_MILLIS) return@indexOfFirst false
-                existing.stationNumber == 0 ||
-                    candidate.stationNumber == 0 ||
-                    existing.stationNumber == candidate.stationNumber
+            val norm = normCodeOf(item)
+            if (norm.isNotEmpty()) {
+                val bucket = byNormCode.getOrPut(norm) { ArrayList(2) }
+                if (slotIdx !in bucket) {
+                    bucket.add(slotIdx)
+                }
             }
         }
 
-        fun mergeRecord(existing: PickupItemEntity, incoming: PickupItemEntity): PickupItemEntity {
+        for (item in currentItems) {
+            val idx = slots.size
+            slots.add(MergeSlot(item = item, isExisting = true))
+            indexSlot(idx, item)
+        }
+
+        fun findMatchSlot(candidate: PickupItemEntity): Pair<Int, Boolean> {
+            if (candidate.sourceFingerprint.isNotBlank()) {
+                val fpHit = byFingerprint[candidate.sourceFingerprint]
+                if (fpHit != null) return fpHit to true
+            }
+            val norm = normCodeOf(candidate)
+            val bucket = byNormCode[norm] ?: return -1 to false
+            val validIndices = bucket.filter { idx -> canWeakMatchInMerge(slots[idx].item, candidate) }
+            if (validIndices.isEmpty()) return -1 to false
+
+            if (candidate.stationNumber > 0) {
+                val exactStation = validIndices.filter { slots[it].item.stationNumber == candidate.stationNumber }
+                if (exactStation.size == 1) return exactStation.first() to false
+                if (exactStation.size > 1) {
+                    val closest = exactStation.minByOrNull { idx ->
+                        abs(slots[idx].item.createdAt - candidate.createdAt)
+                    }!!
+                    return closest to false
+                }
+                val unclassified = validIndices.filter { slots[it].item.stationNumber == 0 }
+                if (unclassified.size == 1) return unclassified.first() to false
+                return -1 to false
+            }
+
+            // candidate 未分站（stationNumber == 0）：仅在存在唯一可信候选时才弱匹配，多候选（尤其跨站）绝不盲猜
+            return if (validIndices.size == 1) {
+                validIndices.first() to false
+            } else {
+                -1 to false
+            }
+        }
+
+        fun mergeRecord(
+            existing: PickupItemEntity,
+            incoming: PickupItemEntity,
+            matchedByFingerprint: Boolean
+        ): PickupItemEntity {
             val (mergedPickedUp, mergedPickedUpAt, mergedAutoArchived) = when {
                 existing.isPickedUp && incoming.isPickedUp -> {
                     val autoArchived = existing.isAutoArchived && incoming.isAutoArchived
@@ -1136,42 +1239,41 @@ object LocalBackupManager {
                     if (existing.isAutoArchived) {
                         Triple(false, null, false)
                     } else {
-                        val existingTs = maxOf(existing.pickedUpAt ?: 0L, existing.updatedAt)
-                        if (incoming.updatedAt > existingTs) {
-                            Triple(false, null, false)
-                        } else {
-                            Triple(true, existing.pickedUpAt, false)
-                        }
+                        // 真实已核销状态不因另一副本改备注等普通编辑（updatedAt 较新）而被撤销
+                        Triple(true, existing.pickedUpAt, false)
                     }
                 }
                 !existing.isPickedUp && incoming.isPickedUp -> {
                     if (incoming.isAutoArchived) {
                         Triple(false, null, false)
                     } else {
-                        val incomingTs = maxOf(incoming.pickedUpAt ?: 0L, incoming.updatedAt)
-                        if (existing.updatedAt > incomingTs) {
-                            Triple(false, null, false)
-                        } else {
-                            Triple(true, incoming.pickedUpAt, false)
-                        }
+                        Triple(true, incoming.pickedUpAt, false)
                     }
                 }
                 else -> Triple(false, null, false)
             }
 
             val (mergedProduct, mergedCustomRemark) = when {
-                existing.isCustomRemark && incoming.isCustomRemark -> {
-                    if (incoming.productName.isNotBlank() && incoming.updatedAt > existing.updatedAt) {
-                        incoming.productName to true
-                    } else {
-                        existing.productName to true
-                    }
-                }
+                // 本机用户手工填写的备注绝不被覆盖
                 existing.isCustomRemark -> existing.productName to true
                 incoming.isCustomRemark && incoming.productName.isNotBlank() -> incoming.productName to true
                 existing.productName.isBlank() && incoming.productName.isNotBlank() -> incoming.productName to false
                 else -> existing.productName to existing.isCustomRemark
             }
+
+            val sameOriginalIdentity = matchedByFingerprint ||
+                (existing.originalCode.isNotEmpty() && existing.originalCode == incoming.originalCode)
+            val existingNorm = normCodeOf(existing)
+            val incomingNorm = normCodeOf(incoming)
+            val shouldAdoptManualEditedCode = sameOriginalIdentity &&
+                existing.originalCode.isNotEmpty() &&
+                existingNorm == existing.originalCode &&
+                incomingNorm.isNotEmpty() &&
+                incomingNorm != incoming.originalCode &&
+                incoming.updatedAt > existing.updatedAt
+
+            val mergedCode = if (shouldAdoptManualEditedCode) incoming.code else existing.code
+            val mergedNormCode = if (shouldAdoptManualEditedCode) incomingNorm else existing.normalizedCode
 
             val mergedStation = if (existing.stationNumber == 0 && incoming.stationNumber in 1..100) {
                 incoming.stationNumber
@@ -1185,8 +1287,15 @@ object LocalBackupManager {
             val mergedSender = existing.senderOrPackage.ifBlank { incoming.senderOrPackage }
             val mergedOrig = existing.originalCode.ifBlank { incoming.originalCode }
             val mergedFp = existing.sourceFingerprint.ifBlank { incoming.sourceFingerprint }
+            val mergedCreatedAt = if (existing.createdAt > 0L && incoming.createdAt > 0L) {
+                minOf(existing.createdAt, incoming.createdAt)
+            } else {
+                maxOf(existing.createdAt, incoming.createdAt)
+            }
 
             return existing.copy(
+                code = mergedCode,
+                normalizedCode = mergedNormCode,
                 stationNumber = mergedStation,
                 stationRawName = mergedStationRaw,
                 subLocation = mergedSubLoc,
@@ -1200,53 +1309,104 @@ object LocalBackupManager {
                 isPickedUp = mergedPickedUp,
                 pickedUpAt = mergedPickedUpAt,
                 isAutoArchived = mergedAutoArchived,
-                createdAt = minOf(existing.createdAt, incoming.createdAt),
+                createdAt = mergedCreatedAt,
                 updatedAt = maxOf(existing.updatedAt, incoming.updatedAt)
             )
         }
 
+        fun recordAbsorbedSecondarySource(incoming: PickupItemEntity, merged: PickupItemEntity) {
+            val incomingFp = incoming.sourceFingerprint
+            val primaryFp = merged.sourceFingerprint
+            if (incomingFp.isBlank() || primaryFp.isBlank() || incomingFp == primaryFp) return
+            val createdAt = incoming.createdAt.takeIf { it > 0L } ?: nowMillis
+            absorbedSecondarySources.putIfAbsent(
+                incomingFp,
+                ProcessedSourceEntity(
+                    fingerprint = incomingFp,
+                    kind = ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+                    createdAt = createdAt,
+                    expiresAt = ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT
+                )
+            )
+        }
+
         for (backupItem in payload.pickupItems) {
-            val matchExistingIdx = findMatchIndex(backupItem, workingExisting)
-            if (matchExistingIdx >= 0) {
-                val current = workingExisting[matchExistingIdx]
-                val merged = mergeRecord(current, backupItem)
-                if (merged != current) {
-                    workingExisting[matchExistingIdx] = merged
-                    updatedById[merged.id] = merged
+            val (matchSlotIdx, matchedByFp) = findMatchSlot(backupItem)
+            if (matchSlotIdx >= 0) {
+                val slot = slots[matchSlotIdx]
+                val current = slot.item
+                val merged = mergeRecord(current, backupItem, matchedByFp)
+                recordAbsorbedSecondarySource(backupItem, merged)
+                if (slot.isExisting) {
+                    if (merged != current) {
+                        slot.item = merged
+                        indexSlot(matchSlotIdx, merged)
+                        updatedById[merged.id] = merged
+                    } else {
+                        skippedCount++
+                    }
                 } else {
+                    val normalizedInsert = merged.copy(id = 0L)
+                    slot.item = normalizedInsert
+                    indexSlot(matchSlotIdx, normalizedInsert)
                     skippedCount++
                 }
-                continue
-            }
-            val matchInsertIdx = findMatchIndex(backupItem, itemsToInsert)
-            if (matchInsertIdx >= 0) {
-                val merged = mergeRecord(itemsToInsert[matchInsertIdx], backupItem)
-                itemsToInsert[matchInsertIdx] = merged.copy(id = 0L)
-                skippedCount++
             } else {
-                itemsToInsert.add(backupItem.copy(id = 0L))
+                val normalizedInsert = backupItem.copy(id = 0L)
+                val newIdx = slots.size
+                slots.add(MergeSlot(item = normalizedInsert, isExisting = false))
+                indexSlot(newIdx, normalizedInsert)
             }
         }
 
+        val itemsToInsert = slots.asSequence()
+            .filter { !it.isExisting }
+            .map { it.item }
+            .toList()
+
         val activeItemFingerprints = buildSet {
-            workingExisting.forEach { if (it.sourceFingerprint.isNotBlank()) add(it.sourceFingerprint) }
-            itemsToInsert.forEach { if (it.sourceFingerprint.isNotBlank()) add(it.sourceFingerprint) }
+            slots.forEach { slot ->
+                if (slot.item.sourceFingerprint.isNotBlank()) {
+                    add(slot.item.sourceFingerprint)
+                }
+            }
         }
         val currentSourceByFp = currentSources.associateBy { it.fingerprint }
-        val sourcesToUpsert = payload.processedSources.filter { src ->
-            if (src.expiresAt <= nowMillis || src.fingerprint.isBlank()) return@filter false
+        val mergedCandidateSources = LinkedHashMap<String, ProcessedSourceEntity>()
+        fun offerCandidateSource(src: ProcessedSourceEntity) {
+            if (src.expiresAt <= nowMillis || src.fingerprint.isBlank()) return
             if (src.kind == ProcessedSourceEntity.KIND_DISMISSED_PARCEL && src.fingerprint in activeItemFingerprints) {
-                return@filter false
+                return
             }
+            val prev = mergedCandidateSources[src.fingerprint]
+            if (prev == null || src.expiresAt > prev.expiresAt) {
+                mergedCandidateSources[src.fingerprint] = src
+            }
+        }
+        payload.processedSources.forEach(::offerCandidateSource)
+        absorbedSecondarySources.values.forEach(::offerCandidateSource)
+
+        val sourcesToUpsert = mergedCandidateSources.values.filter { src ->
             val existingSrc = currentSourceByFp[src.fingerprint]
             existingSrc == null || src.expiresAt > existingSrc.expiresAt
         }
+
+        val dismissedFingerprintsToDelete = currentSources.asSequence()
+            .filter {
+                it.kind == ProcessedSourceEntity.KIND_DISMISSED_PARCEL &&
+                    it.fingerprint.isNotBlank() &&
+                    it.fingerprint in activeItemFingerprints
+            }
+            .map { it.fingerprint }
+            .distinct()
+            .toList()
 
         return BackupMergePlan(
             itemsToInsert = itemsToInsert,
             itemsToUpdate = updatedById.values.toList(),
             skippedItemCount = skippedCount,
-            sourcesToUpsert = sourcesToUpsert
+            sourcesToUpsert = sourcesToUpsert,
+            dismissedFingerprintsToDelete = dismissedFingerprintsToDelete
         )
     }
 
@@ -1399,12 +1559,18 @@ object LocalBackupManager {
             var mergedUpdated = 0
             var mergedSkipped = 0
             var effectiveRuleCount = payload.stationRules.size
+            var effectiveExcludedTokenCount = payload.excludedTokens.size
 
             app.repository.withIngestLock {
                 val dao = app.database.pickupDao()
                 val now = System.currentTimeMillis()
                 val previousRawPrefs = app.settingsDataStore.captureRawPreferencesSnapshot()
                 val previousSettings = app.settingsDataStore.settingsFlow.first()
+                effectiveExcludedTokenCount = if (applySettings) {
+                    payload.excludedTokens.size
+                } else {
+                    previousSettings.excludedCodeTokens.size
+                }
                 val previousItems = dao.getAllItemsSnapshot()
                 val previousSources = dao.getAllProcessedSourcesSnapshot().filter { it.expiresAt > now }
                 val previousIconKey = AppIconManager.getActiveIconStyle(app).name
@@ -1425,69 +1591,98 @@ object LocalBackupManager {
                 } else {
                     null
                 }
+                val referencedStationNumbersAfterMerge: Set<Int> = if (mergePlan != null && applySettings) {
+                    val updatedById = mergePlan.itemsToUpdate.associateBy { it.id }
+                    buildSet {
+                        previousItems.forEach { old ->
+                            val effective = updatedById[old.id] ?: old
+                            if (effective.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER) {
+                                add(effective.stationNumber)
+                            }
+                        }
+                        mergePlan.itemsToInsert.forEach { inserted ->
+                            if (inserted.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER) {
+                                add(inserted.stationNumber)
+                            }
+                        }
+                    }
+                } else {
+                    emptySet()
+                }
 
                 var activeTxId = ""
-                executeRestoreWithRollback(
-                    persistJournal = {
-                        activeTxId = writeRestoreJournalAtomic(file, journalJson)
-                    },
-                    writeDatabase = {
-                        app.database.withTransaction {
-                            if (mergePlan != null) {
-                                if (mergePlan.itemsToInsert.isNotEmpty()) {
-                                    dao.insertAll(mergePlan.itemsToInsert)
+                runRestoreWithFailureLockGuard(
+                    journalFile = file,
+                    onLockWritesRequired = { reason -> app.lockWritesAfterFailedRestore(reason) }
+                ) {
+                    executeRestoreWithRollback(
+                        persistJournal = {
+                            activeTxId = writeRestoreJournalAtomic(file, journalJson)
+                        },
+                        writeDatabase = {
+                            app.database.withTransaction {
+                                if (mergePlan != null) {
+                                    if (mergePlan.itemsToInsert.isNotEmpty()) {
+                                        dao.insertAll(mergePlan.itemsToInsert)
+                                    }
+                                    for (updated in mergePlan.itemsToUpdate) {
+                                        dao.update(updated)
+                                    }
+                                    for (fp in mergePlan.dismissedFingerprintsToDelete) {
+                                        dao.deleteProcessedSourceByFingerprint(fp)
+                                    }
+                                    if (mergePlan.sourcesToUpsert.isNotEmpty()) {
+                                        dao.insertProcessedSources(mergePlan.sourcesToUpsert)
+                                    }
+                                    mergedAdded = mergePlan.itemsToInsert.size
+                                    mergedUpdated = mergePlan.itemsToUpdate.size
+                                    mergedSkipped = mergePlan.skippedItemCount
+                                } else {
+                                    dao.deleteAllItems()
+                                    dao.deleteAllProcessedSources()
+                                    if (payload.pickupItems.isNotEmpty()) {
+                                        dao.insertAll(payload.pickupItems)
+                                    }
+                                    if (payload.processedSources.isNotEmpty()) {
+                                        dao.insertProcessedSources(payload.processedSources)
+                                    }
                                 }
-                                for (updated in mergePlan.itemsToUpdate) {
-                                    dao.update(updated)
-                                }
-                                if (mergePlan.sourcesToUpsert.isNotEmpty()) {
-                                    dao.insertProcessedSources(mergePlan.sourcesToUpsert)
-                                }
-                                mergedAdded = mergePlan.itemsToInsert.size
-                                mergedUpdated = mergePlan.itemsToUpdate.size
-                                mergedSkipped = mergePlan.skippedItemCount
+                            }
+                        },
+                        writeSettings = {
+                            if (applySettings) {
+                                effectiveRuleCount = app.settingsDataStore.restoreFromBackup(
+                                    payload = payload,
+                                    preserveReferencedStationNumbers = referencedStationNumbersAfterMerge
+                                )
                             } else {
+                                val appendedRules = app.settingsDataStore.mergeMissingStationRulesFromBackup(payload.stationRules)
+                                effectiveRuleCount = previousSettings.stationRules.size + appendedRules
+                            }
+                        },
+                        rollbackDatabase = {
+                            app.database.withTransaction {
                                 dao.deleteAllItems()
                                 dao.deleteAllProcessedSources()
-                                if (payload.pickupItems.isNotEmpty()) {
-                                    dao.insertAll(payload.pickupItems)
+                                if (previousItems.isNotEmpty()) {
+                                    dao.insertAll(previousItems)
                                 }
-                                if (payload.processedSources.isNotEmpty()) {
-                                    dao.insertProcessedSources(payload.processedSources)
+                                if (previousSources.isNotEmpty()) {
+                                    dao.insertProcessedSources(previousSources)
                                 }
                             }
+                        },
+                        rollbackSettings = {
+                            app.settingsDataStore.restoreRawPreferencesSnapshot(previousRawPrefs)
+                        },
+                        markJournalCommitted = {
+                            markRestoreJournalCommittedAtomic(file, activeTxId)
+                        },
+                        clearJournal = {
+                            clearRestoreJournalFiles(file)
                         }
-                    },
-                    writeSettings = {
-                        if (applySettings) {
-                            app.settingsDataStore.restoreFromBackup(payload)
-                        } else {
-                            val appendedRules = app.settingsDataStore.mergeMissingStationRulesFromBackup(payload.stationRules)
-                            effectiveRuleCount = previousSettings.stationRules.size + appendedRules
-                        }
-                    },
-                    rollbackDatabase = {
-                        app.database.withTransaction {
-                            dao.deleteAllItems()
-                            dao.deleteAllProcessedSources()
-                            if (previousItems.isNotEmpty()) {
-                                dao.insertAll(previousItems)
-                            }
-                            if (previousSources.isNotEmpty()) {
-                                dao.insertProcessedSources(previousSources)
-                            }
-                        }
-                    },
-                    rollbackSettings = {
-                        app.settingsDataStore.restoreRawPreferencesSnapshot(previousRawPrefs)
-                    },
-                    markJournalCommitted = {
-                        markRestoreJournalCommittedAtomic(file, activeTxId)
-                    },
-                    clearJournal = {
-                        clearRestoreJournalFiles(file)
-                    }
-                )
+                    )
+                }
             }
 
             val warnings = syncExternalStateAfterRestore(
@@ -1502,7 +1697,7 @@ object LocalBackupManager {
             BackupRestoreSummary(
                 itemCount = if (isMerge) mergedAdded + mergedUpdated else payload.pickupItems.size,
                 ruleCount = effectiveRuleCount,
-                excludedTokenCount = payload.excludedTokens.size,
+                excludedTokenCount = effectiveExcludedTokenCount,
                 refreshWarnings = warnings,
                 normalizedOutOfRangeCount = payload.normalizedOutOfRangeCount,
                 mode = options.mode,

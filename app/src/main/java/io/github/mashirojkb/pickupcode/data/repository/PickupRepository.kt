@@ -113,11 +113,24 @@ class PickupRepository(
 
     /**
      * 供本地备份恢复等全局写操作与入库管线串行化，同时在启动恢复失败锁定态拦截新写库。
+     * 获取互斥锁后再次校验写入状态，防止恢复期间排队等待的写任务在恢复回滚失败后继续提交。
      */
     suspend fun <T> withIngestLock(block: suspend () -> T): T {
         awaitStartupRecovery()
         ensureWriteAllowed()
-        return ingestMutex.withLock { block() }
+        return ingestMutex.withLock {
+            ensureWriteAllowed()
+            block()
+        }
+    }
+
+    private suspend inline fun <T> withWriteLock(crossinline block: suspend () -> T): T {
+        awaitStartupRecovery()
+        ensureWriteAllowed()
+        return ingestMutex.withLock {
+            ensureWriteAllowed()
+            block()
+        }
     }
 
     /**
@@ -432,6 +445,7 @@ class PickupRepository(
         forcePreferredStation: Boolean,
         allowOverwriteAutoRemark: Boolean
     ): IngestMessageReport = ingestMutex.withLock {
+        ensureWriteAllowed()
         var affectedCount = 0
         var existingPendingCount = 0
         var skippedPickedUpOrDismissedCount = 0
@@ -615,12 +629,34 @@ class PickupRepository(
         messageTimestamp: Long
     ): List<PickupItemEntity> {
         if (candidates.isEmpty() || primaryPending.isPickedUp) return emptyList()
+        if (primaryPending.stationNumber > 0 && parsedStationNumber > 0 && primaryPending.stationNumber != parsedStationNumber) {
+            return emptyList()
+        }
+        val windowCandidates = candidates.filter {
+            abs(messageTimestamp - it.createdAt) < RETENTION_SEVEN_DAYS_MILLIS || it.id == primaryPending.id
+        }
+        val distinctExplicitStations = buildSet {
+            if (primaryPending.stationNumber > 0) add(primaryPending.stationNumber)
+            windowCandidates.forEach { if (it.stationNumber > 0) add(it.stationNumber) }
+        }
+        // 无站点提醒面对多个不同明确站点时禁止跨站吸收任何历史记录
+        if (parsedStationNumber == 0 && distinctExplicitStations.size > 1) {
+            return emptyList()
+        }
+        val targetStation = when {
+            primaryPending.stationNumber > 0 -> primaryPending.stationNumber
+            parsedStationNumber > 0 -> parsedStationNumber
+            else -> 0
+        }
         return candidates.filter { other ->
             other.id != primaryPending.id &&
                 other.isPickedUp &&
                 other.isAutoArchived &&
                 abs(messageTimestamp - other.createdAt) < RETENTION_SEVEN_DAYS_MILLIS &&
-                (other.stationNumber == parsedStationNumber || other.stationNumber == 0 || parsedStationNumber == 0)
+                when {
+                    targetStation > 0 -> other.stationNumber == targetStation || other.stationNumber == 0
+                    else -> distinctExplicitStations.size <= 1
+                }
         }
     }
 
@@ -701,6 +737,7 @@ class PickupRepository(
         signal: PickedUpDoneSignal,
         messageTimestamp: Long
     ): Int = ingestMutex.withLock {
+        ensureWriteAllowed()
         if (signal.codes.isEmpty()) return@withLock 0
         val now = System.currentTimeMillis()
         val eventTimestamp = if (messageTimestamp > 0L) minOf(messageTimestamp, now) else now
@@ -907,6 +944,7 @@ class PickupRepository(
         )
 
         ingestMutex.withLock {
+            ensureWriteAllowed()
             pickupDao.pruneExpiredProcessedSources(now)
         }
 
@@ -1174,6 +1212,7 @@ class PickupRepository(
         if (isComplete) {
             runCatching {
                 ingestMutex.withLock {
+                    ensureWriteAllowed()
                     pickupDao.pruneExpiredProcessedSources(now)
                 }
             }
@@ -1341,6 +1380,7 @@ class PickupRepository(
         if (parsedList.isEmpty()) return HistorySmsIngestOutcome()
 
         return ingestMutex.withLock {
+            ensureWriteAllowed()
             var addedHistory = 0
             var addedPending = 0
             val newlyCreatedAutoArchivedIds = mutableListOf<Long>()
@@ -1799,9 +1839,7 @@ class PickupRepository(
      * 重新应用当前识别规则到所有未取件记录（当用户修改了识别规则或增删了快递房时自动重分类）
      */
     suspend fun reapplyStationRules() = withContext(Dispatchers.IO) {
-        awaitStartupRecovery()
-        ensureWriteAllowed()
-        ingestMutex.withLock {
+        withWriteLock {
             val settings = settingsDataStore.settingsFlow.first()
             val activeNumbers = settings.stationRules.map { it.stationNumber }.toSet()
             val pendingItems = pickupDao.getPendingItemsSnapshot()
@@ -1843,11 +1881,9 @@ class PickupRepository(
      * 新增误识别屏蔽词后，顺手清理当前待取列表中由短信解析命中该屏蔽词的误识别记录（不删除用户手动录入项）
      */
     suspend fun purgePendingItemsMatchingExcludedToken(token: String): Int = withContext(Dispatchers.IO) {
-        awaitStartupRecovery()
-        ensureWriteAllowed()
         val cleaned = SettingsDataStore.normalizeExcludedToken(token).uppercase()
         if (cleaned.isEmpty()) return@withContext 0
-        ingestMutex.withLock {
+        withWriteLock {
             val pendingItems = pickupDao.getPendingItemsSnapshot()
             val toDelete = pendingItems.filter { item ->
                 (item.source == PickupItemEntity.SOURCE_SMS ||
@@ -1866,9 +1902,7 @@ class PickupRepository(
      */
     suspend fun confirmPickedUpBatch(ids: List<Long>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
-        awaitStartupRecovery()
-        ensureWriteAllowed()
-        ingestMutex.withLock {
+        withWriteLock {
             val now = System.currentTimeMillis()
             pickupDao.updatePickedUpStatusBatch(
                 ids = ids,
@@ -1884,9 +1918,7 @@ class PickupRepository(
      */
     suspend fun undoPickedUpBatch(ids: List<Long>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
-        awaitStartupRecovery()
-        ensureWriteAllowed()
-        ingestMutex.withLock {
+        withWriteLock {
             val now = System.currentTimeMillis()
             pickupDao.updatePickedUpStatusBatch(
                 ids = ids,
@@ -1901,10 +1933,8 @@ class PickupRepository(
      * 手动备注或修改商品名称（清空备注也保持 isCustomRemark = true，防止下次扫描短信重新回填）
      */
     suspend fun updateProductRemark(itemId: Long, productName: String) = withContext(Dispatchers.IO) {
-        awaitStartupRecovery()
-        ensureWriteAllowed()
         val cleaned = productName.trim()
-        ingestMutex.withLock {
+        withWriteLock {
             pickupDao.updateProductName(
                 id = itemId,
                 productName = cleaned,
@@ -1919,11 +1949,9 @@ class PickupRepository(
      */
     suspend fun moveItemsToStation(itemIds: List<Long>, targetStationNumber: Int): Int = withContext(Dispatchers.IO) {
         if (itemIds.isEmpty() || targetStationNumber <= 0) return@withContext 0
-        awaitStartupRecovery()
-        ensureWriteAllowed()
         val safeStation = targetStationNumber.coerceIn(1, 100)
         val now = System.currentTimeMillis()
-        ingestMutex.withLock {
+        withWriteLock {
             var movedCount = 0
             for (id in itemIds) {
                 val current = pickupDao.findById(id) ?: continue
@@ -1969,16 +1997,14 @@ class PickupRepository(
         subLocation: String = "",
         subLocationChanged: Boolean = false
     ): DetailUpdateOutcome = withContext(Dispatchers.IO) {
-        awaitStartupRecovery()
-        ensureWriteAllowed()
         val cleanCode = ProcessedSourceEntity.normalizeCode(code)
         val safeStation = stationNumber.coerceIn(0, 100)
         val cleanRemark = productRemark.trim()
         val cleanSubLocation = subLocation.trim().replace("]", "").take(24)
         val now = System.currentTimeMillis()
 
-        ingestMutex.withLock {
-            val current = pickupDao.findById(itemId) ?: return@withContext DetailUpdateOutcome.NOT_FOUND
+        withWriteLock {
+            val current = pickupDao.findById(itemId) ?: return@withWriteLock DetailUpdateOutcome.NOT_FOUND
             val targetCode = if (codeChanged && cleanCode.isNotEmpty()) cleanCode else current.code
             val targetNormCode = ProcessedSourceEntity.normalizeCode(targetCode)
             val targetStation = if (stationChanged) safeStation else current.stationNumber
@@ -1994,7 +2020,7 @@ class PickupRepository(
                         other.stationNumber == targetStation
                 }
                 if (conflict) {
-                    return@withContext DetailUpdateOutcome.DUPLICATE_CONFLICT
+                    return@withWriteLock DetailUpdateOutcome.DUPLICATE_CONFLICT
                 }
             }
 
@@ -2049,15 +2075,13 @@ class PickupRepository(
         productName: String,
         subLocation: String = ""
     ): Boolean = withContext(Dispatchers.IO) {
-        awaitStartupRecovery()
-        ensureWriteAllowed()
         val cleanCode = ProcessedSourceEntity.normalizeCode(code)
         if (cleanCode.isEmpty()) return@withContext false
         val safeStation = stationNumber.coerceIn(0, 100)
         val cleanProduct = productName.trim()
         val cleanSubLoc = subLocation.trim().replace("]", "").take(24)
         val now = System.currentTimeMillis()
-        ingestMutex.withLock {
+        withWriteLock {
             val recentCandidates = pickupDao.findRecentByCode(
                 normalizedCode = cleanCode,
                 sinceTimestamp = now - RETENTION_SEVEN_DAYS_MILLIS
@@ -2080,7 +2104,7 @@ class PickupRepository(
                 if (updated != existingPending) {
                     pickupDao.update(updated)
                 }
-                return@withLock false
+                return@withWriteLock false
             }
 
             pickupDao.insert(
@@ -2108,9 +2132,7 @@ class PickupRepository(
     }
 
     suspend fun deleteItem(id: Long) = withContext(Dispatchers.IO) {
-        awaitStartupRecovery()
-        ensureWriteAllowed()
-        ingestMutex.withLock {
+        withWriteLock {
             val existing = pickupDao.findById(id)
             executeInTransaction {
                 if (existing != null) {
@@ -2123,9 +2145,7 @@ class PickupRepository(
 
     suspend fun deleteItemsBatch(ids: List<Long>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
-        awaitStartupRecovery()
-        ensureWriteAllowed()
-        ingestMutex.withLock {
+        withWriteLock {
             val existing = pickupDao.findByIds(ids)
             executeInTransaction {
                 if (existing.isNotEmpty()) {
@@ -2137,9 +2157,7 @@ class PickupRepository(
     }
 
     suspend fun clearAllPickedUpHistory(): Int = withContext(Dispatchers.IO) {
-        awaitStartupRecovery()
-        ensureWriteAllowed()
-        ingestMutex.withLock {
+        withWriteLock {
             val pickedUpItems = pickupDao.getPickedUpItemsSnapshot()
             var deletedCount = 0
             executeInTransaction {
@@ -2192,7 +2210,7 @@ class PickupRepository(
         const val RETENTION_SEVEN_DAYS_MILLIS = 7L * 24L * 60L * 60L * 1000L
         // 待取件连续催取链的最大活跃跨度护栏（14 天），防止长期未取后用户仅编辑备注时误吸收同码新包裹
         private const val MAX_PENDING_REMINDER_CHAIN_MILLIS = 14L * 24L * 60L * 60L * 1000L
-        private const val PICKED_UP_REUSE_GRACE_MILLIS = 60_000L
+        internal const val PICKED_UP_REUSE_GRACE_MILLIS = 60_000L
         internal const val DONE_SIGNAL_CLOCK_SKEW_MILLIS = 60_000L
         private const val MAX_MMS_TEXT_PART_BYTES = 8 * 1024
 
@@ -2395,6 +2413,22 @@ class PickupRepository(
                     existing.stationNumber == 0 ||
                     parsedStationNumber == 0
 
+            // 无站点提醒遇到多个不同明确站点的同窗候选时存在跨站歧义：保留原记录、不静默猜测归属
+            if (parsedStationNumber == 0) {
+                val explicitStationsInWindow = recentCandidates.asSequence()
+                    .filter { existing ->
+                        existing.stationNumber > 0 && when {
+                            !existing.isPickedUp -> withinSevenDaysOfPendingActivity(existing)
+                            existing.isAutoArchived -> withinSevenDaysOfCreated(existing)
+                            else -> withinSevenDaysOfCreated(existing) &&
+                                shouldSkipPickedUpDuplicate(messageTimestamp, existing.pickedUpAt)
+                        }
+                    }
+                    .map { it.stationNumber }
+                    .toSet()
+                if (explicitStationsInWindow.size > 1) return null
+            }
+
             // 1. 真实已核销（isAutoArchived == false）且仍在 60s 复用宽限内：优先阻断防重复入库
             val blockingRealPickedUp = recentCandidates.firstOrNull { existing ->
                 withinSevenDaysOfCreated(existing) &&
@@ -2433,21 +2467,30 @@ class PickupRepository(
             parsedStationNumber: Int,
             messageTimestamp: Long
         ): PickupItemEntity? {
+            fun withinWindow(existing: PickupItemEntity): Boolean = if (!existing.isPickedUp) {
+                val boundedUpdatedAt = existing.updatedAt.coerceIn(
+                    existing.createdAt,
+                    existing.createdAt + MAX_PENDING_REMINDER_CHAIN_MILLIS
+                )
+                messageTimestamp > existing.createdAt - RETENTION_SEVEN_DAYS_MILLIS &&
+                    messageTimestamp < boundedUpdatedAt + RETENTION_SEVEN_DAYS_MILLIS
+            } else {
+                abs(messageTimestamp - existing.createdAt) < RETENTION_SEVEN_DAYS_MILLIS
+            }
+
+            if (parsedStationNumber == 0) {
+                val explicitStationsInWindow = windowCandidates.asSequence()
+                    .filter { it.stationNumber > 0 && withinWindow(it) }
+                    .map { it.stationNumber }
+                    .toSet()
+                if (explicitStationsInWindow.size > 1) return null
+            }
+
             return windowCandidates.firstOrNull { existing ->
-                val withinSevenDays = if (!existing.isPickedUp) {
-                    val boundedUpdatedAt = existing.updatedAt.coerceIn(
-                        existing.createdAt,
-                        existing.createdAt + MAX_PENDING_REMINDER_CHAIN_MILLIS
-                    )
-                    messageTimestamp > existing.createdAt - RETENTION_SEVEN_DAYS_MILLIS &&
-                        messageTimestamp < boundedUpdatedAt + RETENTION_SEVEN_DAYS_MILLIS
-                } else {
-                    abs(messageTimestamp - existing.createdAt) < RETENTION_SEVEN_DAYS_MILLIS
-                }
                 val stationMatches = existing.stationNumber == parsedStationNumber ||
                     existing.stationNumber == 0 ||
                     parsedStationNumber == 0
-                withinSevenDays && stationMatches
+                withinWindow(existing) && stationMatches
             }
         }
 
