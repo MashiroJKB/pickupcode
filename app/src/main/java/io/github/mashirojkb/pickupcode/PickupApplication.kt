@@ -79,7 +79,7 @@ class PickupApplication : Application() {
         )
     }
 
-    private suspend fun syncPeripheralStatesSafe() {
+    internal suspend fun syncPeripheralStatesSafe() {
         runCatching {
             io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(applicationContext)
         }
@@ -179,7 +179,9 @@ class PickupApplication : Application() {
     }
 
     private fun isTrackedForegroundActivity(activity: Activity): Boolean {
-        return activity !is ScreenCaptureOcrActivity && activity !is WidgetLaunchBridgeActivity
+        return activity !is ScreenCaptureOcrActivity &&
+            activity !is ProcessTextPickupActivity &&
+            activity !is WidgetLaunchBridgeActivity
     }
 
     override fun onCreate() {

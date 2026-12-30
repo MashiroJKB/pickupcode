@@ -132,6 +132,26 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- 系统长按划词「提取取件码」透明无感中转页（零额外权限、原地入库不切走当前 App） -->
+        <activity
+            android:name=".ProcessTextPickupActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/process_text_extract_pickup_code"
+            android:noHistory="true"
+            android:theme="@style/Theme.PickupCode.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <activity

@@ -587,22 +587,10 @@ class PickupViewModel(
     private fun formatNoNewIngestFeedback(
         report: PickupRepository.IngestMessageReport,
         isScreenshot: Boolean
-    ): String {
-        val recognized = report.recognizedCount
-        if (recognized <= 0) {
-            return if (isScreenshot) "未在截图中识别到有效取件码" else "未识别到有效取件码"
-        }
-        return when {
-            report.existingPendingCount > 0 && report.skippedPickedUpOrDismissedCount > 0 ->
-                "已识别 $recognized 个取件码，均已在待取或已取记录中"
-            report.existingPendingCount > 0 ->
-                "已识别 $recognized 个取件码，均已在待取列表中"
-            report.skippedPickedUpOrDismissedCount > 0 ->
-                "已识别 $recognized 个取件码，均已标记已取或已删除"
-            else ->
-                if (isScreenshot) "未在截图中识别到新的有效取件码" else "未识别到新的有效取件码"
-        }
-    }
+    ): String = io.github.mashirojkb.pickupcode.util.SharedTextExtractor.formatIngestFeedback(
+        report = report,
+        isScreenshot = isScreenshot
+    )
 
     fun pasteAndParseSms(
         rawText: String,
@@ -615,10 +603,37 @@ class PickupViewModel(
                 senderOrPackage = "clipboard",
                 preferredStationNumber = preferredStationNumber
             )
-            if (report.addedOrUpdatedCount > 0) {
-                showToast("智能解析成功：提取 ${report.addedOrUpdatedCount} 个取件码")
-            } else {
-                showToast(formatNoNewIngestFeedback(report, isScreenshot = false))
+            showToast(formatNoNewIngestFeedback(report, isScreenshot = false))
+        }
+    }
+
+    /**
+     * 处理从其他 App 通过系统「分享文本」发来的短信/文本：
+     * - 若为规则口令直接导入；
+     * - 否则直接解析入库并弹 Toast；若完全未识别出有效取件码，则回调打开「粘贴短信」弹窗并预填原文。
+     */
+    fun ingestSharedText(
+        rawText: String,
+        onNeedManualEdit: (String) -> Unit = {}
+    ) {
+        val cleaned = rawText.trim()
+        if (cleaned.isEmpty()) {
+            showToast("未识别到有效取件码")
+            return
+        }
+        if (io.github.mashirojkb.pickupcode.util.SharedTextExtractor.isRuleTokenText(cleaned)) {
+            importStationRulesFromText(cleaned)
+            return
+        }
+        launchWriteGuarded {
+            val report = repository.ingestRawMessageReport(
+                rawText = cleaned,
+                source = PickupItemEntity.SOURCE_MANUAL,
+                senderOrPackage = "shared_text"
+            )
+            showToast(formatNoNewIngestFeedback(report, isScreenshot = false))
+            if (report.addedOrUpdatedCount == 0 && report.recognizedCount == 0) {
+                onNeedManualEdit(cleaned)
             }
         }
     }

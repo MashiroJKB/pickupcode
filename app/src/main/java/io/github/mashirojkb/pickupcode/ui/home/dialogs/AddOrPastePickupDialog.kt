@@ -158,6 +158,8 @@ import java.util.Locale
 fun AddOrPastePickupDialog(
     stationRules: List<StationRule>,
     initialStationNumber: Int? = null,
+    initialTabIndex: Int = 0,
+    initialPasteText: String = "",
     isSubLocationEnabledForStation: (Int) -> Boolean = { false },
     remarkPresets: List<String> = emptyList(),
     onRemoveRemarkPreset: (String) -> Unit = {},
@@ -173,15 +175,18 @@ fun AddOrPastePickupDialog(
     val haptic = LocalHapticFeedback.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-    // 默认 tabIndex = 0 即「手动输入」
-    var tabIndex by remember { mutableIntStateOf(0) }
+    val maxTabIndex = if (supportsScreenshotOcr) 2 else 1
+    // 默认 tabIndex = 0 即「手动输入」，支持外部指定直达「粘贴短信」并预填分享原文
+    var tabIndex by remember(initialTabIndex, maxTabIndex) {
+        mutableIntStateOf(initialTabIndex.coerceIn(0, maxTabIndex))
+    }
     var manualCode by remember { mutableStateOf("") }
     var manualStation by remember(initialStationNumber, stationRules) {
         mutableIntStateOf(initialStationNumber ?: stationRules.firstOrNull()?.stationNumber ?: 0)
     }
     var manualSubLocation by remember { mutableStateOf("") }
     var manualProduct by remember { mutableStateOf("") }
-    var rawSmsInput by remember { mutableStateOf("") }
+    var rawSmsInput by remember(initialPasteText) { mutableStateOf(initialPasteText) }
 
     LaunchedEffect(tabIndex) {
         if (tabIndex == 2) {

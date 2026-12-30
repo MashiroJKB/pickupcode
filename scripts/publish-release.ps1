@@ -336,6 +336,13 @@ try {
             Compress-Archive -Path $rootFullApk -DestinationPath $rootFullZip -Force
             Compress-Archive -Path $rootLiteApk -DestinationPath $rootLiteZip -Force
         }
+    } elseif (-not $DryRun) {
+        if ((Test-Path $rootFullApk) -and ((-not (Test-Path $rootFullZip)) -or ((Get-Item $rootFullZip).LastWriteTimeUtc -lt (Get-Item $rootFullApk).LastWriteTimeUtc))) {
+            Compress-Archive -Path $rootFullApk -DestinationPath $rootFullZip -Force
+        }
+        if ((Test-Path $rootLiteApk) -and ((-not (Test-Path $rootLiteZip)) -or ((Get-Item $rootLiteZip).LastWriteTimeUtc -lt (Get-Item $rootLiteApk).LastWriteTimeUtc))) {
+            Compress-Archive -Path $rootLiteApk -DestinationPath $rootLiteZip -Force
+        }
     }
 
     # 6. 最终发布包全量校验（证书、合并清单零 INTERNET 权限、版本号、渠道区分）

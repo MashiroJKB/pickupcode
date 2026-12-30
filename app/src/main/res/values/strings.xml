@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">取件码</string>
+    <string name="process_text_extract_pickup_code">提取取件码</string>
     <string name="qs_tile_screenshot_ocr">截屏识别取件码</string>
     <string name="qs_tile_album_ocr">相册导入取件码</string>
     <string name="notification_listener_label">取件码（通知取件码识别）</string>

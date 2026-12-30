@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PickupCode</string>
+    <string name="process_text_extract_pickup_code">Extract Pickup Code</string>
     <string name="qs_tile_screenshot_ocr">Screenshot OCR</string>
     <string name="qs_tile_album_ocr">Import from Photos</string>
     <string name="notification_listener_label">PickupCode (Notification Parser)</string>

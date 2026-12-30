@@ -184,6 +184,8 @@ class MainActivity : ComponentActivity() {
     private var sharedImageUri by mutableStateOf<Uri?>(null)
     private var sharedImageTempFilePath by mutableStateOf<String?>(null)
     private var sharedImageSignal by mutableIntStateOf(0)
+    private var sharedTextContent by mutableStateOf<String?>(null)
+    private var sharedTextSignal by mutableIntStateOf(0)
     private var shortcutActionPending by mutableStateOf<String?>(null)
     private var shortcutPlatformPending by mutableStateOf<String?>(null)
     private var shortcutSignal by mutableIntStateOf(0)
@@ -193,6 +195,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         enableHighRefreshRate()
         dispatchIncomingSharedImage(intent)
+        dispatchIncomingSharedText(intent)
         dispatchIncomingShortcut(intent)
 
         setContent {
@@ -226,6 +229,11 @@ class MainActivity : ComponentActivity() {
                         sharedImageUri = null
                         sharedImageTempFilePath = null
                     },
+                    sharedTextContent = sharedTextContent,
+                    sharedTextSignal = sharedTextSignal,
+                    onConsumeSharedText = {
+                        sharedTextContent = null
+                    },
                     shortcutAction = shortcutActionPending,
                     shortcutPlatformType = shortcutPlatformPending,
                     shortcutSignal = shortcutSignal,
@@ -243,6 +251,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         openHomeSignal++
         dispatchIncomingSharedImage(intent)
+        dispatchIncomingSharedText(intent)
         dispatchIncomingShortcut(intent)
     }
 
@@ -283,6 +292,16 @@ class MainActivity : ComponentActivity() {
         sharedImageSignal++
         incomingIntent?.removeExtra(Intent.EXTRA_STREAM)
         incomingIntent?.removeExtra(ScreenCaptureProjectionService.EXTRA_TEMP_CAPTURE_TOKEN)
+    }
+
+    private fun dispatchIncomingSharedText(incomingIntent: Intent?) {
+        val text = io.github.mashirojkb.pickupcode.util.SharedTextExtractor
+            .extractFromSendIntent(this, incomingIntent)
+            ?: return
+        sharedTextContent = text
+        sharedTextSignal++
+        incomingIntent?.removeExtra(Intent.EXTRA_TEXT)
+        incomingIntent?.removeExtra(Intent.EXTRA_SUBJECT)
     }
 
     private fun extractSharedImageUri(incomingIntent: Intent?): Uri? {
@@ -362,6 +381,9 @@ fun PickupMainApp(
     sharedImageTempFilePath: String? = null,
     sharedImageSignal: Int = 0,
     onConsumeSharedImage: () -> Unit = {},
+    sharedTextContent: String? = null,
+    sharedTextSignal: Int = 0,
+    onConsumeSharedText: () -> Unit = {},
     shortcutAction: String? = null,
     shortcutPlatformType: String? = null,
     shortcutSignal: Int = 0,
@@ -491,8 +513,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.11" }
-        }.getOrDefault("4.0.11")
+            info.versionName.orEmpty().ifBlank { "4.0.12" }
+        }.getOrDefault("4.0.12")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -631,6 +653,8 @@ fun PickupMainApp(
     }
     var showAddOrPasteDialog by remember { mutableStateOf(false) }
     var quickAddTargetStation by remember { mutableStateOf<Int?>(null) }
+    var addDialogInitialTab by remember { mutableIntStateOf(0) }
+    var addDialogInitialPasteText by remember { mutableStateOf("") }
     var pendingOcrTargetStation by remember { mutableStateOf<Int?>(null) }
     var showStationCountSetupDialog by remember { mutableStateOf(false) }
     var pendingBackupRestorePreview by remember {
@@ -800,6 +824,21 @@ fun PickupMainApp(
                 maybeDeleteScreenshotAfterOcr(uri)
             }
         }
+    }
+
+    LaunchedEffect(sharedTextSignal, sharedTextContent) {
+        val text = sharedTextContent ?: return@LaunchedEffect
+        onConsumeSharedText()
+        if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
+        viewModel.ingestSharedText(
+            rawText = text,
+            onNeedManualEdit = { fallbackText ->
+                quickAddTargetStation = null
+                addDialogInitialTab = 1
+                addDialogInitialPasteText = fallbackText
+                showAddOrPasteDialog = true
+            }
+        )
     }
     var showPickedUpHistoryDialog by remember { mutableStateOf(false) }
 
@@ -2155,6 +2194,8 @@ fun PickupMainApp(
         AddOrPastePickupDialog(
             stationRules = settings.stationRules,
             initialStationNumber = quickAddTargetStation,
+            initialTabIndex = addDialogInitialTab,
+            initialPasteText = addDialogInitialPasteText,
             isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
             remarkPresets = settings.remarkPresets,
             onRemoveRemarkPreset = viewModel::removeRemarkPreset,
@@ -2164,6 +2205,8 @@ fun PickupMainApp(
                 if (!isRecognizingScreenshot) {
                     showAddOrPasteDialog = false
                     quickAddTargetStation = null
+                    addDialogInitialTab = 0
+                    addDialogInitialPasteText = ""
                 }
             },
             onPasteParse = { rawText, preferredStation ->
