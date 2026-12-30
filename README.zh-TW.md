@@ -42,7 +42,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/zh-TW/cover.png?v=4" alt="取件碼 PickupCode 封面預覽" width="100%" />
+  <img src="docs/screenshots/zh-TW/cover.png?v=5" alt="取件碼 PickupCode 封面預覽" width="100%" />
 </p>
 
 平時網購，取件碼常散落在簡訊、App 通知與各家物流頁面裡，走到貨架前打開官方用戶端還得先看開屏廣告。**「取件碼」只專心管取件碼**。支援自訂校園、社區或商辦大樓的快遞房規則，在本機彙整簡訊、通知與離線截圖裡的取件碼，透過桌面小工具一眼看碼核銷，不接入任何廣告或統計 SDK。
@@ -85,7 +85,7 @@
 </details>
 
 <p align="center">
-  <img src="docs/screenshots/zh-TW/home-light-dark.png?v=4" alt="首頁主介面淺色與深色模式對比" width="92%" />
+  <img src="docs/screenshots/zh-TW/home-light-dark.png?v=5" alt="首頁主介面淺色與深色模式對比" width="92%" />
 </p>
 
 ### 2. 7 款固定尺寸桌面小工具
@@ -107,7 +107,7 @@
 - **下拉控制中心雙快捷磁磚（Quick Settings Tiles）**：提供「**截圖辨識取件碼**」與「**相簿匯入取件碼**」兩枚控制中心捷徑，採用專屬無頂缺口 + 左立面「34」條碼單色快遞盒圖示。
 
 <p align="center">
-  <img src="docs/screenshots/zh-TW/shortcuts.png?v=4" alt="18 路平台捷徑入口與外觀版面設定" width="92%" />
+  <img src="docs/screenshots/zh-TW/shortcuts.png?v=5" alt="18 路平台捷徑入口與外觀版面設定" width="92%" />
 </p>
 
 ### 4. 63 款藝術大師純向量圖示與每日輪換
@@ -116,7 +116,7 @@
 - 支援開啟「**每日隨機輪換**」，每天首次開啟自動更換一款不重複的新大師圖示（零背景常駐）。
 
 <p align="center">
-  <img src="docs/screenshots/zh-TW/app-icons.png?v=4" alt="63 款藝術大師純向量應用程式圖示全覽" width="100%" />
+  <img src="docs/screenshots/zh-TW/app-icons.png?v=5" alt="63 款藝術大師純向量應用程式圖示全覽" width="100%" />
 </p>
 
 ### 5. Android 16 動態島 / 即時動態通知、營業打烊提醒與背景保活

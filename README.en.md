@@ -42,7 +42,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/en/cover.png?v=4" alt="PickupCode Preview" width="100%" />
+  <img src="docs/screenshots/en/cover.png?v=5" alt="PickupCode Preview" width="100%" />
 </p>
 
 Parcel pickup codes are scattered across SMS messages, courier notifications, and shopping apps — and opening official courier apps at the pickup counter means sitting through splash ads. **PickupCode does one job cleanly**: it aggregates pickup codes from SMS, notifications, and offline screenshots locally on your device, groups them by customizable pickup stations (campus, residential, or office), and lets you check them off right from your home screen with zero ads or trackers.
@@ -85,7 +85,7 @@ Parcel pickup codes are scattered across SMS messages, courier notifications, an
 </details>
 
 <p align="center">
-  <img src="docs/screenshots/en/home-light-dark.png?v=4" alt="Light and Dark Home Screen" width="92%" />
+  <img src="docs/screenshots/en/home-light-dark.png?v=5" alt="Light and Dark Home Screen" width="92%" />
 </p>
 
 ### 2. 7 Fixed-Size Home Screen Widgets
@@ -107,7 +107,7 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 - **Dual Quick Settings Tiles**: Pull down your notification shade for **Screenshot OCR** (one-shot capture & scan) and **Import from Photos**, styled with a custom monochrome parcel-box icon featuring the hidden `"34"` ITF-25 barcode easter egg.
 
 <p align="center">
-  <img src="docs/screenshots/en/shortcuts.png?v=4" alt="18 Quick Shortcuts and Appearance Settings" width="92%" />
+  <img src="docs/screenshots/en/shortcuts.png?v=5" alt="18 Quick Shortcuts and Appearance Settings" width="92%" />
 </p>
 
 ### 4. 63 Pure-Vector Artist App Icons & Daily Rotation
@@ -116,7 +116,7 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 - Optional **Daily Random Rotation** switches to a fresh icon on your first launch each day with zero background service overhead.
 
 <p align="center">
-  <img src="docs/screenshots/en/app-icons.png?v=4" alt="63 Pure-Vector Artist App Icons" width="100%" />
+  <img src="docs/screenshots/en/app-icons.png?v=5" alt="63 Pure-Vector Artist App Icons" width="100%" />
 </p>
 
 ### 5. Android 16 Live Updates, Closing-Time Alerts & Lightweight Keep-Alive

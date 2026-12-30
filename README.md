@@ -42,7 +42,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/cover.png?v=4" alt="取件码 PickupCode 封面预览" width="100%" />
+  <img src="docs/screenshots/cover.png?v=5" alt="取件码 PickupCode 封面预览" width="100%" />
 </p>
 
 平时买快递，取件码散落在短信、App 通知和各家物流页里，走到货架前打开官方客户端还得先看开屏广告。**「取件码」只管取件码**。支持自定义校园、小区或写字楼的快递房规则，在本地汇总短信、通知和离线截图里的取件码，用桌面小组件一眼看码核销，不接入广告或统计 SDK。
@@ -85,7 +85,7 @@
 </details>
 
 <p align="center">
-  <img src="docs/screenshots/home-light-dark.png?v=4" alt="首页主界面浅色与深色模式对比" width="92%" />
+  <img src="docs/screenshots/home-light-dark.png?v=5" alt="首页主界面浅色与深色模式对比" width="92%" />
 </p>
 
 ### 2. 7 款固定尺寸桌面小组件
@@ -107,7 +107,7 @@
 - **下拉控制中心双快捷磁贴（Quick Settings Tiles）**：提供「**截屏识别取件码**」与「**相册导入取件码**」两枚控制中心快捷方式，采用专属无顶缺口 + 左立面「34」条形码单色快递盒图标。
 
 <p align="center">
-  <img src="docs/screenshots/shortcuts.png?v=4" alt="18 路平台快捷入口与外观布局设置" width="92%" />
+  <img src="docs/screenshots/shortcuts.png?v=5" alt="18 路平台快捷入口与外观布局设置" width="92%" />
 </p>
 
 ### 4. 63 款艺术大师纯矢量图标与每日轮换
@@ -116,7 +116,7 @@
 - 支持开启「**每日随机轮换**」，每天首次打开自动换一款不重复的新大师图标（零后台常驻）。
 
 <p align="center">
-  <img src="docs/screenshots/app-icons.png?v=4" alt="63 款艺术大师纯矢量应用图标全览" width="100%" />
+  <img src="docs/screenshots/app-icons.png?v=5" alt="63 款艺术大师纯矢量应用图标全览" width="100%" />
 </p>
 
 ### 5. Android 16 灵动岛 / 实况通知、营业打烊提醒与后台防杀
