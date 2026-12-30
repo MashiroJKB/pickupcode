@@ -150,7 +150,7 @@ fun NotificationsSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -197,18 +197,13 @@ fun NotificationsSettingsScreen(
                             exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130))
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 11.dp)
+                                        .padding(horizontal = 16.dp, vertical = 12.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         AppleSettingsIconBadge(
                                             icon = AppIcons.Tune,
                                             containerColor = blueAccent
@@ -222,7 +217,7 @@ fun NotificationsSettingsScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Spacer(modifier = Modifier.height(10.dp))
                                     LiquidSegmentedControl(
                                         options = LiveUpdateMode.entries.map { it.displayName },
                                         selectedIndex = LiveUpdateMode.entries.indexOf(settings.liveUpdateMode).coerceAtLeast(0),
@@ -231,8 +226,7 @@ fun NotificationsSettingsScreen(
                                             onSelectLiveUpdateMode(LiveUpdateMode.entries[idx])
                                         },
                                         accentColor = blueAccent,
-                                        height = 34.dp,
-                                        modifier = Modifier.width(180.dp)
+                                        height = 38.dp
                                     )
                                 }
 
@@ -242,7 +236,7 @@ fun NotificationsSettingsScreen(
                                     exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
                                 ) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -339,7 +333,7 @@ fun NotificationsSettingsScreen(
                                     }
                                 }
 
-                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -399,7 +393,7 @@ fun NotificationsSettingsScreen(
                                     )
                                 ) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                         SettingsStandardActionRow(
                                             icon = if (isLockscreenChannelRestricted) AppIcons.WarningAmber else AppIcons.Tune,
                                             badgeColor = if (isLockscreenChannelRestricted) statusAmber else slateAccent,
@@ -414,7 +408,7 @@ fun NotificationsSettingsScreen(
                                     }
                                 }
 
-                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                 SettingsStandardActionRow(
                                     icon = AppIcons.Info,
                                     badgeColor = if (liveUpdateRomStatus.isNativeIslandSupported) statusGreen else slateAccent,
@@ -452,7 +446,7 @@ fun NotificationsSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -524,7 +518,7 @@ fun NotificationsSettingsScreen(
                             )
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                 SettingsStandardActionRow(
                                     icon = AppIcons.Tune,
                                     badgeColor = statusAmber,
@@ -535,7 +529,7 @@ fun NotificationsSettingsScreen(
                                     onClick = { showClosingLeadWheelDialog = true }
                                 )
 
-                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                 val monday = settings.globalBusinessHours.scheduleFor(java.time.DayOfWeek.MONDAY)
                                 val hoursSummary = "${PickupLiveUpdateManager.formatMinuteOfDay(monday.openMinute)}～${PickupLiveUpdateManager.formatMinuteOfDay(monday.closeMinute)}"
                                 SettingsStandardActionRow(
@@ -548,7 +542,7 @@ fun NotificationsSettingsScreen(
                                     onClick = { showGlobalBusinessHoursDialog = true }
                                 )
 
-                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -620,7 +614,7 @@ fun NotificationsSettingsScreen(
                                         label = "per_station_hours_arrow_rot"
                                     )
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -697,7 +691,7 @@ fun NotificationsSettingsScreen(
                                                         "跟随全局"
                                                     }
                                                     val accent = stationAccentColor(rule.stationNumber, isDark)
-                                                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                                     Row(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -774,7 +768,7 @@ fun NotificationsSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -821,7 +815,7 @@ fun NotificationsSettingsScreen(
                             exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                 SettingsStandardActionRow(
                                     icon = AppIcons.Tune,
                                     badgeColor = redAccent,

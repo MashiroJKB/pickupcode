@@ -106,8 +106,12 @@ object PickupMessageParser {
 
     // ===== 干扰数字掩码正则（6 类负向数字拦截） =====
 
-    private val TIME_RANGE_REGEX = Regex("""(?<![A-Za-z0-9-])\d{1,2}:\d{2}(?:\s*[-~至到]\s*\d{1,2}:\d{2})?(?!\d)""")
-    private val DATE_REGEX = Regex("""(?<![A-Za-z0-9-])(?:20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?|\d{1,2}月\d{1,2}日|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01]))(?!\d)""")
+    // 完整日期+时间（优先于 TIME_RANGE_REGEX / DATE_REGEX 执行，覆盖带秒与 OCR 丢空格黏连如 2026-11-0711:24:52 / 11-0711:24）
+    private val DATE_TIME_REGEX = Regex(
+        """(?<![A-Za-z0-9-])(?:(?:20\d{2}[-/.年](?:0?[1-9]|1[0-2])[-/.月](?:0?[1-9]|[12]\d|3[01])日?|(?:0?[1-9]|1[0-2])[-/.月](?:0?[1-9]|[12]\d|3[01])日?)\s*(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)(?!\d)"""
+    )
+    private val TIME_RANGE_REGEX = Regex("""(?<![A-Za-z0-9-])\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-~至到]\s*\d{1,2}:\d{2}(?::\d{2})?)?(?!\d)""")
+    private val DATE_REGEX = Regex("""(?<![A-Za-z0-9-])(?:20\d{2}[-/.年](?:0?[1-9]|1[0-2])[-/.月](?:0?[1-9]|[12]\d|3[01])日?|\d{1,2}月\d{1,2}日|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01]))(?!\d)""")
     private val PRIVACY_EXT_PHONE_REGEX = Regex("""(?<![A-Za-z0-9-])(?:\+?86[-\s]?)?1[3-9]\d{9}[-转#]\d{2,6}(?![A-Za-z0-9-])""")
     private val PRIVACY_SHORT_EXT_REGEX = Regex("""(?:分机号?|分机|转接|转|#)\s*[:：]?\s*\d{3,6}(?![A-Za-z0-9-])""")
     private val MASKED_PHONE_REGEX = Regex("""(?<![A-Za-z0-9-])(?:\+?86[-\s]?)?1[3-9]\d[\*＊]{2,6}\d{2,4}(?![A-Za-z0-9-])""")
@@ -136,7 +140,10 @@ object PickupMessageParser {
     private val ADDRESS_HYPHEN_PREFIX_REGEX = Regex(
         """(?:地址\s*[:：]?\s*[\u4e00-\u9fa5]{0,12}|(?:路|街|巷|弄|道|小区|花园|家园|公寓|大厦|广场|商城|市场|商业街|步行街|苑|园|村|期|栋|幢|座|号楼|单元|门面|底商|商铺|铺面|南门|北门|东门|西门|门口|旁边|对面|楼下|院内)[\u4e00-\u9fa5]{0,4})\s*([A-Za-z]?\d{1,4}(?:-\d{1,4}){1,2})(?![A-Za-z0-9-])"""
     )
-    private val ISO_DATE_TOKEN_REGEX = Regex("""^20[2-3]\d-\d{1,2}-\d{1,2}$""")
+    // 拦截标准 ISO 日期（2026-11-07）及 OCR 丢空格导致日期与小时/时分黏连的伪三段码（2026-11-0711 / 2026-11-071124）
+    private val ISO_DATE_TOKEN_REGEX = Regex(
+        """^20[2-3]\d-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])(?:(?:[01]\d|2[0-3])(?:[0-5]\d)?)?$"""
+    )
 
     // 中文数字柜号/货架号归一（一~二十 + 号柜/格/机/货架/房/驿站）
     private val CHINESE_CABINET_NUM_REGEX = Regex(
@@ -1550,6 +1557,7 @@ object PickupMessageParser {
         }
 
         sanitized = PickupRulesRegistry.WAYBILL_NUMBER_REGEX.replace(sanitized, " ")
+        sanitized = DATE_TIME_REGEX.replace(sanitized, " ")
         sanitized = TIME_RANGE_REGEX.replace(sanitized, " ")
         sanitized = DATE_REGEX.replace(sanitized, " ")
         sanitized = PRIVACY_EXT_PHONE_REGEX.replace(sanitized, " ")
@@ -1700,6 +1708,7 @@ object PickupMessageParser {
         for (excluded in excludedCodeTokens) {
             sanitized = maskLiteralSafely(sanitized, excluded)
         }
+        sanitized = DATE_TIME_REGEX.replace(sanitized, " ")
         sanitized = TIME_RANGE_REGEX.replace(sanitized, " ")
         sanitized = DATE_REGEX.replace(sanitized, " ")
         sanitized = PHONE_REGEX.replace(sanitized, " ")

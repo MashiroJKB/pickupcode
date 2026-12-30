@@ -147,7 +147,7 @@ fun CustomSubLocationRulesDialog(
                         )
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                    shape = AppleCorners.InnerCardShape,
                     modifier = Modifier.weight(1f)
                 )
                 val canAdd = patternInput.trim().isNotEmpty()

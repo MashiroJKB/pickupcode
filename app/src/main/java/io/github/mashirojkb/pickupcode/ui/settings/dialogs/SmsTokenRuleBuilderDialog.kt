@@ -229,7 +229,7 @@ fun SmsTokenRuleBuilderDialog(
                     placeholder = { Text("粘贴任意快递短信，点选下方词块建规则") },
                     minLines = 3,
                     maxLines = 4,
-                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                    shape = AppleCorners.InnerCardShape,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -406,7 +406,7 @@ fun SmsTokenRuleBuilderDialog(
                                     )
                                 },
                                 singleLine = true,
-                                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                                shape = AppleCorners.InnerCardShape,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }

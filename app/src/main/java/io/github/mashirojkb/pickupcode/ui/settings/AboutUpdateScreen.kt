@@ -75,7 +75,7 @@ fun AboutUpdateScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsActionRow(
                             icon = AppIcons.SystemUpdateAlt,
@@ -136,7 +136,7 @@ fun AboutUpdateScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsActionRow(
                             icon = AppIcons.Feedback,
@@ -180,7 +180,7 @@ fun AboutUpdateScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsActionRow(
                             icon = AppIcons.Code,
@@ -235,7 +235,7 @@ fun AboutUpdateScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {

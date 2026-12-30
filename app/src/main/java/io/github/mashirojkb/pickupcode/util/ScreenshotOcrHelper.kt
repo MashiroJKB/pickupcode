@@ -70,7 +70,10 @@ object ScreenshotOcrHelper {
         """(?<![0-9A-Za-z-])(?:\d{4,8}|[A-Za-z]\d{2,}-\d{3,})(?![0-9A-Za-z-])"""
     )
     private val RESCUE_CODE_HINT_REGEX = Regex(
-        """(?:取件码|件码|提货码|取货码|领取码|自提码|货架码|\d{1,3}-\d{1,2}-)"""
+        """(?:取件码|件码|提货码|取货码|领取码|自提码|货架码|(?<![0-9A-Za-z-])\d{1,3}-\d{1,2}-)"""
+    )
+    private val ISO_DATE_IN_BLOCK_REGEX = Regex(
+        """(?<![0-9A-Za-z-])20[2-3]\d-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])"""
     )
 
     internal fun extractCompleteHyphenCodes(text: String): List<String> =
@@ -79,15 +82,17 @@ object ScreenshotOcrHelper {
     /**
      * 判断主通道 OCR 文本块是否属于「疑似取件码但尚未读全」的残缺块：
      * - 正常已完整识别出取件码的块直接返回 false，确保主路径零额外推理开销；
+     * - 排除纯日期时间块（如 2026-11-07 11:24:52），避免无意义补扫；
      * - 仅当含取件码关键词/半截横杠 + 数字，却缺少完整标准码信号时才触发局部补扫。
      */
     internal fun needsSecondaryCodeRescue(text: String): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
-        if (!RESCUE_CODE_HINT_REGEX.containsMatchIn(trimmed)) return false
-        if (!trimmed.any { it.isDigit() }) return false
-        if (extractCompleteHyphenCodes(trimmed).isNotEmpty()) return false
-        if (COMPLETE_NUMERIC_CODE_SIGNAL_REGEX.containsMatchIn(trimmed)) return false
+        val withoutDates = ISO_DATE_IN_BLOCK_REGEX.replace(trimmed, " ")
+        if (!RESCUE_CODE_HINT_REGEX.containsMatchIn(withoutDates)) return false
+        if (!withoutDates.any { it.isDigit() }) return false
+        if (extractCompleteHyphenCodes(withoutDates).isNotEmpty()) return false
+        if (COMPLETE_NUMERIC_CODE_SIGNAL_REGEX.containsMatchIn(withoutDates)) return false
         return true
     }
 

@@ -360,7 +360,7 @@ internal fun AppleSettingsIconBadge(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(28.dp)
+            .size(30.dp)
             .clipAppleIconSquircle()
             .background(containerColor)
     ) {
@@ -368,7 +368,7 @@ internal fun AppleSettingsIconBadge(
             imageVector = icon,
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(17.dp)
         )
     }
 }
@@ -381,7 +381,7 @@ internal fun AppleSettingsIconBadge(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(28.dp)
+            .size(30.dp)
             .clipAppleIconSquircle()
             .background(containerColor)
     ) {
@@ -389,7 +389,7 @@ internal fun AppleSettingsIconBadge(
             painter = androidx.compose.ui.res.painterResource(id = iconRes),
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -489,7 +489,7 @@ internal fun SettingsActionRow(
             }
         }
         if (showDivider) {
-            AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+            AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
         }
     }
 }

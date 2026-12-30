@@ -415,43 +415,26 @@ fun AppIconPickerScreen(
                 // 每日随机轮换开关卡片（仅未搜索时展示于画廊顶部，滚动即自动让出全屏视野）
                 if (searchQuery.isBlank()) {
                     item(key = "daily_random_rotation_card") {
-                        val cardShape = remember { AppleContinuousCornerShape(AppleCorners.OuterCard) }
-                        val cardBg = if (isDark) Color(0xFF1C1C1E) else Color.White
-                        val cardBorder = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(color = cardBg, shape = cardShape)
-                                .border(width = 0.75.dp, color = cardBorder, shape = cardShape)
-                                .clip(cardShape)
+                                .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                                 .settingsRowClick {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleDailyRandom(!dailyRandomEnabled)
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(
-                                            color = Color(0xFF8E5AE8),
-                                            shape = AppleContinuousCornerShape(8.dp)
-                                        )
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Shuffle,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                AppleSettingsIconBadge(
+                                    icon = AppIcons.Shuffle,
+                                    containerColor = Color(0xFF8E5AE8)
+                                )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
                                     text = "每日随机轮换",
@@ -574,7 +557,7 @@ private fun AppIconLivePreviewCard(
 
     Column(
         modifier = modifier
-            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
             .padding(16.dp)
     ) {
         Row(
@@ -589,7 +572,6 @@ private fun AppIconLivePreviewCard(
                 AppIconArtworkThumb(
                     style = target,
                     size = 68.dp,
-                    cornerRadius = 17.dp,
                     isDark = isDark
                 )
             }
@@ -901,7 +883,6 @@ private fun AppIconGalleryTile(
             AppIconArtworkThumb(
                 style = style,
                 size = 54.dp,
-                cornerRadius = 13.5.dp,
                 isDark = isDark
             )
 
@@ -928,7 +909,7 @@ private fun AppIconGalleryTile(
 internal fun AppIconArtworkThumb(
     style: AppIconStyle,
     size: Dp,
-    cornerRadius: Dp,
+    cornerRadius: Dp = size * 0.2237f,
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {

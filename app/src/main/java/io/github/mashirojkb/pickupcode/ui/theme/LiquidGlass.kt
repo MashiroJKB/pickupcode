@@ -253,12 +253,15 @@ fun buildAndroidAppleContinuousRectPath(
  */
 object AppleCorners {
     val OuterCard = 22.dp
-    val InnerCard = 14.dp
-    val SmallElement = 10.dp
+    val SettingsCard = 18.dp
+    val InnerCard = 12.dp
+    val SmallElement = 8.dp
     val MicroElement = 7.dp
     val Pill = 999.dp
+    val SettingsDividerIndent = 58.dp
 
     val OuterCardShape: Shape = AppleContinuousCornerShape(OuterCard)
+    val SettingsCardShape: Shape = AppleContinuousCornerShape(SettingsCard)
     val InnerCardShape: Shape = AppleContinuousCornerShape(InnerCard)
     val SmallElementShape: Shape = AppleContinuousCornerShape(SmallElement)
     val MicroElementShape: Shape = AppleContinuousCornerShape(MicroElement)
@@ -266,6 +269,7 @@ object AppleCorners {
 
     fun shapeFor(cornerRadius: Dp): Shape = when (cornerRadius) {
         OuterCard -> OuterCardShape
+        SettingsCard -> SettingsCardShape
         InnerCard -> InnerCardShape
         SmallElement -> SmallElementShape
         MicroElement -> MicroElementShape
@@ -338,7 +342,7 @@ fun Modifier.groupedReorderCardRow(
     isLast: Boolean,
     isDragging: Boolean,
     dragAccentBorder: Color = Color.Transparent,
-    cornerRadius: Dp = AppleCorners.OuterCard
+    cornerRadius: Dp = AppleCorners.SettingsCard
 ): Modifier {
     val isDark = isSystemInDarkTheme()
     val reducedMotion = rememberReducedMotionEnabled()

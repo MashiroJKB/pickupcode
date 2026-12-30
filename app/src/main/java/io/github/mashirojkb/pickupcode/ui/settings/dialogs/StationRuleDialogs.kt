@@ -200,7 +200,7 @@ fun EditStationRuleDialog(
                 onValueChange = { displayName = it.take(18) },
                 label = { Text("快递房显示名称") },
                 singleLine = true,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -255,7 +255,7 @@ fun EditStationRuleDialog(
                         }
                     }
                 },
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -524,7 +524,7 @@ fun AddNewStationDialog(
                 onValueChange = { displayName = it.take(18) },
                 label = { Text("快递房名称") },
                 singleLine = true,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -536,7 +536,7 @@ fun AddNewStationDialog(
                 label = { Text("匹配关键词（留空使用默认）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 placeholder = { Text("多个词用空格或逗号分隔", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -766,7 +766,7 @@ fun ImportStationRulesDialog(
                 placeholder = { Text("在此粘贴【取件码识别规则】口令...") },
                 minLines = 4,
                 maxLines = 6,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -891,7 +891,7 @@ fun ExcludedCodeTokensDialog(
                     onValueChange = { if (it.length <= 32) inputToken = it },
                     placeholder = { Text("输入门牌或编号，如 24-101", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
-                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                    shape = AppleCorners.InnerCardShape,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -1106,7 +1106,7 @@ fun RuleMatchTestDialog(
                 placeholder = { Text("粘贴任意快递短信，实时测试取件码提取与快递房归类...") },
                 minLines = 3,
                 maxLines = 5,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1495,7 +1495,7 @@ fun SplitStationRuleDialog(
                 onValueChange = { newStationName = it.take(18) },
                 label = { Text("新快递房名称（留空取首个关键词）") },
                 singleLine = true,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -1507,7 +1507,7 @@ fun SplitStationRuleDialog(
                 label = { Text("新快递房差异化关键词") },
                 placeholder = { Text("多个词用空格或逗号分隔") },
                 singleLine = true,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
 

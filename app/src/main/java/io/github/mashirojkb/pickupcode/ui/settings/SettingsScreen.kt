@@ -96,40 +96,14 @@ fun SettingsScreen(
             }
         }
 
-        // 组 1：核心外观、快捷组件与识别规则
+        // 组 1：核心功能（识别与规则 / 通知 / 权限）
         item(key = "settings_group_core") {
             Column(
                 modifier = Modifier
                     .animateItem()
                     .fillMaxWidth()
-                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
             ) {
-                SettingsActionRow(
-                    icon = AppIcons.Palette,
-                    iconColor = Color(0xFFCC8E55),
-                    title = SettingsSubPage.APPEARANCE.title,
-                    subtitle = null,
-                    trailingText = null,
-                    isExternalLink = false,
-                    showDivider = true,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenSubPage(SettingsSubPage.APPEARANCE)
-                    }
-                )
-                SettingsActionRow(
-                    icon = AppIcons.Widgets,
-                    iconColor = tealAccent,
-                    title = SettingsSubPage.SHORTCUTS_WIDGETS.title,
-                    subtitle = null,
-                    trailingText = null,
-                    isExternalLink = false,
-                    showDivider = true,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenSubPage(SettingsSubPage.SHORTCUTS_WIDGETS)
-                    }
-                )
                 SettingsActionRow(
                     icon = AppIcons.Rule,
                     iconColor = blueAccent,
@@ -137,23 +111,12 @@ fun SettingsScreen(
                     subtitle = null,
                     trailingText = null,
                     isExternalLink = false,
-                    showDivider = false,
+                    showDivider = true,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onOpenSubPage(SettingsSubPage.RULES)
                     }
                 )
-            }
-        }
-
-        // 组 2：提醒通知与系统权限
-        item(key = "settings_group_system") {
-            Column(
-                modifier = Modifier
-                    .animateItem()
-                    .fillMaxWidth()
-                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
-            ) {
                 SettingsActionRow(
                     icon = AppIcons.NotificationsActive,
                     iconColor = greenAccent,
@@ -183,13 +146,50 @@ fun SettingsScreen(
             }
         }
 
+        // 组 2：个性外观与快捷扩展（外观与布局 / 快捷入口与组件）
+        item(key = "settings_group_personal") {
+            Column(
+                modifier = Modifier
+                    .animateItem()
+                    .fillMaxWidth()
+                    .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
+            ) {
+                SettingsActionRow(
+                    icon = AppIcons.Palette,
+                    iconColor = Color(0xFFCC8E55),
+                    title = SettingsSubPage.APPEARANCE.title,
+                    subtitle = null,
+                    trailingText = null,
+                    isExternalLink = false,
+                    showDivider = true,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenSubPage(SettingsSubPage.APPEARANCE)
+                    }
+                )
+                SettingsActionRow(
+                    icon = AppIcons.Widgets,
+                    iconColor = tealAccent,
+                    title = SettingsSubPage.SHORTCUTS_WIDGETS.title,
+                    subtitle = null,
+                    trailingText = null,
+                    isExternalLink = false,
+                    showDivider = false,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenSubPage(SettingsSubPage.SHORTCUTS_WIDGETS)
+                    }
+                )
+            }
+        }
+
         // 组 3：数据维护与关于更新
         item(key = "settings_group_about") {
             Column(
                 modifier = Modifier
                     .animateItem()
                     .fillMaxWidth()
-                    .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                    .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
             ) {
                 SettingsActionRow(
                     icon = AppIcons.Storage,

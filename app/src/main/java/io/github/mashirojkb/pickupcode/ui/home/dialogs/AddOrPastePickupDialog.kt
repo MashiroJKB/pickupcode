@@ -97,6 +97,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -173,9 +175,12 @@ fun AddOrPastePickupDialog(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
     val maxTabIndex = if (supportsScreenshotOcr) 2 else 1
+    // 动态记录「手动输入」自然紧凑高度，供「粘贴短信」「截图识别」精确对齐，既无多余留白又零跳动
+    var measuredManualHeightPx by remember { mutableIntStateOf(0) }
     // 默认 tabIndex = 0 即「手动输入」，支持外部指定直达「粘贴短信」并预填分享原文
     var tabIndex by remember(initialTabIndex, maxTabIndex) {
         mutableIntStateOf(initialTabIndex.coerceIn(0, maxTabIndex))
@@ -295,38 +300,42 @@ fun AddOrPastePickupDialog(
                 targetState = tabIndex,
                 transitionSpec = {
                     val forward = targetState > initialState
-                    (slideInHorizontally(
+                    ((slideInHorizontally(
                         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
                         initialOffsetX = { fullWidth -> if (forward) fullWidth / 8 else -fullWidth / 8 }
                     ) + fadeIn(animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing))) togetherWith
                         (slideOutHorizontally(
                             animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
                             targetOffsetX = { fullWidth -> if (forward) -fullWidth / 8 else fullWidth / 8 }
-                        ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)))
+                        ) + fadeOut(animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing))))
+                        .using(SizeTransform(clip = false))
                 },
                 label = "add_dialog_tab_transition"
             ) { currentTab ->
-                val fixedTabModifier = if (currentTab == 0) {
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 276.dp)
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .height(276.dp)
-                }
-                Column(
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    modifier = fixedTabModifier
-                ) {
-                    if (currentTab == 0) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                if (currentTab == 0) {
+                    // 以「手动输入」的自然紧凑高度为基准（底部零多余留白），超长内容时仅在表单区内滚动
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .onSizeChanged { size ->
+                                if (size.height > 0) {
+                                    measuredManualHeightPx = size.height
+                                }
+                            }
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState())
+                        ) {
                             OutlinedTextField(
                                 value = manualCode,
                                 onValueChange = { manualCode = it.take(20) },
                                 label = { Text("取件码") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                                shape = AppleCorners.InnerCardShape,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(10.dp))
@@ -379,7 +388,7 @@ fun AddOrPastePickupDialog(
                                     label = { Text("二级位置 / 柜号（选填）") },
                                     placeholder = { Text("如 2号柜、A区") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                                    shape = AppleCorners.InnerCardShape,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -389,7 +398,7 @@ fun AddOrPastePickupDialog(
                                 onValueChange = { manualProduct = it.take(24) },
                                 label = { Text("商品备注（选填）") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                                shape = AppleCorners.InnerCardShape,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             ProductRemarkPresetStrip(
@@ -457,7 +466,20 @@ fun AddOrPastePickupDialog(
                                 )
                             }
                         }
-                    } else if (currentTab == 1) {
+                    }
+                } else {
+                    val syncedTabHeight = if (measuredManualHeightPx > 0) {
+                        with(density) { measuredManualHeightPx.toDp() }
+                    } else {
+                        292.dp
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(syncedTabHeight)
+                    ) {
+                        if (currentTab == 1) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -481,7 +503,7 @@ fun AddOrPastePickupDialog(
                                 placeholder = {
                                     Text("粘贴快递短信或取件码（如 AB-12）...")
                                 },
-                                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                                shape = AppleCorners.InnerCardShape,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
@@ -654,6 +676,7 @@ fun AddOrPastePickupDialog(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }

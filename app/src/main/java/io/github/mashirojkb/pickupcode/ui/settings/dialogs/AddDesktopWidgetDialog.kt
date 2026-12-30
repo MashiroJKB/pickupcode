@@ -278,7 +278,7 @@ fun AddDesktopWidgetDialog(
                                     modifier = Modifier
                                         .width(96.dp)
                                         .height(60.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(AppleCorners.SmallElementShape)
                                         .background(previewCanvasBg)
                                         .padding(5.dp)
                                 ) {

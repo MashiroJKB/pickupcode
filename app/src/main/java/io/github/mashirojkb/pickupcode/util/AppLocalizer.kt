@@ -230,6 +230,9 @@ object AppLocalizer {
         "指定快递房" to "指定快遞房",
         "全部归入" to "全部歸入",
         "确认添加" to "確認新增",
+        "已全部取消" to "已全部取消",
+        "恢复全部" to "還原全部",
+        "移除此条" to "移除此筆",
         "截屏识别取件码" to "截圖辨識取件碼",
         "相册导入取件码" to "相簿匯入取件碼",
         "正在截屏识别取件码…" to "正在截圖辨識取件碼…",
@@ -324,6 +327,7 @@ object AppLocalizer {
     )
 
     private val TW_PHRASE_REPLACEMENTS: List<Pair<String, String>> = listOf(
+        "确认添加" to "確認新增",
         "灵动岛" to "動態島",
         "实况通知" to "即時動態通知",
         "实况更新" to "即時更新",
@@ -1178,6 +1182,9 @@ object AppLocalizer {
         "指定快递房" to "Assign Station",
         "全部归入" to "Apply to All",
         "确认添加" to "Confirm",
+        "已全部取消" to "All items removed",
+        "恢复全部" to "Restore All",
+        "移除此条" to "Remove item",
         "默认规则" to "Default Rules",
         "自定义规则" to "Custom Rules",
         "输入数量后选择默认规则或自定义规则" to "Enter count, then choose default or custom rules",
@@ -1720,6 +1727,8 @@ object AppLocalizer {
         Regex("""^导出失败：(.+)$""") to { m -> "Export failed: ${translateToEnglish(m.groupValues[1])}" },
         Regex("""^恢复失败：(.+)$""") to { m -> "Restore failed: ${translateToEnglish(m.groupValues[1])}" },
         Regex("""^重试恢复失败：(.+)$""") to { m -> "Retry recovery failed: ${translateToEnglish(m.groupValues[1])}" },
+        Regex("""^确认添加\s*\((\d+)\)$""") to { m -> "Confirm (${m.groupValues[1]})" },
+        Regex("""^恢复\s*\((\d+)\)$""") to { m -> "Restore (${m.groupValues[1]})" },
         Regex("""^操作失败：(.+)$""") to { m -> "Action failed: ${translateToEnglish(m.groupValues[1])}" }
     )
 }

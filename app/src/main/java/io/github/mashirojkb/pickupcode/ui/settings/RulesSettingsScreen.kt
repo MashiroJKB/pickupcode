@@ -51,6 +51,7 @@ import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationBusinessHours
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
+import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.settingsRowClick
@@ -194,7 +195,7 @@ fun RulesSettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                        .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -235,7 +236,7 @@ fun RulesSettingsScreen(
                         )
                     }
 
-                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -277,7 +278,7 @@ fun RulesSettingsScreen(
                     }
 
                     if (ScreenshotOcrHelper.isSupported) {
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -319,7 +320,7 @@ fun RulesSettingsScreen(
                         }
                     }
 
-                    AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -847,7 +848,7 @@ fun RulesSettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                        .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                 ) {
                     Column(
                         modifier = Modifier
@@ -870,60 +871,24 @@ fun RulesSettingsScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(AppleCorners.PillShape)
-                                    .background(
-                                        if (allEnabled) greenAccent.copy(alpha = if (isDark) 0.24f else 0.14f)
-                                        else pillSurface
-                                    )
-                                    .appleBounceClick(pressedScale = 0.96f) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSetSubLocationGlobal(true)
-                                    }
-                                    .padding(vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = "全部开启",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (allEnabled) greenAccent else MaterialTheme.colorScheme.onSurface,
-                                    softWrap = false,
-                                    maxLines = 1
-                                )
-                            }
-
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(AppleCorners.PillShape)
-                                    .background(
-                                        if (allDisabled) blueAccent.copy(alpha = if (isDark) 0.22f else 0.12f)
-                                        else pillSurface
-                                    )
-                                    .appleBounceClick(pressedScale = 0.96f) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSetSubLocationGlobal(false)
-                                    }
-                                    .padding(vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = "全部关闭",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (allDisabled) blueAccent else MaterialTheme.colorScheme.onSurface,
-                                    softWrap = false,
-                                    maxLines = 1
-                                )
-                            }
+                        val subLocOptions = remember { listOf("全部开启", "全部关闭") }
+                        val subLocSelectedIndex = when {
+                            allEnabled -> 0
+                            allDisabled -> 1
+                            else -> -1
                         }
+                        LiquidSegmentedControl(
+                            options = subLocOptions,
+                            selectedIndex = subLocSelectedIndex,
+                            onSelectIndex = { idx ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSetSubLocationGlobal(idx == 0)
+                            },
+                            accentColor = blueAccent,
+                            height = 38.dp
+                        )
                     }
 
                     AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)

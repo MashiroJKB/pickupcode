@@ -125,7 +125,7 @@ fun AppearanceSettingsScreen(
                     modifier = Modifier
                         .animateItem()
                         .fillMaxWidth()
-                        .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                        .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -180,7 +180,7 @@ fun AppearanceSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -222,7 +222,6 @@ fun AppearanceSettingsScreen(
                                 AppIconArtworkThumb(
                                     style = activeAppIconStyle,
                                     size = 30.dp,
-                                    cornerRadius = 7.5.dp,
                                     isDark = isDark
                                 )
                                 Text(
@@ -244,7 +243,19 @@ fun AppearanceSettingsScreen(
                             }
                         }
 
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+
+                        SettingsStandardActionRow(
+                            icon = AppIcons.Public,
+                            badgeColor = blueAccent,
+                            title = "应用语言",
+                            subtitle = null,
+                            trailingText = settings.appLanguage.displayName,
+                            trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = { showLanguagePickerDialog = true }
+                        )
+
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -284,18 +295,6 @@ fun AppearanceSettingsScreen(
                                 }
                             )
                         }
-
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
-
-                        SettingsStandardActionRow(
-                            icon = AppIcons.Public,
-                            badgeColor = blueAccent,
-                            title = "应用语言",
-                            subtitle = null,
-                            trailingText = settings.appLanguage.displayName,
-                            trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            onClick = { showLanguagePickerDialog = true }
-                        )
                     }
                 }
             }
@@ -312,7 +311,7 @@ fun AppearanceSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         Column(
                             modifier = Modifier
@@ -345,7 +344,7 @@ fun AppearanceSettingsScreen(
                             )
                         }
 
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -386,7 +385,7 @@ fun AppearanceSettingsScreen(
                             )
                         }
 
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -427,7 +426,7 @@ fun AppearanceSettingsScreen(
                             )
                         }
 
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -468,7 +467,7 @@ fun AppearanceSettingsScreen(
                             )
                         }
 
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -573,7 +572,8 @@ fun AppearanceSettingsScreen(
                                         .groupedReorderCardRow(
                                             isFirst = index == 0,
                                             isLast = index == localHomeSections.lastIndex,
-                                            isDragging = isDragging
+                                            isDragging = isDragging,
+                                            cornerRadius = AppleCorners.SettingsCard
                                         )
                                         .longPressDraggableHandle(
                                             onDragStarted = {
@@ -607,7 +607,7 @@ fun AppearanceSettingsScreen(
                                     }
                                     if (index < localHomeSections.lastIndex) {
                                         Box(modifier = Modifier.graphicsLayer { alpha = sectionDividerAlpha }) {
-                                            AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                                            AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                         }
                                     }
                                 }

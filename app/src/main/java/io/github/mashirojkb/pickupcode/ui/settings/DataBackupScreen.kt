@@ -108,7 +108,7 @@ fun DataBackupScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsStandardActionRow(
                             icon = AppIcons.CloudUpload,
@@ -119,7 +119,7 @@ fun DataBackupScreen(
                             trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             onClick = onExportBackup
                         )
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                         SettingsStandardActionRow(
                             icon = AppIcons.CloudDownload,
                             badgeColor = greenAccent,
@@ -139,7 +139,7 @@ fun DataBackupScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsStandardActionRow(
                             icon = AppIcons.History,
@@ -163,7 +163,7 @@ fun DataBackupScreen(
                                 }
                             }
                         )
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                         SettingsStandardActionRow(
                             icon = AppIcons.DeleteSweep,
                             badgeColor = redAccent,
@@ -429,7 +429,7 @@ fun DataBackupScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(AppleCorners.InnerCardShape)
                                     .background(groupedSurface)
                                     .clickable { includeDismissedInScan = !includeDismissedInScan }
                                     .padding(horizontal = 14.dp, vertical = 10.dp)

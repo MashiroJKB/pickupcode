@@ -111,7 +111,7 @@ fun PermissionsSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasSmsPermission) {
                             SettingsStandardActionRow(
@@ -127,7 +127,7 @@ fun PermissionsSettingsScreen(
                                     }
                                 }
                             )
-                            AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                            AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                         }
                         SettingsStandardActionRow(
                             icon = AppIcons.Sms,
@@ -138,7 +138,7 @@ fun PermissionsSettingsScreen(
                             trailingColor = if (hasSmsPermission) statusGreenText else blueAccent,
                             onClick = onRequestSmsPermission
                         )
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                         SettingsStandardActionRow(
                             icon = AppIcons.MarkEmailRead,
                             badgeColor = if (hasNotificationAccess) statusGreen else statusAmber,
@@ -148,7 +148,7 @@ fun PermissionsSettingsScreen(
                             trailingColor = if (hasNotificationAccess) statusGreenText else blueAccent,
                             onClick = onRequestNotificationAccess
                         )
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -198,7 +198,7 @@ fun PermissionsSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsStandardActionRow(
                             icon = AppIcons.NotificationsActive,
@@ -209,7 +209,7 @@ fun PermissionsSettingsScreen(
                             trailingColor = if (hasPostNotificationsPermission) statusGreenText else blueAccent,
                             onClick = onRequestPostNotificationsPermission
                         )
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                         SettingsStandardActionRow(
                             icon = AppIcons.Lock,
                             badgeColor = if (isLockscreenDetailsAlwaysShown == true) statusGreen else indigoAccent,
@@ -220,7 +220,7 @@ fun PermissionsSettingsScreen(
                             onClick = { showLockscreenDetailGuideDialog = true }
                         )
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                            AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                             SettingsStandardActionRow(
                                 icon = AppIcons.AccessTime,
                                 badgeColor = if (canScheduleExactAlarms) statusGreen else statusAmber,
@@ -242,7 +242,7 @@ fun PermissionsSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsStandardActionRow(
                             icon = AppIcons.BatteryChargingFull,
@@ -253,7 +253,7 @@ fun PermissionsSettingsScreen(
                             trailingColor = if (isIgnoringBatteryOptimizations) statusGreenText else blueAccent,
                             onClick = onRequestIgnoreBatteryOptimizations
                         )
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                         SettingsStandardActionRow(
                             icon = AppIcons.PlayArrow,
                             badgeColor = if (settings.autoStartConfirmed || !needsOemAutoStart) tealAccent else blueAccent,
@@ -266,7 +266,7 @@ fun PermissionsSettingsScreen(
                                 onConfirmAutoStartDone()
                             }
                         )
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,

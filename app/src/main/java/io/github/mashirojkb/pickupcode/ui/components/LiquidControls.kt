@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.geometry.CornerRadius
@@ -275,20 +276,31 @@ fun LiquidSegmentedControl(
     val density = LocalDensity.current
     @Suppress("UNUSED_VARIABLE")
     val ignoredAccent = accentColor
-    val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
+    val hasSelection = selectedIndex in options.indices
+    var lastValidIndex by remember { mutableIntStateOf(if (hasSelection) selectedIndex else 0) }
+    if (hasSelection) {
+        lastValidIndex = selectedIndex
+    }
+    val safeIndex = lastValidIndex.coerceIn(0, options.lastIndex)
 
     val animatedIndexState = animateFloatAsState(
         targetValue = safeIndex.toFloat(),
         animationSpec = folmeSpringSpec(damping = 0.74f, response = 0.28f),
         label = "liquid_segmented_indicator_index"
     )
+    val thumbAlphaState = animateFloatAsState(
+        targetValue = if (hasSelection) 1f else 0f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "liquid_segmented_thumb_alpha"
+    )
     val thumbPressScale = remember { Animatable(1f) }
     var initializedSeg by remember { mutableStateOf(false) }
-    LaunchedEffect(safeIndex) {
+    LaunchedEffect(selectedIndex) {
         if (!initializedSeg) {
             initializedSeg = true
             return@LaunchedEffect
         }
+        if (!hasSelection) return@LaunchedEffect
         thumbPressScale.animateTo(0.955f, animationSpec = tween(durationMillis = 55, easing = FastOutLinearInEasing))
         thumbPressScale.animateTo(1f, animationSpec = CONTROL_POP_SPRING)
     }
@@ -313,8 +325,10 @@ fun LiquidSegmentedControl(
             .clip(AppleCorners.PillShape)
             .padding(innerPad)
     ) {
-        // 滑动高对比同心胶囊滑块（Folme 物理弹簧 + 滑行中段轻微液态伸缩 + 点击微弹，120Hz 零重组）
+        // 滑动高对比同心胶囊滑块（Folme 物理弹簧 + 滑行中段轻微液态伸缩 + 点击微弹，120Hz 零重组；半选态自动淡出）
         Canvas(modifier = Modifier.matchParentSize()) {
+            val thumbAlpha = thumbAlphaState.value.coerceIn(0f, 1f)
+            if (thumbAlpha <= 0.005f) return@Canvas
             val animIdx = animatedIndexState.value
             val (segW, offsetX) = computeSegmentedIndicatorGeometry(
                 trackWidthPx = size.width,
@@ -335,19 +349,19 @@ fun LiquidSegmentedControl(
                 val thumbRadius = drawH * 0.5f
                 val cr = CornerRadius(thumbRadius, thumbRadius)
                 drawRoundRect(
-                    color = thumbShadow,
+                    color = thumbShadow.copy(alpha = thumbShadow.alpha * thumbAlpha),
                     topLeft = Offset(drawLeft, drawTop + 1.dp.toPx()),
                     size = Size(drawW, drawH),
                     cornerRadius = cr
                 )
                 drawRoundRect(
-                    color = thumbFill,
+                    color = thumbFill.copy(alpha = thumbFill.alpha * thumbAlpha),
                     topLeft = Offset(drawLeft, drawTop),
                     size = Size(drawW, drawH),
                     cornerRadius = cr
                 )
                 drawRoundRect(
-                    color = thumbBorder,
+                    color = thumbBorder.copy(alpha = thumbBorder.alpha * thumbAlpha),
                     topLeft = Offset(drawLeft + 0.5f, drawTop + 0.5f),
                     size = Size((drawW - 1f).coerceAtLeast(0f), (drawH - 1f).coerceAtLeast(0f)),
                     cornerRadius = cr,
@@ -362,7 +376,7 @@ fun LiquidSegmentedControl(
             modifier = Modifier.matchParentSize()
         ) {
             options.forEachIndexed { index, label ->
-                val isSelected = index == safeIndex
+                val isSelected = hasSelection && index == selectedIndex
                 val segInteraction = remember { MutableInteractionSource() }
                 val isSegPressed by segInteraction.collectIsPressedAsState()
                 val textColor by animateColorAsState(

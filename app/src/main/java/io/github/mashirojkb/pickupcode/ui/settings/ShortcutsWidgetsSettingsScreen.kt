@@ -140,7 +140,7 @@ fun ShortcutsWidgetsSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(cornerRadius = AppleCorners.OuterCard)
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsStandardActionRow(
                             icon = AppIcons.Widgets,
@@ -152,7 +152,19 @@ fun ShortcutsWidgetsSettingsScreen(
                             onClick = { showAddWidgetDialog = true }
                         )
 
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+
+                        SettingsStandardActionRow(
+                            icon = AppIcons.AppShortcut,
+                            badgeColor = blueAccent,
+                            title = "桌面长按快捷方式",
+                            subtitle = null,
+                            trailingText = "${AppShortcutsManager.normalizeShortcutIds(settings.appShortcutIds).size} 项",
+                            trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = { showAppShortcutsDialog = true }
+                        )
+
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -192,18 +204,6 @@ fun ShortcutsWidgetsSettingsScreen(
                                 }
                             )
                         }
-
-                        AppleInsetDivider(startIndent = 56.dp, endIndent = 16.dp)
-
-                        SettingsStandardActionRow(
-                            icon = AppIcons.AppShortcut,
-                            badgeColor = blueAccent,
-                            title = "桌面长按快捷方式",
-                            subtitle = null,
-                            trailingText = "${AppShortcutsManager.normalizeShortcutIds(settings.appShortcutIds).size} 项",
-                            trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            onClick = { showAppShortcutsDialog = true }
-                        )
                     }
                     Spacer(modifier = Modifier.height(20.dp))
                 }
@@ -244,7 +244,8 @@ fun ShortcutsWidgetsSettingsScreen(
                         .groupedReorderCardRow(
                             isFirst = true,
                             isLast = localIdentityOrder.isEmpty(),
-                            isDragging = false
+                            isDragging = false,
+                            cornerRadius = AppleCorners.SettingsCard
                         )
                 ) {
                     Row(
@@ -338,7 +339,8 @@ fun ShortcutsWidgetsSettingsScreen(
                         modifier = Modifier.groupedReorderCardRow(
                             isFirst = false,
                             isLast = index == localIdentityOrder.lastIndex,
-                            isDragging = isDragging
+                            isDragging = isDragging,
+                            cornerRadius = AppleCorners.SettingsCard
                         )
                     )
                 }

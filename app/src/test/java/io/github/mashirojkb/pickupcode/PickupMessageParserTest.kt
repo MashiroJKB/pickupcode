@@ -931,4 +931,39 @@ class PickupMessageParserTest {
         assertEquals("16-3-3009", res3[0].code)
         assertEquals("示例品牌/泰式进口酸辣汤面酸辣虾浓汤面方便面速食袋装泡面拉面", res3[0].productName)
     }
+
+    @Test
+    fun screenshotTimestampGluedToDateIsNeverParsedAsPickupCode() {
+        val sampleWithGluedTime = """
+            取件码 12-4-3501
+            示例快递超市代收点 | 示范地址A区
+            待取件 2026-11-0711:24:52
+            【驿站】您的包裹已存放至【示例快递超市】
+        """.trimIndent()
+        val gluedRes = PickupMessageParser.parseScreenshot(sampleWithGluedTime, defaultRules)
+        assertEquals(listOf("12-4-3501"), gluedRes.map { it.code })
+
+        val sampleWithStandardTime = """
+            取件码 12-4-3501
+            待取件 2026-11-07 11:24:52
+            待取件 2026-11-0711:24
+            待取件 11-0711:24:52
+            待取件 2026-11-0711
+        """.trimIndent()
+        val standardRes = PickupMessageParser.parseScreenshot(sampleWithStandardTime, defaultRules)
+        assertEquals(listOf("12-4-3501"), standardRes.map { it.code })
+
+        // 短信与手动粘贴入口同步免疫日期+时间黏连伪三段码
+        val smsRes = PickupMessageParser.parse(
+            "【示例驿站】待取件 2026-11-0711:24:52 您的包裹已到达1号快递房，取件码 12-4-3501",
+            defaultRules
+        )
+        assertEquals(listOf("12-4-3501"), smsRes.map { it.code })
+
+        val manualRes = PickupMessageParser.parseManualPaste(
+            "待取件 2026-11-0711:24:52\n2026-11-0711\n12-4-3501",
+            defaultRules
+        )
+        assertEquals(listOf("12-4-3501"), manualRes.map { it.code })
+    }
 }

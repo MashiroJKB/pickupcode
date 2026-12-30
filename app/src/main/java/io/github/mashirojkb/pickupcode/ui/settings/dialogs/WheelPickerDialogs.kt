@@ -102,7 +102,7 @@ fun OverdueThresholdWheelDialog(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 24.dp)
-                                .background(focusBg, RoundedCornerShape(12.dp))
+                                .background(focusBg, AppleCorners.InnerCardShape)
                         )
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -256,7 +256,7 @@ fun ClosingLeadTimeWheelDialog(
                         .fillMaxWidth()
                         .height(42.dp)
                         .padding(horizontal = 6.dp)
-                        .background(focusBg, RoundedCornerShape(12.dp))
+                        .background(focusBg, AppleCorners.InnerCardShape)
                 )
 
                 Row(
