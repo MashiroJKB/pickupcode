@@ -30,8 +30,8 @@ android {
         applicationId = "io.github.mashirojkb.pickupcode"
         minSdk = 29
         targetSdk = 36
-        versionCode = 129
-        versionName = "4.0.14"
+        versionCode = 130
+        versionName = "4.0.15"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {

@@ -34,10 +34,7 @@ class SharedTextExtractorTest {
     }
 
     @Test
-    fun detectsRuleTokenAndFormatsIngestFeedbackConsistently() {
-        assertTrue(SharedTextExtractor.isRuleTokenText("【取件码识别规则】[{\"stationNumber\":1}]"))
-        assertFalse(SharedTextExtractor.isRuleTokenText("【菜鸟驿站】凭取件码 1-2-3045 取件"))
-
+    fun formatsIngestFeedbackConsistently() {
         assertEquals(
             "智能解析成功：提取 2 个取件码",
             SharedTextExtractor.formatIngestFeedback(

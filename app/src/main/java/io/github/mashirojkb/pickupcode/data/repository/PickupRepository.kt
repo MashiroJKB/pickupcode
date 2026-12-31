@@ -159,6 +159,7 @@ class PickupRepository(
         ocrLines: List<OcrRecognizedLine> = emptyList()
     ): Pair<List<ParsedPickupResult>, List<StationRule>> = withContext(Dispatchers.IO) {
         awaitStartupRecovery()
+        ensureWriteAllowed()
         val settingsSnapshot = settingsDataStore.settingsFlow.first()
         var stationRules = settingsSnapshot.stationRules
         val excludedCodeTokens = settingsSnapshot.excludedCodeTokens
@@ -172,9 +173,12 @@ class PickupRepository(
         if (parsedList.isEmpty()) return@withContext emptyList<ParsedPickupResult>() to stationRules
 
         val stationResolvedList = if (preferredStationNumber == null && settingsSnapshot.autoAddNewStation) {
-            val (resolved, updatedRules) = resolveAutoLearnStations(parsedList, stationRules)
-            stationRules = updatedRules
-            resolved
+            withWriteLock {
+                val latestRules = settingsDataStore.settingsFlow.first().stationRules
+                val (resolved, updatedRules) = resolveAutoLearnStations(parsedList, latestRules)
+                stationRules = updatedRules
+                resolved
+            }
         } else {
             parsedList
         }
@@ -206,7 +210,8 @@ class PickupRepository(
         val recognizedCount: Int = 0,
         val addedOrUpdatedCount: Int = 0,
         val existingPendingCount: Int = 0,
-        val skippedPickedUpOrDismissedCount: Int = 0
+        val skippedPickedUpOrDismissedCount: Int = 0,
+        val autoMarkedDoneCount: Int = 0
     )
 
     /**
@@ -298,7 +303,8 @@ class PickupRepository(
                 if (autoMarkedCount > 0) {
                     return@withContext IngestMessageReport(
                         recognizedCount = autoMarkedCount,
-                        addedOrUpdatedCount = autoMarkedCount
+                        addedOrUpdatedCount = 0,
+                        autoMarkedDoneCount = autoMarkedCount
                     )
                 }
             }
@@ -311,11 +317,12 @@ class PickupRepository(
                 excludedCodeTokens = excludedCodeTokens,
                 ocrLines = ocrLines
             )
-            source == PickupItemEntity.SOURCE_MANUAL && senderOrPackage == "clipboard" -> PickupMessageParser.parseManualPaste(
-                rawText = rawText,
-                stationRules = stationRules,
-                excludedCodeTokens = excludedCodeTokens
-            )
+            source == PickupItemEntity.SOURCE_MANUAL && senderOrPackage in MANUAL_USER_TEXT_SENDERS ->
+                PickupMessageParser.parseManualPaste(
+                    rawText = rawText,
+                    stationRules = stationRules,
+                    excludedCodeTokens = excludedCodeTokens
+                )
             else -> PickupMessageParser.parse(
                 rawText = rawText,
                 stationRules = stationRules,
@@ -393,7 +400,7 @@ class PickupRepository(
         ocrLines = ocrLines,
         preloadedSettings = preloadedSettings,
         onStationRulesUpdated = onStationRulesUpdated
-    ).addedOrUpdatedCount
+    ).let { it.addedOrUpdatedCount + it.autoMarkedDoneCount }
 
     private suspend fun resolveAutoLearnStations(
         parsedList: List<ParsedPickupResult>,
@@ -1840,39 +1847,67 @@ class PickupRepository(
      */
     suspend fun reapplyStationRules() = withContext(Dispatchers.IO) {
         withWriteLock {
-            val settings = settingsDataStore.settingsFlow.first()
-            val activeNumbers = settings.stationRules.map { it.stationNumber }.toSet()
-            val pendingItems = pickupDao.getPendingItemsSnapshot()
-            for (item in pendingItems) {
-                val isManualStationLocked = item.stationRawName == PickupItemEntity.STATION_MANUAL_LOCK_TAG ||
-                    (item.source == PickupItemEntity.SOURCE_MANUAL && item.senderOrPackage == "user")
-                if (isManualStationLocked) {
-                    if (item.stationNumber > 0 && item.stationNumber !in activeNumbers) {
-                        pickupDao.update(
-                            item.copy(
-                                stationNumber = 0,
-                                stationRawName = "",
-                                updatedAt = System.currentTimeMillis()
-                            )
-                        )
-                    }
-                    continue
+            reapplyStationRulesLocked()
+        }
+    }
+
+    /**
+     * 在同一恢复写锁保护下原子导入识别规则口令并重新归类待取包裹：
+     * - 恢复锁定态直接抛出 RecoveryWriteBlockedException，绝不改写 DataStore；
+     * - 若写入规则后的重归类阶段抛出异常，自动在 NonCancellable 中回滚至旧规则，避免设置与包裹脱节。
+     */
+    suspend fun importStationRulesTokenAtomically(rawText: String): Int = withContext(Dispatchers.IO) {
+        val parsed = SettingsDataStore.parseStationRulesTokenStrict(rawText) ?: return@withContext 0
+        if (parsed.isEmpty()) return@withContext 0
+        withWriteLock {
+            val previousRawJson = settingsDataStore.captureStationRulesRawJson()
+            val importedCount = settingsDataStore.importStationRulesToken(rawText)
+            if (importedCount <= 0) return@withWriteLock 0
+            try {
+                reapplyStationRulesLocked()
+                importedCount
+            } catch (err: Throwable) {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    runCatching { settingsDataStore.restoreStationRulesRawJson(previousRawJson) }
                 }
-                val (matchedNum, matchedRaw) = PickupMessageParser.matchStation(
-                    text = item.rawMessage,
-                    stationRules = settings.stationRules
-                )
-                val newStation = if (matchedNum in activeNumbers) matchedNum else 0
-                val newRawName = if (newStation > 0) matchedRaw else ""
-                if (newStation != item.stationNumber || newRawName != item.stationRawName) {
+                throw err
+            }
+        }
+    }
+
+    private suspend fun reapplyStationRulesLocked() {
+        val settings = settingsDataStore.settingsFlow.first()
+        val activeNumbers = settings.stationRules.map { it.stationNumber }.toSet()
+        val pendingItems = pickupDao.getPendingItemsSnapshot()
+        for (item in pendingItems) {
+            val isManualStationLocked = item.stationRawName == PickupItemEntity.STATION_MANUAL_LOCK_TAG ||
+                (item.source == PickupItemEntity.SOURCE_MANUAL && item.senderOrPackage == "user")
+            if (isManualStationLocked) {
+                if (item.stationNumber > 0 && item.stationNumber !in activeNumbers) {
                     pickupDao.update(
                         item.copy(
-                            stationNumber = newStation,
-                            stationRawName = newRawName,
+                            stationNumber = 0,
+                            stationRawName = "",
                             updatedAt = System.currentTimeMillis()
                         )
                     )
                 }
+                continue
+            }
+            val (matchedNum, matchedRaw) = PickupMessageParser.matchStation(
+                text = item.rawMessage,
+                stationRules = settings.stationRules
+            )
+            val newStation = if (matchedNum in activeNumbers) matchedNum else 0
+            val newRawName = if (newStation > 0) matchedRaw else ""
+            if (newStation != item.stationNumber || newRawName != item.stationRawName) {
+                pickupDao.update(
+                    item.copy(
+                        stationNumber = newStation,
+                        stationRawName = newRawName,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
             }
         }
     }
@@ -2501,6 +2536,8 @@ class PickupRepository(
             if (pickedUpAt == null) return true
             return messageTimestamp <= pickedUpAt + PICKED_UP_REUSE_GRACE_MILLIS
         }
+
+        private val MANUAL_USER_TEXT_SENDERS = setOf("clipboard", "process_text", "shared_text")
 
         internal fun normalizeProviderTimestampMillis(
             rawTimestamp: Long,

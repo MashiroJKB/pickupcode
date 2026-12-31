@@ -772,7 +772,8 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun restoreFromBackup(
         payload: LocalBackupPayload,
-        preserveReferencedStationNumbers: Set<Int> = emptySet()
+        preserveReferencedStationNumbers: Set<Int> = emptySet(),
+        overrideStationRules: List<StationRule>? = null
     ): Int {
         val p = payload.preferences
         var effectiveRuleCount = payload.stationRules.size
@@ -783,7 +784,7 @@ class SettingsDataStore(private val context: Context) {
             } else {
                 parseStationRulesJson(currentJson)
             }
-            val effectiveRules = resolveRulesForBackupRestore(
+            val effectiveRules = overrideStationRules ?: resolveRulesForBackupRestore(
                 backupRules = payload.stationRules,
                 currentRules = currentRules,
                 preserveReferencedStationNumbers = preserveReferencedStationNumbers
@@ -813,9 +814,12 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_AUTO_ADD_NEW_STATION] = p.autoAddNewStation
             prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] = p.autoMarkPickedUpOnDoneNotification
             prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] = p.includeSmsAppNotifications
-            prefs[KEY_NOTIFICATION_LISTEN_ALL_APPS] = p.notificationListenAllApps
-            prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(p.excludedNotificationPackages)
-            prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(p.includedNotificationPackages)
+            // 旧备份缺失通知监听范围字段时，保留本机当前配置，不静默重置为「全部应用」或清空排除列表
+            if (p.hasExplicitNotificationScope) {
+                prefs[KEY_NOTIFICATION_LISTEN_ALL_APPS] = p.notificationListenAllApps
+                prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(p.excludedNotificationPackages)
+                prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(p.includedNotificationPackages)
+            }
             prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] = p.showSubLocationGlobal
             prefs[KEY_SUB_LOCATION_OVERRIDES] = serializeSubLocationOverrides(p.subLocationStationOverrides)
             prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON] = serializeCustomSubLocationRulesJson(p.customSubLocationRules)
@@ -841,6 +845,15 @@ class SettingsDataStore(private val context: Context) {
             }
         }
         return effectiveRuleCount
+    }
+
+    suspend fun replaceStationRulesForMerge(mergedRules: List<StationRule>): Int {
+        if (mergedRules.isEmpty()) return 0
+        context.dataStore.edit { prefs ->
+            prefs[KEY_STATION_RULES_JSON] = serializeStationRulesJson(mergedRules)
+            prefs[KEY_STATION_COUNT_PROMPTED] = true
+        }
+        return mergedRules.size
     }
 
     /**
@@ -1310,6 +1323,19 @@ class SettingsDataStore(private val context: Context) {
     fun exportStationRulesToken(rules: List<StationRule>): String {
         val json = serializeStationRulesJson(rules)
         return "【取件码识别规则】$json"
+    }
+
+    internal suspend fun captureStationRulesRawJson(): String? =
+        context.dataStore.data.first()[KEY_STATION_RULES_JSON]
+
+    internal suspend fun restoreStationRulesRawJson(rawJson: String?) {
+        context.dataStore.edit { prefs ->
+            if (rawJson == null) {
+                prefs.remove(KEY_STATION_RULES_JSON)
+            } else {
+                prefs[KEY_STATION_RULES_JSON] = rawJson
+            }
+        }
     }
 
     /**

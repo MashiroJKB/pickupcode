@@ -437,6 +437,11 @@ object PickupMessageParser {
         val standard = parse(text, stationRules, excludedCodeTokens)
         if (standard.isNotEmpty()) return standard
 
+        // 明确登录/支付/认证验证码与金融消费账单绝不走宽松裸码兜底（精确豁免快递柜开柜验证码）
+        if (io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.isSensitiveNonParcelNotification(text)) {
+            return emptyList()
+        }
+
         val combinedExclusions = buildEffectiveExclusions(stationRules, excludedCodeTokens)
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val results = linkedMapOf<String, ParsedPickupResult>()
@@ -448,11 +453,11 @@ object PickupMessageParser {
             val lineCodes = linkedSetOf<String>()
 
             // 1. 复合区域码
-            for (m in COMPOSITE_AREA_CODE_REGEX.findAll(normalizedLine)) {
+            for (m in COMPOSITE_AREA_CODE_REGEX.findAll(sanitized)) {
                 lineCodes.add(m.value.trim().uppercase())
             }
-            // 2. 显式/横杠码
-            lineCodes.addAll(extractPickupCodes(normalizedLine, combinedExclusions))
+            // 2. 显式/横杠码（仅在清洗掉日期/时间/电话/门牌后的安全文本中提取）
+            lineCodes.addAll(extractPickupCodes(sanitized, combinedExclusions))
             // 3. 宽松拆词，支持纯裸码如 "AB-12" / "A-683" / "A683" / "882310"
             if (lineCodes.isEmpty()) {
                 for (token in sanitized.split(MULTI_CODE_SPLIT_REGEX)) {
@@ -1700,6 +1705,10 @@ object PickupMessageParser {
         )
     }
 
+    private val MANUAL_PASTE_SINGLE_TIME_REGEX = Regex("""(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)""")
+    private val MANUAL_PASTE_LANDLINE_REGEX = Regex("""(?<!\d)(?:0\d{2,3}-?\d{7,8}|[48]00-?\d{3}-?\d{4})(?!\d)""")
+    private val MANUAL_PASTE_HYPHEN_ADDRESS_REGEX = Regex("""(?<![A-Za-z0-9-])\d{1,4}(?:-\d{1,4}){1,2}\s*(?:室|号室|号房|户|单元|栋|幢|号楼|楼|层|号门|号铺|号院)""")
+
     private fun sanitizeNoiseForManualPaste(
         text: String,
         excludedCodeTokens: List<String>
@@ -1710,8 +1719,12 @@ object PickupMessageParser {
         }
         sanitized = DATE_TIME_REGEX.replace(sanitized, " ")
         sanitized = TIME_RANGE_REGEX.replace(sanitized, " ")
+        sanitized = MANUAL_PASTE_SINGLE_TIME_REGEX.replace(sanitized, " ")
         sanitized = DATE_REGEX.replace(sanitized, " ")
+        sanitized = MANUAL_PASTE_LANDLINE_REGEX.replace(sanitized, " ")
         sanitized = PHONE_REGEX.replace(sanitized, " ")
+        sanitized = MANUAL_PASTE_HYPHEN_ADDRESS_REGEX.replace(sanitized, " ")
+        sanitized = PickupRulesRegistry.DISTANCE_OR_BUILDING_FALSE_CODE_REGEX.replace(sanitized, " ")
         return sanitized
     }
 

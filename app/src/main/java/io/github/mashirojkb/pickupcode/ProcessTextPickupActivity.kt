@@ -31,26 +31,15 @@ class ProcessTextPickupActivity : ComponentActivity() {
 
         app.appScope.launch(Dispatchers.IO) {
             val feedbackMessage = try {
-                if (SharedTextExtractor.isRuleTokenText(rawText)) {
-                    val imported = app.settingsDataStore.importStationRulesToken(rawText)
-                    if (imported > 0) {
-                        app.repository.reapplyStationRules()
-                        app.syncPeripheralStatesSafe()
-                        "成功导入 $imported 个快递房识别规则"
-                    } else {
-                        "未识别到有效的识别规则口令"
-                    }
-                } else {
-                    val report = app.repository.ingestRawMessageReport(
-                        rawText = rawText,
-                        source = PickupItemEntity.SOURCE_MANUAL,
-                        senderOrPackage = "process_text"
-                    )
-                    if (report.addedOrUpdatedCount > 0) {
-                        app.syncPeripheralStatesSafe()
-                    }
-                    SharedTextExtractor.formatIngestFeedback(report, isScreenshot = false)
+                val report = app.repository.ingestRawMessageReport(
+                    rawText = rawText,
+                    source = PickupItemEntity.SOURCE_MANUAL,
+                    senderOrPackage = "process_text"
+                )
+                if (report.addedOrUpdatedCount > 0) {
+                    app.syncPeripheralStatesSafe()
                 }
+                SharedTextExtractor.formatIngestFeedback(report, isScreenshot = false)
             } catch (_: RecoveryWriteBlockedException) {
                 PickupViewModel.RECOVERY_WRITE_BLOCKED_TOAST
             } catch (_: Exception) {

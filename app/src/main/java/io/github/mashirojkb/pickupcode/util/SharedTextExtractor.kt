@@ -10,7 +10,6 @@ import io.github.mashirojkb.pickupcode.data.repository.PickupRepository
 object SharedTextExtractor {
 
     internal const val MAX_SHARED_TEXT_CHARS = 8192
-    private const val RULE_TOKEN_PREFIX = "【取件码识别规则】"
 
     internal fun combineSharedText(
         subject: String?,
@@ -28,9 +27,6 @@ object SharedTextExtractor {
         if (combined.isEmpty()) return null
         return combined.take(MAX_SHARED_TEXT_CHARS)
     }
-
-    internal fun isRuleTokenText(text: String): Boolean =
-        text.contains(RULE_TOKEN_PREFIX)
 
     internal fun formatIngestFeedback(
         report: PickupRepository.IngestMessageReport,

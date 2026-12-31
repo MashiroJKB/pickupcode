@@ -1384,7 +1384,7 @@ class ReviewFixesRegressionTest {
         error("无法定位文件: $relativeFromRepoRoot (cwd=${File(".").absolutePath})")
     }
 
-    private open class InMemoryPickupDao : PickupDao {
+    internal open class InMemoryPickupDao : PickupDao {
         private var nextId = 1L
         private val items = LinkedHashMap<Long, PickupItemEntity>()
         private val sources = LinkedHashMap<String, ProcessedSourceEntity>()

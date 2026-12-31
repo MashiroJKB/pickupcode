@@ -43,11 +43,120 @@ object NotificationHistoryStore {
 
     private val DONE_HINTS = listOf("已取", "已签收", "取件成功", "已取出", "已出库")
 
+    private val FINANCIAL_AND_AUTH_REJECT_KEYWORDS = listOf(
+        "储蓄卡", "借记卡", "银行卡", "消费人民币", "消费了", "支出人民币", "刷卡消费",
+        "扣款", "扣费", "到账", "收款", "入账", "转入", "转出", "转账",
+        "余额", "可用余额", "账户余额", "支付宝到账", "微信支付", "微信收款", "收钱码",
+        "付款成功", "支付成功", "账单金额", "还款日", "分期", "理财", "基金", "股票",
+        "提现", "充值成功", "花呗", "借呗", "白条", "微粒贷", "人民币", "RMB", "CNY",
+        "新私信", "条私信", "条新消息", "赞了你", "回复了你", "关注了你", "评论了你",
+        "@了你", "点赞", "粉丝", "开播了", "直播间"
+    )
+
+    private val AUTH_CONFLICT_WITH_LOCKER_KEYWORDS = listOf(
+        "登录", "注册", "支付", "交易", "修改密码", "重置密码", "安全码", "身份验证",
+        "银行", "储蓄卡", "借记卡", "信用卡", "余额", "消费", "收款", "到账", "转账"
+    )
+
+    private val RELIABLE_DONE_CONTEXT_KEYWORDS = listOf(
+        "包裹", "快件", "快递", "驿站", "快递柜", "智能柜", "自提柜", "代收点",
+        "快递房", "快递超市", "服务点", "服务站", "货架", "丰巢", "菜鸟", "兔喜",
+        "顺丰", "取件码", "取货码", "提货码", "自提码", "开柜码", "开箱码"
+    )
+
+    private val EXPLICIT_ARRIVAL_ACTION_KEYWORDS = (
+        PickupRulesRegistry.EXPLICIT_CODE_LABEL_KEYWORDS +
+            PickupRulesRegistry.ARRIVAL_ACTION_KEYWORDS +
+            listOf("已入站", "已到站", "已到达", "已存", "已放入", "已放至")
+        ).distinct()
+
+    private val EXPLICIT_LOCATION_OR_LOCKER_KEYWORDS = (
+        PickupRulesRegistry.LOCATION_UNIT_KEYWORDS.filterNot { it == "快递" } +
+            listOf(
+                "菜鸟驿站", "丰巢", "兔喜", "速递易", "中邮速递易", "妈妈驿站",
+                "小兵驿站", "近邻宝", "熊猫快收", "驿收发", "蓝店", "多多代收",
+                "拼多多驿站", "顺丰柜", "快递超市"
+            )
+        ).distinct()
+
+    private val FINANCIAL_AMOUNT_REGEX = Regex("""(?:\d+(?:\.\d+)?\s*元|[¥￥]\s*\d+(?:\.\d+)?)""")
+
+    @Volatile
+    internal var diskWriteCountForTest: Int = 0
+
+    internal fun resetMemoryCacheForTest() {
+        synchronized(lock) {
+            _recordsFlow.value = emptyList()
+            loaded = false
+            diskWriteCountForTest = 0
+        }
+    }
+
     /**
-     * 判断通知文本是否属于「疑似快递/含数字」可缓存记录：
-     * - 一律排除空白、登录/支付验证码与金融敏感信息；
-     * - 常见快递/电商包名：含数字或已取提示即保留；
-     * - 通用第三方应用：必须同时具备快递/取件语境关键词（或已成功提取出取件码），杜绝缓存无关日常聊天。
+     * 严格判定是否为明确快递柜开柜/取件验证码（排除登录/支付/金融语义）。
+     */
+    internal fun isExplicitLockerVerificationCode(text: String): Boolean {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return false
+        if (AUTH_CONFLICT_WITH_LOCKER_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }) {
+            return false
+        }
+        if (PickupRulesRegistry.LOCKER_VERIFY_EXPLICIT_PHRASES.any { cleaned.contains(it, ignoreCase = true) }) {
+            return true
+        }
+        return cleaned.contains("验证码") &&
+            PickupRulesRegistry.LOCKER_VERIFY_CONTEXT_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
+    }
+
+    /**
+     * 隐私与非快递硬拦截（优先于所有放行分支，包括已提取码与常见应用包名）：
+     * 拦截登录/注册/支付验证码、金融交易/余额/收款/账单以及社交私信计数通知。
+     */
+    internal fun isSensitiveNonParcelNotification(text: String): Boolean {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return true
+        if (isExplicitLockerVerificationCode(cleaned)) return false
+
+        if (PickupRulesRegistry.VERIFICATION_STRICT_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }) {
+            return true
+        }
+        if (cleaned.contains("验证码")) {
+            return true
+        }
+        if (FINANCIAL_AND_AUTH_REJECT_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }) {
+            return true
+        }
+        if (FINANCIAL_AMOUNT_REGEX.containsMatchIn(cleaned) &&
+            (cleaned.contains("尾号") || cleaned.contains("卡") || cleaned.contains("支付") || cleaned.contains("账"))
+        ) {
+            return true
+        }
+        return false
+    }
+
+    internal fun isReliableDoneSignal(text: String): Boolean {
+        val cleaned = text.trim()
+        if (cleaned.length < 4 || isSensitiveNonParcelNotification(cleaned)) return false
+        val hasDoneHint = DONE_HINTS.any { cleaned.contains(it, ignoreCase = true) }
+        if (!hasDoneHint) return false
+        return RELIABLE_DONE_CONTEXT_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
+    }
+
+    internal fun hasExplicitArrivalActionAndLocation(text: String): Boolean {
+        val cleaned = text.trim()
+        if (cleaned.length < 4 || isSensitiveNonParcelNotification(cleaned)) return false
+        val hasAction = EXPLICIT_ARRIVAL_ACTION_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
+        val hasLocation = EXPLICIT_LOCATION_OR_LOCKER_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
+        val hasDigitOrExplicitLabel = cleaned.any { it.isDigit() } ||
+            PickupRulesRegistry.EXPLICIT_CODE_LABEL_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
+        return hasAction && hasLocation && hasDigitOrExplicitLabel
+    }
+
+    /**
+     * 判断通知文本是否允许写入本机历史通知缓存：
+     * 1. 最优先拦截登录/支付认证与金融交易/社交私信等敏感非快递语义（区分快递柜开柜验证码）；
+     * 2. 仅允许三类真实快递相关通知：已提取有效取件码、可靠签收信号、明确到件动作+明确取件地点；
+     * 3. 品牌名、数字、“尾号”或常见应用包名单独出现时一律不保存。
      */
     internal fun shouldCacheNotification(
         packageName: String,
@@ -57,40 +166,30 @@ object NotificationHistoryStore {
     ): Boolean {
         val cleaned = text.trim()
         if (cleaned.length < 4) return false
+        if (isSensitiveNonParcelNotification(cleaned)) return false
         if (extractedCodes.isNotEmpty()) return true
-
-        val hasDigit = cleaned.any { it.isDigit() }
-        val hasDoneHint = DONE_HINTS.any { cleaned.contains(it, ignoreCase = true) }
-        if (!hasDigit && !hasDoneHint) return false
-
-        val hasStrictNonParcel = PickupRulesRegistry.VERIFICATION_STRICT_KEYWORDS.any {
-            cleaned.contains(it, ignoreCase = true)
-        }
-        val hasParcelContext = PickupRulesRegistry.STRONG_PICKUP_KEYWORDS.any {
-            cleaned.contains(it, ignoreCase = true)
-        } || PickupRulesRegistry.WEAK_PARCEL_CONTEXT_KEYWORDS.any {
-            cleaned.contains(it, ignoreCase = true)
-        }
-        if (hasStrictNonParcel && !hasParcelContext) return false
-
-        return if (isCommonExpressPackage) {
-            true
-        } else {
-            hasParcelContext
-        }
+        if (isReliableDoneSignal(cleaned)) return true
+        return hasExplicitArrivalActionAndLocation(cleaned)
     }
 
-    fun ensureLoaded(context: Context): List<NotificationHistoryRecord> {
-        if (loaded) return _recordsFlow.value
+    fun ensureLoaded(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<NotificationHistoryRecord> {
+        val appContext = context.applicationContext
+        val file = File(appContext.filesDir, FILE_NAME)
         synchronized(lock) {
-            if (!loaded) {
-                val now = System.currentTimeMillis()
-                val disk = readFromFile(File(context.applicationContext.filesDir, FILE_NAME))
-                val pruned = pruneAndSort(disk, now)
-                _recordsFlow.value = pruned
+            val base = if (!loaded) {
                 loaded = true
-                if (pruned.size != disk.size) {
-                    writeToFile(File(context.applicationContext.filesDir, FILE_NAME), pruned)
+                readFromFile(file)
+            } else {
+                _recordsFlow.value
+            }
+            val pruned = pruneAndSort(base, nowMillis)
+            if (pruned != base || _recordsFlow.value != pruned) {
+                _recordsFlow.value = pruned
+                if (pruned != base) {
+                    writeToFile(file, pruned)
                 }
             }
             return _recordsFlow.value
@@ -136,32 +235,64 @@ object NotificationHistoryStore {
         recordId: String,
         extractedCodes: List<String>
     ) {
+        batchUpdateExtractedCodes(context, mapOf(recordId to extractedCodes))
+    }
+
+    /**
+     * 批量合并重扫结果：在锁内以最新内存/磁盘列表为准一次性合并并仅写盘一次，
+     * 既避免逐条重写整份 JSON，又不会覆盖重扫期间并发新到的通知记录。
+     */
+    fun batchUpdateExtractedCodes(
+        context: Context,
+        updates: Map<String, List<String>>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        if (updates.isEmpty()) return 0
         val appContext = context.applicationContext
         synchronized(lock) {
-            val current = ensureLoaded(appContext)
-            val cleanCodes = extractedCodes.distinct()
-            var changed = false
+            val current = ensureLoaded(appContext, nowMillis)
+            var changedCount = 0
             val updated = current.map { item ->
-                if (item.id == recordId && item.extractedCodes != cleanCodes) {
-                    changed = true
-                    item.copy(extractedCodes = cleanCodes)
+                val incomingCodes = updates[item.id]
+                if (incomingCodes != null) {
+                    val cleanCodes = incomingCodes.distinct()
+                    if (item.extractedCodes != cleanCodes) {
+                        changedCount++
+                        item.copy(extractedCodes = cleanCodes)
+                    } else {
+                        item
+                    }
                 } else {
                     item
                 }
             }
-            if (changed) {
-                _recordsFlow.value = updated
-                writeToFile(File(appContext.filesDir, FILE_NAME), updated)
+            if (changedCount > 0) {
+                val pruned = pruneAndSort(updated, nowMillis)
+                _recordsFlow.value = pruned
+                writeToFile(File(appContext.filesDir, FILE_NAME), pruned)
             }
+            return changedCount
         }
     }
 
-    fun clearAll(context: Context) {
+    /**
+     * 可靠清空历史通知：确认主文件与临时文件均已删除或原本不存在后才清空内存状态并返回 true；
+     * 若因权限/只读目录删除失败，保留当前内存与磁盘状态并返回 false，交由上层提示重试。
+     */
+    fun clearAll(context: Context): Boolean {
         val appContext = context.applicationContext
+        val mainFile = File(appContext.filesDir, FILE_NAME)
+        val tmpFile = File(appContext.filesDir, "$FILE_NAME.tmp")
         synchronized(lock) {
-            _recordsFlow.value = emptyList()
-            loaded = true
-            runCatching { File(appContext.filesDir, FILE_NAME).delete() }
+            val mainRemoved = !mainFile.exists() || runCatching { mainFile.delete() }.getOrDefault(false)
+            val tmpRemoved = !tmpFile.exists() || runCatching { tmpFile.delete() }.getOrDefault(false)
+            val clearedOnDisk = mainRemoved && tmpRemoved && !mainFile.exists() && !tmpFile.exists()
+            if (clearedOnDisk) {
+                _recordsFlow.value = emptyList()
+                loaded = true
+                return true
+            }
+            return false
         }
     }
 
@@ -196,7 +327,17 @@ object NotificationHistoryStore {
     ): List<NotificationHistoryRecord> {
         val cutoff = nowMillis - RETENTION_MILLIS
         return records
-            .filter { it.postTime >= cutoff && it.text.isNotBlank() && it.packageName.isNotBlank() }
+            .filter {
+                it.postTime >= cutoff &&
+                    it.text.isNotBlank() &&
+                    it.packageName.isNotBlank() &&
+                    shouldCacheNotification(
+                        packageName = it.packageName,
+                        text = it.text,
+                        isCommonExpressPackage = false,
+                        extractedCodes = it.extractedCodes
+                    )
+            }
             .sortedByDescending { it.postTime }
             .take(MAX_RECORDS)
     }
@@ -257,16 +398,19 @@ object NotificationHistoryStore {
         return runCatching { parseFromJson(file.readText(Charsets.UTF_8)) }.getOrDefault(emptyList())
     }
 
-    private fun writeToFile(file: File, records: List<NotificationHistoryRecord>) {
-        runCatching {
+    private fun writeToFile(file: File, records: List<NotificationHistoryRecord>): Boolean {
+        return runCatching {
             val parent = file.parentFile
             if (parent != null && !parent.exists()) parent.mkdirs()
+            val payload = serializeToJson(records)
             val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(serializeToJson(records), Charsets.UTF_8)
+            tmp.writeText(payload, Charsets.UTF_8)
             if (!tmp.renameTo(file)) {
-                file.writeText(serializeToJson(records), Charsets.UTF_8)
+                file.writeText(payload, Charsets.UTF_8)
                 tmp.delete()
             }
-        }
+            diskWriteCountForTest++
+            true
+        }.getOrDefault(false)
     }
 }

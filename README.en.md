@@ -53,12 +53,12 @@ Parcel pickup codes are scattered across SMS messages, courier notifications, an
 | :--- | :--- | :--- |
 | **Network & Privacy** | **No `INTERNET` permission** — physically offline | Requires sign-in, cloud sync & device telemetry |
 | **Ads & Push Noise** | **Zero ads, zero splash screens, zero marketing push** | Splash ads, pop-ups & feed recommendations |
-| **Multi-Source Parsing** | **SMS + Whitelisted Notifications + Offline RapidOCR** | Locked to a single carrier/platform |
+| **Multi-Source Parsing** | **SMS + Configurable App Notifications + Offline RapidOCR** | Locked to a single carrier/platform |
 | **Home Screen Widgets** | **7 fixed-size layouts** (dual / single / shortcut bar), immune to OEM distortion | Fixed promo-heavy widgets |
 | **Size & Editions** | **Standard + `lite`** editions, MIT + NO CLAUDE (MITNC-1.0) | 150–300 MB+ bloat |
 
 > [!IMPORTANT]
-> **Physically Offline Privacy**: PickupCode never declares `INTERNET`, location, or photo-gallery storage permissions. First-run setup has zero forced permission popups—every optional permission lives in **Settings → Permissions** under your full control. [`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) only requests local SMS reading (`READ_SMS` / `RECEIVE_SMS`) plus local notifications, one-shot screen capture, exact alarms, and optional battery optimization exemption. Optional whitelisted notification reading and embedded RapidOCR (PP-OCRv4) scanning run **100% on-device**.
+> **Physically Offline Privacy**: PickupCode never declares `INTERNET`, location, `QUERY_ALL_PACKAGES`, or photo-gallery storage permissions. First-run setup has zero forced permission popups—every optional permission lives in **Settings → Permissions** under your full control. [`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) only requests local SMS reading (`READ_SMS` / `RECEIVE_SMS`) plus local notifications, one-shot screen capture, exact alarms, and optional battery optimization exemption. Optional notification listening (with per-app toggles, strict filtering of login/payment OTPs, banking alerts, and chat counters, an offline-only 7-day cache limited to confirmed/explicit parcel notices, and one-tap clear) and embedded RapidOCR (PP-OCRv4) scanning run **100% on-device**.
 
 <p align="center">
   <img src="docs/screenshots/en/permissions.png?v=4" alt="Minimal Permissions and Zero Network Guarantee" width="92%" />
@@ -69,14 +69,14 @@ Parcel pickup codes are scattered across SMS messages, courier notifications, an
 ### 1. Three-Source Parsing & Smart Station Grouping
 
 - **3-Stage SMS Pipeline**: Scans pickup SMS from the past 7 days via negative filtering, explicit tag matching, and weak-context heuristics; filters OTPs, promos, in-transit alerts, and hyphenated street numbers while supporting multi-code splits, composite shelf codes, Pinduoduo light-up stations, and trailing-5-digit tracking-number queries.
-- **Whitelisted Notification Merge (Optional)**: Locally reads notifications from **30+ major shopping and courier apps** (38 package names) and deduplicates them against SMS. Supports *Listen to SMS App Notifications* (for 5G RCS messages) under *Settings → Permissions* and *Auto-Complete on Pickup Confirmation* under *Settings → Parsing & Rules*.
+- **Configurable Notification Merge & History Rescan (Optional)**: Locally monitors third-party app notifications by default (requiring parcel context for general apps to prevent false positives; system SMS apps are gated separately by *Read SMS Notifications*), with per-app toggles and an *Express & Shopping Only* preset under *Settings → Permissions → Monitored Apps*. *Notification History* supports one-tap active status-bar rescanning plus an offline 7-day cache strictly limited to recognized, signed, or explicit parcel arrival notices (blocking OTPs, banking/payment alerts, and chat counts, with one-tap clear). Also supports *Auto-Complete on Pickup Confirmation* under *Settings → Parsing & Rules*.
 - **Offline Screenshot OCR (RapidOCR PP-OCRv4)**: Trigger one-shot capture via the **Screenshot OCR** tile, import via **Import from Photos** or Android's zero-permission Photo Picker, or share straight from your gallery:
   - Supports Cainiao, Taobao, Pinduoduo, JD, and WeChat Shop logistics screenshots, strips masked phone numbers and promo prefixes, and splits multi-parcel screenshots by card boundaries.
   - Updates auto-extracted remarks on re-scan while preserving manually edited remarks; optional **Auto-Delete Screenshot After OCR**.
 - **Sub-Location, Remark Presets & Safe Completion**: Optional locker/shelf sub-location prefixes with natural sorting (`1–9` → `A–Z`, global or per-station); quick **item-remark preset chips** (tap to fill, auto-remember, long-press to remove) and a home display toggle; 1–7 day overdue alerts, accidental-swipe-protected mark-done, one-tap station completion, and multi-select actions.
 
 <details>
-<summary>Supported Local Notification Allowlist (30+ Apps)</summary>
+<summary>Built-in Express & Shopping App Preset (30+ Apps, Configurable under Monitored Apps)</summary>
 
 - **Shopping & Local Delivery**: Pinduoduo, Cainiao, Taobao, Tmall, Alibaba (1688), Xianyu, Taote, JD, Jingxi, Douyin (incl. Lite), REDnote, Poizon, Vipshop, Xiaomi Youpin, Suning, Bilibili, Kuaishou (incl. Lite), Meituan (incl. Delivery / Select), Taobao Instant (Ele.me)
 - **Couriers & Lockers**: SF Express, Hive Box, JD Logistics, Deppon, Kuaidi100, ZTO, YTO, STO, Yunda, J&T Express, China Post EMS, Tuxi
