@@ -1170,8 +1170,137 @@ class PickupViewModel(
     fun setIncludeSmsAppNotifications(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setIncludeSmsAppNotifications(enabled)
-            showToast(if (enabled) "已开启系统短信通知补盲" else "已关闭系统短信通知补盲")
+            showToast(if (enabled) "已开启读取短信通知" else "已关闭读取短信通知")
         }
+    }
+
+    val notificationHistory: StateFlow<List<io.github.mashirojkb.pickupcode.data.local.NotificationHistoryRecord>> =
+        io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.recordsFlow
+
+    fun ensureNotificationHistoryLoaded(context: Context) {
+        val appContext = context.applicationContext
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.ensureLoaded(appContext)
+        }
+    }
+
+    fun setNotificationListenAllApps(allApps: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setNotificationListenAllApps(
+                allApps = allApps,
+                defaultIncludedPackages = io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService.ALLOWED_PACKAGES
+            )
+            showToast(if (allApps) "已切换为监听全部应用通知" else "已切换为仅监听常见快递电商")
+        }
+    }
+
+    fun setNotificationPackageEnabled(packageName: String, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setNotificationPackageEnabled(packageName, enabled)
+        }
+    }
+
+    fun rescanActiveNotifications(context: Context) {
+        val appContext = context.applicationContext
+        launchWriteGuarded {
+            val result = io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
+                .rescanActiveNotifications(appContext)
+            if (!result.serviceConnected) {
+                showToast("通知监听服务连接中，请稍后再试")
+            } else if (result.addedOrUpdatedCount > 0) {
+                showToast("已扫描当前通知栏，新增 ${result.addedOrUpdatedCount} 个取件码")
+            } else {
+                showToast("已扫描当前通知栏，暂无新的取件码")
+            }
+        }
+    }
+
+    fun rescanNotificationHistory(context: Context) {
+        val appContext = context.applicationContext
+        launchWriteGuarded {
+            val records = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.ensureLoaded(appContext)
+            }
+            if (records.isEmpty()) {
+                showToast("暂无可重扫的历史通知记录")
+                return@launchWriteGuarded
+            }
+            val currentSettings = settingsState.value
+            var totalAffected = 0
+            for (record in records) {
+                val parsedCodes = io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser.parse(
+                    rawText = record.text,
+                    stationRules = currentSettings.stationRules,
+                    excludedCodeTokens = currentSettings.excludedCodeTokens
+                ).map { it.code }.distinct()
+                if (parsedCodes != record.extractedCodes) {
+                    io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.updateExtractedCodes(
+                        context = appContext,
+                        recordId = record.id,
+                        extractedCodes = parsedCodes
+                    )
+                }
+                totalAffected += repository.ingestRawMessage(
+                    rawText = record.text,
+                    source = PickupItemEntity.SOURCE_NOTIFICATION,
+                    senderOrPackage = record.packageName,
+                    messageTimestamp = record.postTime,
+                    preloadedStationRules = currentSettings.stationRules,
+                    preloadedExcludedTokens = currentSettings.excludedCodeTokens,
+                    preloadedSettings = currentSettings
+                )
+            }
+            if (totalAffected > 0) {
+                io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
+                io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext, newParcelArrived = true)
+                io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
+                showToast("重扫完成，新增 ${totalAffected} 个取件码")
+            } else {
+                showToast("已重扫 ${records.size} 条历史通知，暂无新增取件码")
+            }
+        }
+    }
+
+    fun rescanSingleNotificationRecord(
+        context: Context,
+        record: io.github.mashirojkb.pickupcode.data.local.NotificationHistoryRecord
+    ) {
+        val appContext = context.applicationContext
+        launchWriteGuarded {
+            val currentSettings = settingsState.value
+            val parsedCodes = io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser.parse(
+                rawText = record.text,
+                stationRules = currentSettings.stationRules,
+                excludedCodeTokens = currentSettings.excludedCodeTokens
+            ).map { it.code }.distinct()
+            io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.updateExtractedCodes(
+                context = appContext,
+                recordId = record.id,
+                extractedCodes = parsedCodes
+            )
+            val report = repository.ingestRawMessageReport(
+                rawText = record.text,
+                source = PickupItemEntity.SOURCE_NOTIFICATION,
+                senderOrPackage = record.packageName,
+                messageTimestamp = record.postTime
+            )
+            if (report.addedOrUpdatedCount > 0) {
+                io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
+                io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(appContext, newParcelArrived = true)
+                io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
+                showToast("已从历史通知提取 ${report.addedOrUpdatedCount} 个取件码")
+            } else {
+                showToast(formatNoNewIngestFeedback(report, isScreenshot = false))
+            }
+        }
+    }
+
+    fun clearNotificationHistory(context: Context) {
+        val appContext = context.applicationContext
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.clearAll(appContext)
+        }
+        showToast("已清空历史通知记录")
     }
 
     fun splitStationRule(

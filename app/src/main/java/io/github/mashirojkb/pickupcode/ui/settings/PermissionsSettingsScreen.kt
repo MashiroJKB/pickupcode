@@ -58,12 +58,15 @@ fun PermissionsSettingsScreen(
     settings: AppSettings,
     hasSmsPermission: Boolean,
     hasNotificationAccess: Boolean,
+    notificationHistoryCount: Int = 0,
     hasPostNotificationsPermission: Boolean,
     isLockscreenDetailsAlwaysShown: Boolean? = null,
     canScheduleExactAlarms: Boolean,
     isIgnoringBatteryOptimizations: Boolean,
     onRequestSmsPermission: () -> Unit,
     onRequestNotificationAccess: () -> Unit,
+    onOpenNotificationApps: () -> Unit = {},
+    onOpenNotificationHistory: () -> Unit = {},
     onToggleIncludeSmsAppNotifications: (Boolean) -> Unit,
     onRequestPostNotificationsPermission: () -> Unit,
     onOpenLockscreenDetailSettings: () -> Unit = {},
@@ -104,10 +107,10 @@ fun PermissionsSettingsScreen(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // 1. 取件码识别权限（Android 13+ 未授短信时置顶受限设置放行 / 短信 / 通知读取 / 监听系统短信通知）
-            item(key = "perm_recognition_card") {
+            // 1. 短信识别（受限设置放行 / 读取系统短信 / 读取短信通知）
+            item(key = "perm_sms_recognition_card") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader(title = "取件码识别")
+                    SettingsSectionHeader(title = "短信识别")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -132,21 +135,11 @@ fun PermissionsSettingsScreen(
                         SettingsStandardActionRow(
                             icon = AppIcons.Sms,
                             badgeColor = if (hasSmsPermission) statusGreen else statusAmber,
-                            title = "短信读取权限",
+                            title = "读取系统短信",
                             subtitle = null,
                             trailingText = if (hasSmsPermission) "已开启" else "去开启",
                             trailingColor = if (hasSmsPermission) statusGreenText else blueAccent,
                             onClick = onRequestSmsPermission
-                        )
-                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
-                        SettingsStandardActionRow(
-                            icon = AppIcons.MarkEmailRead,
-                            badgeColor = if (hasNotificationAccess) statusGreen else statusAmber,
-                            title = "通知读取权限",
-                            subtitle = null,
-                            trailingText = if (hasNotificationAccess) "已开启" else "去开启",
-                            trailingColor = if (hasNotificationAccess) statusGreenText else blueAccent,
-                            onClick = onRequestNotificationAccess
                         )
                         AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                         Row(
@@ -166,11 +159,11 @@ fun PermissionsSettingsScreen(
                             ) {
                                 AppleSettingsIconBadge(
                                     icon = AppIcons.Sms,
-                                    containerColor = blueAccent
+                                    containerColor = if (settings.includeSmsAppNotifications) statusGreen else blueAccent
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
-                                    text = "监听系统短信通知",
+                                    text = "读取短信通知",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -187,6 +180,58 @@ fun PermissionsSettingsScreen(
                                 }
                             )
                         }
+                    }
+                }
+            }
+
+            // 2. 通知识别（读取应用通知 / 监听应用管理 / 历史通知记录）
+            item(key = "perm_notification_recognition_card") {
+                val appsSummary = when {
+                    settings.notificationListenAllApps && settings.excludedNotificationPackages.isEmpty() -> "全部应用"
+                    settings.notificationListenAllApps -> "已排除 ${settings.excludedNotificationPackages.size} 个"
+                    else -> "已选 ${settings.includedNotificationPackages.size} 个"
+                }
+                val historySummary = if (notificationHistoryCount > 0) {
+                    "$notificationHistoryCount 条"
+                } else {
+                    "去扫描"
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsSectionHeader(title = "通知识别")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
+                    ) {
+                        SettingsStandardActionRow(
+                            icon = AppIcons.MarkEmailRead,
+                            badgeColor = if (hasNotificationAccess) statusGreen else statusAmber,
+                            title = "读取应用通知",
+                            subtitle = null,
+                            trailingText = if (hasNotificationAccess) "已开启" else "去开启",
+                            trailingColor = if (hasNotificationAccess) statusGreenText else blueAccent,
+                            onClick = onRequestNotificationAccess
+                        )
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                        SettingsStandardActionRow(
+                            icon = AppIcons.Apps,
+                            badgeColor = blueAccent,
+                            title = "监听应用管理",
+                            subtitle = null,
+                            trailingText = appsSummary,
+                            trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = onOpenNotificationApps
+                        )
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                        SettingsStandardActionRow(
+                            icon = AppIcons.History,
+                            badgeColor = indigoAccent,
+                            title = "历史通知记录",
+                            subtitle = null,
+                            trailingText = historySummary,
+                            trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = onOpenNotificationHistory
+                        )
                     }
                 }
             }

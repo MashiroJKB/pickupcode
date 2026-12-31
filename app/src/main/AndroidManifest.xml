@@ -20,8 +20,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
-    <!-- Android 11+ 包可见性声明：用于直接唤起各主流快递/电商平台 -->
+    <!-- Android 11+ 包可见性声明：用于直接唤起各主流快递/电商平台及展示桌面应用列表（零 QUERY_ALL_PACKAGES 敏感权限） -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="com.cainiao.wireless" />
         <package android:name="com.taobao.taobao" />
         <package android:name="com.xunmeng.pinduoduo" />

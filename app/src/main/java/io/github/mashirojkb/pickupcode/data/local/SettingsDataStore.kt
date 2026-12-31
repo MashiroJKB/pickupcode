@@ -200,6 +200,9 @@ data class AppSettings(
     val autoAddNewStation: Boolean = true,
     val autoMarkPickedUpOnDoneNotification: Boolean = false,
     val includeSmsAppNotifications: Boolean = false,
+    val notificationListenAllApps: Boolean = true,
+    val excludedNotificationPackages: Set<String> = emptySet(),
+    val includedNotificationPackages: Set<String> = emptySet(),
     val showSubLocationGlobal: Boolean = false,
     val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     val customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
@@ -244,6 +247,16 @@ data class AppSettings(
 
     fun isSubLocationEnabledForStation(stationNumber: Int): Boolean =
         subLocationStationOverrides[stationNumber] ?: showSubLocationGlobal
+
+    fun isNotificationAppEnabled(packageName: String): Boolean {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return false
+        return if (notificationListenAllApps) {
+            pkg !in excludedNotificationPackages
+        } else {
+            pkg in includedNotificationPackages
+        }
+    }
 
     fun effectiveBusinessHoursForStation(stationNumber: Int): StationBusinessHours {
         if (!perStationBusinessHoursEnabled) return globalBusinessHours
@@ -311,6 +324,9 @@ class SettingsDataStore(private val context: Context) {
         val autoAddNewStation = prefs[KEY_AUTO_ADD_NEW_STATION] ?: true
         val autoMarkPickedUpOnDoneNotification = prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] ?: false
         val includeSmsAppNotifications = prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] ?: false
+        val notificationListenAllApps = prefs[KEY_NOTIFICATION_LISTEN_ALL_APPS] ?: true
+        val excludedNotificationPackages = parsePackageSet(prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES])
+        val includedNotificationPackages = parsePackageSet(prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES])
         val showSubLocationGlobal = prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] ?: false
         val subLocationStationOverrides = parseSubLocationOverrides(prefs[KEY_SUB_LOCATION_OVERRIDES])
         val customSubLocationRules = parseCustomSubLocationRulesJson(prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON])
@@ -383,6 +399,9 @@ class SettingsDataStore(private val context: Context) {
             autoAddNewStation = autoAddNewStation,
             autoMarkPickedUpOnDoneNotification = autoMarkPickedUpOnDoneNotification,
             includeSmsAppNotifications = includeSmsAppNotifications,
+            notificationListenAllApps = notificationListenAllApps,
+            excludedNotificationPackages = excludedNotificationPackages,
+            includedNotificationPackages = includedNotificationPackages,
             showSubLocationGlobal = showSubLocationGlobal,
             subLocationStationOverrides = subLocationStationOverrides,
             customSubLocationRules = customSubLocationRules,
@@ -635,6 +654,40 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setNotificationListenAllApps(
+        allApps: Boolean,
+        defaultIncludedPackages: Set<String> = emptySet()
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_NOTIFICATION_LISTEN_ALL_APPS] = allApps
+            if (allApps) {
+                prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES] = ""
+            } else {
+                prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(defaultIncludedPackages)
+            }
+        }
+    }
+
+    suspend fun setNotificationPackageEnabled(
+        packageName: String,
+        enabled: Boolean
+    ) {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val listenAll = prefs[KEY_NOTIFICATION_LISTEN_ALL_APPS] ?: true
+            if (listenAll) {
+                val excluded = parsePackageSet(prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES]).toMutableSet()
+                if (enabled) excluded.remove(pkg) else excluded.add(pkg)
+                prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(excluded)
+            } else {
+                val included = parsePackageSet(prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES]).toMutableSet()
+                if (enabled) included.add(pkg) else included.remove(pkg)
+                prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(included)
+            }
+        }
+    }
+
     suspend fun setAppLanguage(language: AppLanguage) {
         AppLocalizer.saveCachedLanguage(context, language)
         context.dataStore.edit { prefs ->
@@ -760,6 +813,9 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_AUTO_ADD_NEW_STATION] = p.autoAddNewStation
             prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] = p.autoMarkPickedUpOnDoneNotification
             prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] = p.includeSmsAppNotifications
+            prefs[KEY_NOTIFICATION_LISTEN_ALL_APPS] = p.notificationListenAllApps
+            prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(p.excludedNotificationPackages)
+            prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(p.includedNotificationPackages)
             prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] = p.showSubLocationGlobal
             prefs[KEY_SUB_LOCATION_OVERRIDES] = serializeSubLocationOverrides(p.subLocationStationOverrides)
             prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON] = serializeCustomSubLocationRulesJson(p.customSubLocationRules)
@@ -1346,7 +1402,25 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_AUTO_ADD_NEW_STATION = booleanPreferencesKey("auto_add_new_station_v1")
         private val KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION = booleanPreferencesKey("auto_mark_picked_up_on_done_notif_v1")
         private val KEY_INCLUDE_SMS_APP_NOTIFICATIONS = booleanPreferencesKey("include_sms_app_notifications_v1")
+        private val KEY_NOTIFICATION_LISTEN_ALL_APPS = booleanPreferencesKey("notification_listen_all_apps_v1")
+        private val KEY_EXCLUDED_NOTIFICATION_PACKAGES = stringPreferencesKey("excluded_notification_packages_v1")
+        private val KEY_INCLUDED_NOTIFICATION_PACKAGES = stringPreferencesKey("included_notification_packages_v1")
         private val KEY_SHOW_SUB_LOCATION_GLOBAL = booleanPreferencesKey("show_sub_location_global_v1")
+
+        internal fun parsePackageSet(raw: String?): Set<String> {
+            if (raw.isNullOrBlank()) return emptySet()
+            return raw.split(',', '\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+
+        internal fun serializePackageSet(packages: Set<String>): String =
+            packages.map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .sorted()
+                .joinToString(",")
         private val KEY_SUB_LOCATION_OVERRIDES = stringPreferencesKey("sub_location_overrides_v1")
         private val KEY_CUSTOM_SUB_LOCATION_RULES_JSON = stringPreferencesKey("custom_sub_location_rules_json_v1")
         private val KEY_CLOSING_REMINDER_ENABLED = booleanPreferencesKey("closing_reminder_enabled_v1")

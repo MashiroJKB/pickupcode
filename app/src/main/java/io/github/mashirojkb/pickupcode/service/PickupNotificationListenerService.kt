@@ -9,7 +9,11 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import io.github.mashirojkb.pickupcode.PickupApplication
+import io.github.mashirojkb.pickupcode.data.local.AppSettings
+import io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
+import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
+import io.github.mashirojkb.pickupcode.data.parser.PickupRulesRegistry
 import io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -18,13 +22,25 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
+
+/**
+ * 扫描当前通知栏现存通知的返回摘要
+ */
+data class ActiveNotificationScanResult(
+    val serviceConnected: Boolean,
+    val scannedCount: Int,
+    val addedOrUpdatedCount: Int
+)
 
 /**
  * 可选的纯本地通知监听服务：
- * - 严格按内置白名单包名过滤（仅处理拼多多、菜鸟、淘宝、京东、抖音、顺丰、丰巢及主流快递 App 通知）；
- * - 复用现有 PickupMessageParser 识别规则与屏蔽词，零额外规则配置；
- * - 复用 PickupRepository 跨来源去重合并逻辑，与短信取件码自动合并、已取件绝不复活；
- * - 严格零联网权限，不留存任何未命中取件码的无关通知文本。
+ * - 默认监听所有第三方应用通知（系统短信通知由「短信识别 → 读取短信通知」独立开关控制），
+ *   并支持在「监听应用管理」中按应用开关排除或切换为仅监听常见快递电商；
+ * - 复用现有 PickupMessageParser 三级识别规则与负向硬拦截，绝不误收无关聊天与验证码；
+ * - 仅将疑似快递/含数字通知纯离线缓存至 NotificationHistoryStore，支持随时查看与一键重扫；
+ * - 严格零联网权限。
  */
 class PickupNotificationListenerService : NotificationListenerService() {
 
@@ -34,10 +50,18 @@ class PickupNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        activeInstanceRef = WeakReference(this)
         serviceScope.launch {
             val active = runCatching { activeNotifications }.getOrNull() ?: return@launch
             processNotificationsBatch(active.toList())
         }
+    }
+
+    override fun onListenerDisconnected() {
+        if (activeInstanceRef?.get() === this) {
+            activeInstanceRef = null
+        }
+        super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -45,8 +69,6 @@ class PickupNotificationListenerService : NotificationListenerService() {
         if (!shouldInspectStatusBarNotification(sbn, packageName)) return
 
         val pkg = sbn.packageName.orEmpty()
-        if (pkg !in ALLOWED_PACKAGES && pkg !in SMS_APP_PACKAGES) return
-
         val extracted = extractNotificationText(sbn.notification)
         if (extracted.isBlank() || !shouldProcessNotificationText(pkg, extracted)) return
 
@@ -62,31 +84,55 @@ class PickupNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        if (activeInstanceRef?.get() === this) {
+            activeInstanceRef = null
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
 
-    private suspend fun processNotificationsBatch(notifications: List<StatusBarNotification>) {
-        val app = application as? PickupApplication ?: return
-        val settings = runCatching { app.repository.settingsFlow.first() }.getOrNull() ?: return
+    internal suspend fun processNotificationsBatch(
+        notifications: List<StatusBarNotification>
+    ): ActiveNotificationScanResult {
+        val app = application as? PickupApplication
+            ?: return ActiveNotificationScanResult(serviceConnected = true, scannedCount = 0, addedOrUpdatedCount = 0)
+        val settings = runCatching { app.repository.settingsFlow.first() }.getOrNull()
+            ?: return ActiveNotificationScanResult(serviceConnected = true, scannedCount = 0, addedOrUpdatedCount = 0)
 
+        var scannedCount = 0
         var totalAffected = 0
         for (sbn in notifications) {
             if (!shouldInspectStatusBarNotification(sbn, packageName)) continue
             val pkg = sbn.packageName.orEmpty()
-            if (!isPackageAllowed(pkg, settings.includeSmsAppNotifications)) continue
+            if (!isPackageAllowedForSettings(pkg, settings, packageName)) continue
 
             val extracted = extractNotificationText(sbn.notification)
             if (extracted.isBlank() || !shouldProcessNotificationText(pkg, extracted)) continue
 
+            scannedCount++
             val postTime = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+            val parsedCodes = PickupMessageParser.parse(
+                rawText = extracted,
+                stationRules = settings.stationRules,
+                excludedCodeTokens = settings.excludedCodeTokens
+            ).map { it.code }.distinct()
+
+            recordIfLikelyParcel(
+                context = applicationContext,
+                pkg = pkg,
+                extractedText = extracted,
+                postTime = postTime,
+                extractedCodes = parsedCodes
+            )
+
             totalAffected += app.repository.ingestRawMessage(
                 rawText = extracted,
                 source = PickupItemEntity.SOURCE_NOTIFICATION,
                 senderOrPackage = pkg,
                 messageTimestamp = postTime,
                 preloadedStationRules = settings.stationRules,
-                preloadedExcludedTokens = settings.excludedCodeTokens
+                preloadedExcludedTokens = settings.excludedCodeTokens,
+                preloadedSettings = settings
             )
         }
         if (totalAffected > 0) {
@@ -94,6 +140,11 @@ class PickupNotificationListenerService : NotificationListenerService() {
             PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext, newParcelArrived = true)
             StationClosingReminderManager.syncClosingReminderSync(applicationContext)
         }
+        return ActiveNotificationScanResult(
+            serviceConnected = true,
+            scannedCount = scannedCount,
+            addedOrUpdatedCount = totalAffected
+        )
     }
 
     private suspend fun ingestNotificationIfAllowed(
@@ -103,8 +154,22 @@ class PickupNotificationListenerService : NotificationListenerService() {
     ) {
         val app = application as? PickupApplication ?: return
         val settings = runCatching { app.repository.settingsFlow.first() }.getOrNull() ?: return
-        if (!isPackageAllowed(senderPackage, settings.includeSmsAppNotifications)) return
+        if (!isPackageAllowedForSettings(senderPackage, settings, packageName)) return
         if (!shouldProcessNotificationText(senderPackage, extractedText)) return
+
+        val parsedCodes = PickupMessageParser.parse(
+            rawText = extractedText,
+            stationRules = settings.stationRules,
+            excludedCodeTokens = settings.excludedCodeTokens
+        ).map { it.code }.distinct()
+
+        recordIfLikelyParcel(
+            context = applicationContext,
+            pkg = senderPackage,
+            extractedText = extractedText,
+            postTime = postTime,
+            extractedCodes = parsedCodes
+        )
 
         val affected = app.repository.ingestRawMessage(
             rawText = extractedText,
@@ -125,6 +190,12 @@ class PickupNotificationListenerService : NotificationListenerService() {
     companion object {
         internal const val PACKAGE_WECHAT = "com.tencent.mm"
 
+        @Volatile
+        private var activeInstanceRef: WeakReference<PickupNotificationListenerService>? = null
+
+        /**
+         * 常见快递与电商平台包名集合（用于快捷切换「仅常见快递电商」与列表置顶分组）
+         */
         internal val ALLOWED_PACKAGES: Set<String> = setOf(
             "com.xunmeng.pinduoduo",            // 拼多多
             "com.cainiao.wireless",             // 菜鸟
@@ -187,10 +258,39 @@ class PickupNotificationListenerService : NotificationListenerService() {
             "快递", "驿站", "丰巢", "菜鸟", "代取", "已到站", "已入库", "已放至", "美团优选"
         )
 
-        internal fun isPackageAllowed(pkg: String, includeSmsAppNotifications: Boolean): Boolean {
-            if (pkg in ALLOWED_PACKAGES) return true
-            return includeSmsAppNotifications && pkg in SMS_APP_PACKAGES
+        internal fun isPackageAllowed(
+            pkg: String,
+            includeSmsAppNotifications: Boolean,
+            listenAllApps: Boolean = true,
+            excludedPackages: Set<String> = emptySet(),
+            includedPackages: Set<String> = ALLOWED_PACKAGES,
+            selfPackageName: String = ""
+        ): Boolean {
+            val cleaned = pkg.trim()
+            if (cleaned.isEmpty()) return false
+            if (selfPackageName.isNotEmpty() && cleaned == selfPackageName) return false
+            if (cleaned in SMS_APP_PACKAGES) {
+                return includeSmsAppNotifications
+            }
+            return if (listenAllApps) {
+                cleaned !in excludedPackages
+            } else {
+                cleaned in includedPackages
+            }
         }
+
+        internal fun isPackageAllowedForSettings(
+            pkg: String,
+            settings: AppSettings,
+            selfPackageName: String = ""
+        ): Boolean = isPackageAllowed(
+            pkg = pkg,
+            includeSmsAppNotifications = settings.includeSmsAppNotifications,
+            listenAllApps = settings.notificationListenAllApps,
+            excludedPackages = settings.excludedNotificationPackages,
+            includedPackages = settings.includedNotificationPackages,
+            selfPackageName = selfPackageName
+        )
 
         internal fun shouldProcessNotificationText(pkg: String, extractedText: String): Boolean {
             if (extractedText.isBlank()) return false
@@ -201,7 +301,67 @@ class PickupNotificationListenerService : NotificationListenerService() {
             if (pkg == PACKAGE_WECHAT) {
                 return WECHAT_PICKUP_CONTEXT_KEYWORDS.any { extractedText.contains(it, ignoreCase = true) }
             }
-            return true
+            // 常见快递/电商与系统短信 App 直接放行给解析器；其余通用 App 要求含快递/取件语境关键词防误报
+            if (pkg in ALLOWED_PACKAGES || pkg in SMS_APP_PACKAGES) {
+                return true
+            }
+            return PickupRulesRegistry.STRONG_PICKUP_KEYWORDS.any { extractedText.contains(it, ignoreCase = true) } ||
+                PickupRulesRegistry.WEAK_PARCEL_CONTEXT_KEYWORDS.any { extractedText.contains(it, ignoreCase = true) }
+        }
+
+        suspend fun rescanActiveNotifications(context: Context): ActiveNotificationScanResult =
+            withContext(Dispatchers.IO) {
+                val service = activeInstanceRef?.get()
+                if (service == null) {
+                    if (isNotificationAccessEnabled(context)) {
+                        runCatching {
+                            requestRebind(ComponentName(context.applicationContext, PickupNotificationListenerService::class.java))
+                        }
+                    }
+                    return@withContext ActiveNotificationScanResult(
+                        serviceConnected = false,
+                        scannedCount = 0,
+                        addedOrUpdatedCount = 0
+                    )
+                }
+                val active = runCatching { service.activeNotifications?.toList().orEmpty() }.getOrDefault(emptyList())
+                service.processNotificationsBatch(active)
+            }
+
+        private fun recordIfLikelyParcel(
+            context: Context,
+            pkg: String,
+            extractedText: String,
+            postTime: Long,
+            extractedCodes: List<String>
+        ) {
+            val isCommonExpress = (pkg in ALLOWED_PACKAGES && pkg != PACKAGE_WECHAT) || pkg in SMS_APP_PACKAGES
+            if (!NotificationHistoryStore.shouldCacheNotification(
+                    packageName = pkg,
+                    text = extractedText,
+                    isCommonExpressPackage = isCommonExpress,
+                    extractedCodes = extractedCodes
+                )
+            ) {
+                return
+            }
+            val appLabel = resolveAppDisplayLabel(context, pkg)
+            NotificationHistoryStore.record(
+                context = context,
+                packageName = pkg,
+                appLabel = appLabel,
+                text = extractedText,
+                postTime = postTime,
+                extractedCodes = extractedCodes
+            )
+        }
+
+        private fun resolveAppDisplayLabel(context: Context, pkg: String): String {
+            return runCatching {
+                val pm = context.packageManager
+                val appInfo = pm.getApplicationInfo(pkg, 0)
+                pm.getApplicationLabel(appInfo)?.toString()?.trim().orEmpty()
+            }.getOrDefault("").ifBlank { pkg }
         }
 
         private fun shouldInspectStatusBarNotification(

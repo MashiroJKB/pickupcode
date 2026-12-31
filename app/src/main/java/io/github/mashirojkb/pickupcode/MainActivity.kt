@@ -138,6 +138,8 @@ import io.github.mashirojkb.pickupcode.ui.settings.AboutUpdateScreen
 import io.github.mashirojkb.pickupcode.ui.settings.AppIconPickerScreen
 import io.github.mashirojkb.pickupcode.ui.settings.AppearanceSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.DataBackupScreen
+import io.github.mashirojkb.pickupcode.ui.settings.NotificationAppsSettingsScreen
+import io.github.mashirojkb.pickupcode.ui.settings.NotificationHistoryScreen
 import io.github.mashirojkb.pickupcode.ui.settings.NotificationsSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.PermissionsSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.RulesSettingsScreen
@@ -373,6 +375,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class SettingsDetailPage {
+    APP_ICON_PICKER,
+    NOTIFICATION_APPS,
+    NOTIFICATION_HISTORY
+}
+
 @Composable
 fun PickupMainApp(
     viewModel: PickupViewModel,
@@ -417,7 +425,18 @@ fun PickupMainApp(
     val coroutineScope = rememberCoroutineScope()
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     val showSettingsScreen = currentTab == AppTab.SETTINGS
-    var showAppIconPickerScreen by rememberSaveable { mutableStateOf(false) }
+    var activeDetailPageName by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeDetailPage = remember(activeDetailPageName) {
+        activeDetailPageName?.let { name ->
+            runCatching { SettingsDetailPage.valueOf(name) }.getOrNull()
+        }
+    }
+    var lastRenderedDetailPage by remember { mutableStateOf<SettingsDetailPage?>(activeDetailPage) }
+    if (activeDetailPage != null) {
+        lastRenderedDetailPage = activeDetailPage
+    }
+    val hasActiveDetailPage = activeDetailPage != null
+    val notificationHistory by viewModel.notificationHistory.collectAsStateWithLifecycle()
     var activeAppIconStyle by remember {
         mutableStateOf(AppIconManager.getCachedActiveIconStyle())
     }
@@ -513,13 +532,13 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.13" }
-        }.getOrDefault("4.0.13")
+            info.versionName.orEmpty().ifBlank { "4.0.14" }
+        }.getOrDefault("4.0.14")
     }
 
     LaunchedEffect(openHomeSignal) {
         if (openHomeSignal > 0) {
-            showAppIconPickerScreen = false
+            activeDetailPageName = null
             activeSettingsSubPageName = null
             if (currentTab != AppTab.HOME) {
                 navigateToTab(AppTab.HOME)
@@ -527,14 +546,14 @@ fun PickupMainApp(
         }
     }
 
-    BackHandler(enabled = showSettingsScreen && activeSettingsSubPage == null && !showAppIconPickerScreen) {
+    BackHandler(enabled = showSettingsScreen && activeSettingsSubPage == null && !hasActiveDetailPage) {
         navigateToTab(AppTab.HOME)
     }
-    BackHandler(enabled = activeSettingsSubPage != null && !showAppIconPickerScreen) {
+    BackHandler(enabled = activeSettingsSubPage != null && !hasActiveDetailPage) {
         activeSettingsSubPageName = null
     }
-    BackHandler(enabled = showAppIconPickerScreen) {
-        showAppIconPickerScreen = false
+    BackHandler(enabled = hasActiveDetailPage) {
+        activeDetailPageName = null
     }
     BackHandler(enabled = !showSettingsScreen && isShareSelectionMode) {
         isShareSelectionMode = false
@@ -573,9 +592,16 @@ fun PickupMainApp(
     var activeLongPressItem by remember { mutableStateOf<PickupItemEntity?>(null) }
     var activeMoveUnclassifiedItems by remember { mutableStateOf<List<PickupItemEntity>?>(null) }
     val undoToaster = rememberPickupUndoToasterState()
-    LaunchedEffect(currentTab, isShareSelectionMode, activeSettingsSubPage, showAppIconPickerScreen) {
-        if (currentTab != AppTab.HOME || isShareSelectionMode || activeSettingsSubPage != null || showAppIconPickerScreen) {
+    LaunchedEffect(currentTab, isShareSelectionMode, activeSettingsSubPage, hasActiveDetailPage) {
+        if (currentTab != AppTab.HOME || isShareSelectionMode || activeSettingsSubPage != null || hasActiveDetailPage) {
             undoToaster.dismissAll()
+        }
+    }
+    LaunchedEffect(activeSettingsSubPage, activeDetailPage) {
+        if (activeSettingsSubPage == SettingsSubPage.PERMISSIONS ||
+            activeDetailPage == SettingsDetailPage.NOTIFICATION_HISTORY
+        ) {
+            viewModel.ensureNotificationHistoryLoaded(context)
         }
     }
     var batchExitingItemIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -1416,7 +1442,7 @@ fun PickupMainApp(
         label = "settings_subpage_progress"
     )
     val iconPickerProgressState = animateFloatAsState(
-        targetValue = if (showAppIconPickerScreen) 1f else 0f,
+        targetValue = if (hasActiveDetailPage) 1f else 0f,
         animationSpec = subPageTransitionSpec,
         visibilityThreshold = 0.0002f,
         label = "icon_picker_progress"
@@ -1428,7 +1454,7 @@ fun PickupMainApp(
     }
     val shouldRenderIconPicker by remember {
         derivedStateOf {
-            showAppIconPickerScreen || iconPickerProgressState.value > 0.0002f
+            hasActiveDetailPage || iconPickerProgressState.value > 0.0002f
         }
     }
     val isSubPageTransitioning by remember {
@@ -1806,7 +1832,7 @@ fun PickupMainApp(
                     AppearanceSettingsScreen(
                         settings = settings,
                         activeAppIconStyle = activeAppIconStyle,
-                        onOpenAppIconPicker = { showAppIconPickerScreen = true },
+                        onOpenAppIconPicker = { activeDetailPageName = SettingsDetailPage.APP_ICON_PICKER.name },
                         onToggleElderMode = { enabled ->
                             viewModel.setElderModeEnabled(context, enabled)
                         },
@@ -1928,12 +1954,20 @@ fun PickupMainApp(
                         settings = settings,
                         hasSmsPermission = hasSmsPermission,
                         hasNotificationAccess = hasNotificationAccess,
+                        notificationHistoryCount = notificationHistory.size,
                         hasPostNotificationsPermission = hasPostNotificationsPermission,
                         isLockscreenDetailsAlwaysShown = isLockscreenDetailsAlwaysShown,
                         canScheduleExactAlarms = canScheduleExactAlarms,
                         isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
                         onRequestSmsPermission = requestSmsPermissions,
                         onRequestNotificationAccess = requestNotificationAccess,
+                        onOpenNotificationApps = {
+                            activeDetailPageName = SettingsDetailPage.NOTIFICATION_APPS.name
+                        },
+                        onOpenNotificationHistory = {
+                            viewModel.ensureNotificationHistoryLoaded(context)
+                            activeDetailPageName = SettingsDetailPage.NOTIFICATION_HISTORY.name
+                        },
                         onToggleIncludeSmsAppNotifications = viewModel::setIncludeSmsAppNotifications,
                         onRequestPostNotificationsPermission = requestPostNotificationsPermission,
                         onOpenLockscreenDetailSettings = {
@@ -2042,24 +2076,51 @@ fun PickupMainApp(
                         }
                     }
             ) {
-            AppIconPickerScreen(
-                activeStyle = activeAppIconStyle,
-                dailyRandomEnabled = settings.dailyRandomAppIcon,
-                onToggleDailyRandom = viewModel::setDailyRandomAppIcon,
-                onApplyStyle = { targetStyle ->
-                    val currentEffective = AppIconManager.getPendingIconSwitch()?.target
-                        ?: AppIconManager.getCachedActiveIconStyle()
-                    if (targetStyle != currentEffective) {
-                        AppIconManager.schedulePendingIconSwitch(
-                            target = targetStyle,
-                            dailyRotateDateKey = AppIconManager.currentLocalDateKey()
-                        )
-                        activeAppIconStyle = targetStyle
-                        viewModel.showToast("已切换为「${targetStyle.displayName}」图标，返回桌面后自动生效")
-                    }
-                },
-                onBack = { showAppIconPickerScreen = false }
-            )
+            when (activeDetailPage ?: lastRenderedDetailPage) {
+                SettingsDetailPage.APP_ICON_PICKER -> {
+                    AppIconPickerScreen(
+                        activeStyle = activeAppIconStyle,
+                        dailyRandomEnabled = settings.dailyRandomAppIcon,
+                        onToggleDailyRandom = viewModel::setDailyRandomAppIcon,
+                        onApplyStyle = { targetStyle ->
+                            val currentEffective = AppIconManager.getPendingIconSwitch()?.target
+                                ?: AppIconManager.getCachedActiveIconStyle()
+                            if (targetStyle != currentEffective) {
+                                AppIconManager.schedulePendingIconSwitch(
+                                    target = targetStyle,
+                                    dailyRotateDateKey = AppIconManager.currentLocalDateKey()
+                                )
+                                activeAppIconStyle = targetStyle
+                                viewModel.showToast("已切换为「${targetStyle.displayName}」图标，返回桌面后自动生效")
+                            }
+                        },
+                        onBack = { activeDetailPageName = null }
+                    )
+                }
+                SettingsDetailPage.NOTIFICATION_APPS -> {
+                    NotificationAppsSettingsScreen(
+                        settings = settings,
+                        onSelectListenAllApps = viewModel::setNotificationListenAllApps,
+                        onTogglePackageEnabled = viewModel::setNotificationPackageEnabled,
+                        onBack = { activeDetailPageName = null }
+                    )
+                }
+                SettingsDetailPage.NOTIFICATION_HISTORY -> {
+                    NotificationHistoryScreen(
+                        records = notificationHistory,
+                        hasNotificationAccess = hasNotificationAccess,
+                        onRequestNotificationAccess = requestNotificationAccess,
+                        onRescanActiveNotifications = { viewModel.rescanActiveNotifications(context) },
+                        onRescanAllHistory = { viewModel.rescanNotificationHistory(context) },
+                        onRescanSingleRecord = { record ->
+                            viewModel.rescanSingleNotificationRecord(context, record)
+                        },
+                        onClearHistory = { viewModel.clearNotificationHistory(context) },
+                        onBack = { activeDetailPageName = null }
+                    )
+                }
+                null -> Unit
+            }
             }
         }
 

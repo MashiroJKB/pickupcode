@@ -65,6 +65,9 @@ data class LocalBackupPreferences(
     val autoAddNewStation: Boolean = true,
     val autoMarkPickedUpOnDoneNotification: Boolean = false,
     val includeSmsAppNotifications: Boolean = false,
+    val notificationListenAllApps: Boolean = true,
+    val excludedNotificationPackages: Set<String> = emptySet(),
+    val includedNotificationPackages: Set<String> = emptySet(),
     val showSubLocationGlobal: Boolean = false,
     val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     val customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
@@ -301,6 +304,9 @@ object LocalBackupManager {
             put("autoAddNewStation", settings.autoAddNewStation)
             put("autoMarkPickedUpOnDoneNotification", settings.autoMarkPickedUpOnDoneNotification)
             put("includeSmsAppNotifications", settings.includeSmsAppNotifications)
+            put("notificationListenAllApps", settings.notificationListenAllApps)
+            put("excludedNotificationPackages", JSONArray(settings.excludedNotificationPackages.sorted()))
+            put("includedNotificationPackages", JSONArray(settings.includedNotificationPackages.sorted()))
             put("showSubLocationGlobal", settings.showSubLocationGlobal)
             val subLocObj = JSONObject()
             settings.subLocationStationOverrides.forEach { (stationNum, enabled) ->
@@ -542,6 +548,20 @@ object LocalBackupManager {
                 StationBusinessHours.defaultGlobal()
             }
 
+            fun parseOptionalPackageArray(key: String): Set<String> {
+                if (!prefsObj.has(key) || prefsObj.isNull(key)) return emptySet()
+                val arr = prefsObj.opt(key) as? JSONArray
+                    ?: error("preferences.$key 必须是数组")
+                val out = linkedSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val v = (arr.opt(i) as? String)?.trim().orEmpty()
+                    if (v.isNotEmpty()) out.add(v)
+                }
+                return out
+            }
+            val excludedNotifPkgs = parseOptionalPackageArray("excludedNotificationPackages")
+            val includedNotifPkgs = parseOptionalPackageArray("includedNotificationPackages")
+
             val prefs = LocalBackupPreferences(
                 activeIconKey = optionalString(prefsObj, "activeIconKey", "preferences") ?: AppIconStyle.HARA.name,
                 dailyRandomAppIcon = optionalBoolean(prefsObj, "dailyRandomAppIcon", "preferences") ?: false,
@@ -567,6 +587,9 @@ object LocalBackupManager {
                 autoAddNewStation = optionalBoolean(prefsObj, "autoAddNewStation", "preferences") ?: true,
                 autoMarkPickedUpOnDoneNotification = optionalBoolean(prefsObj, "autoMarkPickedUpOnDoneNotification", "preferences") ?: false,
                 includeSmsAppNotifications = optionalBoolean(prefsObj, "includeSmsAppNotifications", "preferences") ?: false,
+                notificationListenAllApps = optionalBoolean(prefsObj, "notificationListenAllApps", "preferences") ?: true,
+                excludedNotificationPackages = excludedNotifPkgs,
+                includedNotificationPackages = includedNotifPkgs,
                 showSubLocationGlobal = optionalBoolean(prefsObj, "showSubLocationGlobal", "preferences") ?: false,
                 subLocationStationOverrides = subLocOverrides,
                 customSubLocationRules = customSubLocRules,
