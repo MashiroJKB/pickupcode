@@ -179,9 +179,6 @@
 - **Obtainium 自動追更**：已安裝 [Obtainium](https://github.com/ImranR98/Obtainium) 的使用者可點此 [**一鍵匯入本倉庫**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D)（預設追蹤標準版 `pickupcode-v*.apk`，如需僅追蹤輕量版，在匯入後的「APK 過濾正則」填入 `lite` 即可）。
 - **系統需求**：Android 10（API 29）及以上。
 
-> [!IMPORTANT]
-> **從 v3.x 升級至 v4.x 請先備份**：自 `v4.0.0` 起已切換正式發佈簽章，v3.x 舊版無法直接覆蓋安裝 v4.x。請先下載覆蓋安裝過渡備份包（[標準版 v3.8.5](https://github.com/MashiroJKB/pickupcode/releases/download/v4.0.6/upgrade-backup-pickupcode-v3.8.5.apk) / [輕量版 v3.8.5](https://github.com/MashiroJKB/pickupcode/releases/download/v4.0.6/upgrade-backup-pickupcode-v3.8.5_lite.apk)），於「設定 → 資料與備份」匯出 JSON 後解除安裝舊版，再安裝新版匯入還原；v4.x 使用者直接覆蓋升級即可。
-
 > [!TIP]
 > **Android 15+ 側載授權提示**：首次授予簡訊或通知權限時，系統可能會提示「受限制的設定」。前往系統「應用程式資訊」右上角點擊「**允許受限制的設定**」即可，App 內建了分步引導。
 
@@ -190,7 +187,7 @@
 ### 標準版和 `lite` 輕量版怎麼選？可以互相覆蓋安裝嗎？
 
 - 日常只靠簡訊/App 通知收碼、在意安裝包體積，選 **約 4.7 MB `lite` 輕量版**即可。經常需要辨識物流截圖取件碼，選 **標準版**。
-- 同大版本（`4.x.x` 系列）下兩版本均採用統一正式簽章與包名，**支援直接互相覆蓋安裝**，本機資料不會遺失。**因 `v4.0.0` 起已切換正式簽章，4.x.x 版本無法與 3.x.x 共存或直接覆蓋升級**：3.x 舊版使用者升級前請先在「設定 → 資料與備份」匯出 JSON 備份，解除安裝舊版並安裝 4.x 新版後一鍵匯入即可完整還原。
+- 兩版本均採用統一正式簽章與包名，**支援直接互相覆蓋安裝**，本機已保存的取件碼、歷史紀錄與快遞房規則資料不會遺失。
 
 ### 給了簡訊權限還是讀不到簡訊怎麼辦？
 

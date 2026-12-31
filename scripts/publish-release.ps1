@@ -6,7 +6,7 @@
     2. 发版前置保护：核对当前分支为 main、工作区无未提交源码改动、远端无冲突标签与既有 Release，默认禁用强制覆写标签；
     3. 全量二进制校验：对最终 Full + Lite 两个 APK 逐一核验正式签名证书、包名、versionName/versionCode、渠道区分与合并清单零 INTERNET 权限；
     4. 支持 -SkipBuild 复用已通过测试的正式签名包（约 20 秒完成推送与发布），-ExportDir / PICKUPCODE_RELEASE_EXPORT_DIR 可选同步一份完整版到指定目录；
-    5. 仅上传新版 Full + Lite 两个包（顶部说明直链指向 v3.8.5 过渡备份包），发布成功后自动清理根目录旧版安装包。
+    5. 仅上传新版 Full + Lite 两个包，发布成功后自动清理根目录旧版安装包。
 .EXAMPLE
     # 已完成本地构建和测试，仅推送并发布 GitHub Release（最快，~20 秒）
     .\scripts\publish-release.ps1 -SkipBuild -NotesFile release_notes.md
@@ -38,8 +38,6 @@ Push-Location $RepoRoot
 
 $ExpectedPackageName = "io.github.mashirojkb.pickupcode"
 $ExpectedReleaseCertSha256 = "e1c2ee02a62e9cd3763bd08c7353496c8b8ce7035bff51f7b4852b0265b6b913"
-$LegacyBridgeFullUrl = "https://github.com/MashiroJKB/pickupcode/releases/download/v4.0.6/upgrade-backup-pickupcode-v3.8.5.apk"
-$LegacyBridgeLiteUrl = "https://github.com/MashiroJKB/pickupcode/releases/download/v4.0.6/upgrade-backup-pickupcode-v3.8.5_lite.apk"
 
 function Resolve-SystemProxy {
     if ($env:HTTPS_PROXY) { return $env:HTTPS_PROXY }
@@ -377,27 +375,10 @@ try {
     if ([string]::IsNullOrWhiteSpace($effectiveNotesFile) -or -not (Test-Path $effectiveNotesFile)) {
         $effectiveNotesFile = Join-Path $TempDir "release_notes_$Tag.md"
         $defaultNotes = @"
-> [!IMPORTANT]
-> **从 v3.x 升级前请先备份数据**
->
-> 自 ``v4.0.0`` 起已切换为正式发布签名，**v3.x 旧版无法直接覆盖安装 $Tag**。
-> - **v3.x 用户**：请先下载并覆盖安装过渡备份包（[完整版 v3.8.5]($LegacyBridgeFullUrl) / [轻量版 v3.8.5]($LegacyBridgeLiteUrl)），在「设置 → 数据与备份」中导出 JSON 备份；卸载旧版后安装 ``$Tag``，再导入备份恢复数据。
-> - **v4.x 用户**：可直接覆盖升级。
->
-> **Important: Backup Required Before Upgrading from v3.x**
->
-> Since ``v4.0.0``, PickupCode uses an official release signing key, so **v3.x cannot upgrade directly to $Tag**.
-> - **Upgrading from v3.x**: Install the legacy bridge build ([Full v3.8.5]($LegacyBridgeFullUrl) / [Lite v3.8.5]($LegacyBridgeLiteUrl)), export a JSON backup in **Settings → Data & Backup**, uninstall the old app, install ``$Tag``, and restore.
-> - **Upgrading from v4.x**: Direct in-place update is supported.
+### 安装包说明 / APK Variants
 
----
-
-### 安装包说明 / Editions
-
-| 文件名 / File | 说明 / Description |
-| :--- | :--- |
-| ``pickupcode-$Tag.apk`` | **完整版 / Full** (arm64-v8a)，内置离线 RapidOCR 截图/相册识码引擎 |
-| ``pickupcode-${Tag}_lite.apk`` | **轻量版 / Lite** (arm64-v8a)，不含离线 OCR，安装包更小 |
+- ``pickupcode-$Tag.apk``：完整版（内置离线截图 OCR 引擎，零联网权限） / Full edition (bundled offline OCR engine, zero internet permission).
+- ``pickupcode-${Tag}_lite.apk``：轻量版（不含离线 OCR 模型，体积更小） / Lite edition (without bundled OCR models, smaller footprint).
 "@
         [System.IO.File]::WriteAllText($effectiveNotesFile, $defaultNotes, (New-Object System.Text.UTF8Encoding($false)))
     }

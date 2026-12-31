@@ -177,9 +177,6 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 - **Obtainium**: [**Add to Obtainium**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.mashirojkb.pickupcode%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMashiroJKB%2Fpickupcode%22%2C%22author%22%3A%22MashiroJKB%22%2C%22name%22%3A%22%E5%8F%96%E4%BB%B6%E7%A0%81%20%28PickupCode%29%22%7D) (tracks Standard `pickupcode-v*.apk` by default; set APK filter regex to `lite` to track Lite).
 - **Requirement**: Android 10 (API 29) or higher.
 
-> [!IMPORTANT]
-> **Upgrading from v3.x to v4.x**: Since `v4.0.0`, PickupCode uses an official release keystore and cannot directly overwrite v3.x. Install the bridge build first ([Full v3.8.5](https://github.com/MashiroJKB/pickupcode/releases/download/v4.0.6/upgrade-backup-pickupcode-v3.8.5.apk) / [Lite v3.8.5](https://github.com/MashiroJKB/pickupcode/releases/download/v4.0.6/upgrade-backup-pickupcode-v3.8.5_lite.apk)), export a JSON backup under *Settings → Data & Backup*, uninstall the old build, install v4.x, and restore. Existing v4.x users can update directly in place.
-
 > [!TIP]
 > **Android 15+ Sideload Tip**: When granting SMS or Notification Access for the first time, open **App Info → ⋮ (top-right) → Allow restricted settings**. An interactive step-by-step guide is built into the app.
 
@@ -188,7 +185,7 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 ### Standard vs. `lite` — can I upgrade between them?
 
 - Choose **`lite` (~4.7 MB)** if you only rely on SMS/notifications, or **Standard (~35.5 MB)** if you also scan parcel screenshots offline.
-- Within the `4.x.x` series, both editions share the same package ID and formal release keystore and can be installed directly over each other without losing data. **Starting with `v4.0.0`, the app uses a formal release signing key and cannot coexist with or directly overwrite `3.x.x`**: export a JSON backup under *Settings → Data & Backup*, uninstall 3.x, install 4.x, and import your backup to restore everything.
+- Both editions share the same package ID and formal release keystore and can be installed directly over each other without losing data.
 
 ### Granted SMS permission but messages are still missed?
 
