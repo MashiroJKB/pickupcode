@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
+import io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
@@ -74,7 +75,7 @@ fun AppearanceSettingsScreen(
     onOpenAppIconPicker: () -> Unit,
     onToggleElderMode: (Boolean) -> Unit = {},
     onToggleSwipeToMarkPickedUp: (Boolean) -> Unit = {},
-    onToggleShowProductRemark: (Boolean) -> Unit = {},
+    onSelectProductRemarkDisplayMode: (ProductRemarkDisplayMode) -> Unit = {},
     onSelectAppLanguage: (AppLanguage) -> Unit = {},
     onSelectPickupSortMode: (PickupSortMode) -> Unit,
     onToggleStationCollapse: (Boolean) -> Unit,
@@ -92,6 +93,7 @@ fun AppearanceSettingsScreen(
     val tealAccent = if (isDark) Color(0xFF64D2FF) else Color(0xFF32ADE6)
     val listState = rememberLazyListState()
     var showLanguagePickerDialog by remember { mutableStateOf(false) }
+    var showProductRemarkModeDialog by remember { mutableStateOf(false) }
 
     var localHomeSections by remember { mutableStateOf(settings.homeSectionOrder) }
     var pendingHomeSections by remember { mutableStateOf<List<HomeSectionType>?>(null) }
@@ -346,6 +348,18 @@ fun AppearanceSettingsScreen(
 
                         AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
+                        SettingsStandardActionRow(
+                            icon = AppIcons.EditNote,
+                            badgeColor = statusAmber,
+                            title = "商品备注",
+                            subtitle = null,
+                            trailingText = settings.productRemarkDisplayMode.displayName,
+                            trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = { showProductRemarkModeDialog = true }
+                        )
+
+                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -463,47 +477,6 @@ fun AppearanceSettingsScreen(
                                 onCheckedChange = { enabled ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleSwipeToMarkPickedUp(enabled)
-                                }
-                            )
-                        }
-
-                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsRowClick {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleShowProductRemark(!settings.showProductRemark)
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                AppleSettingsIconBadge(
-                                    icon = AppIcons.EditNote,
-                                    containerColor = statusAmber
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "商品备注",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            LiquidSwitch(
-                                checked = settings.showProductRemark,
-                                onCheckedChange = { enabled ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleShowProductRemark(enabled)
                                 }
                             )
                         }
@@ -630,6 +603,108 @@ fun AppearanceSettingsScreen(
             },
             onDismiss = { showLanguagePickerDialog = false }
         )
+    }
+
+    if (showProductRemarkModeDialog) {
+        ProductRemarkDisplayModePickerDialog(
+            currentMode = settings.productRemarkDisplayMode,
+            onSelect = { mode ->
+                showProductRemarkModeDialog = false
+                onSelectProductRemarkDisplayMode(mode)
+            },
+            onDismiss = { showProductRemarkModeDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ProductRemarkDisplayModePickerDialog(
+    currentMode: ProductRemarkDisplayMode,
+    onSelect: (ProductRemarkDisplayMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
+    val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
+    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val closeBtnBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
+
+    SpringGlassDialog(onDismissRequest = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "商品备注",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                    maxLines = 1
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .background(closeBtnBg, CircleShape)
+                        .clip(CircleShape)
+                        .appleBounceClick(pressedScale = 0.90f) { dismiss() }
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Close,
+                        contentDescription = "关闭",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(groupedSurface, AppleCorners.InnerCardShape)
+                    .clip(AppleCorners.InnerCardShape)
+            ) {
+                ProductRemarkDisplayMode.entries.forEachIndexed { idx, mode ->
+                    val isSelected = mode == currentMode
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .settingsRowClick {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                dismiss { onSelect(mode) }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = mode.displayName,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) blueAccent else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (isSelected) {
+                            Icon(
+                                imageVector = AppIcons.Check,
+                                contentDescription = null,
+                                tint = blueAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (idx < ProductRemarkDisplayMode.entries.lastIndex) {
+                        AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                    }
+                }
+            }
+        }
     }
 }
 

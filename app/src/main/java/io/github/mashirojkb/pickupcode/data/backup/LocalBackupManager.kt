@@ -50,6 +50,9 @@ data class LocalBackupPreferences(
     val enableStationCollapse: Boolean = true,
     val enableStationMarkAll: Boolean = true,
     val showProductRemark: Boolean = true,
+    val productRemarkDisplayMode: io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode =
+        if (showProductRemark) io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.ALWAYS
+        else io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.HIDDEN,
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
     val autoDeleteScreenshotAfterOcr: Boolean = false,
@@ -70,6 +73,7 @@ data class LocalBackupPreferences(
     val includedNotificationPackages: Set<String> = emptySet(),
     val hasExplicitNotificationScope: Boolean = false,
     val showSubLocationGlobal: Boolean = false,
+    val prioritizeSubLocationSort: Boolean = false,
     val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     val customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
     val closingReminderEnabled: Boolean = false,
@@ -121,6 +125,12 @@ data class BackupRestoreOptions(
     val applySettingsOnMerge: Boolean = false
 )
 
+internal enum class UnclassifiedReason {
+    NORMAL,
+    STATION_NUMBER_CONFLICT,
+    MISSING_SOURCE_RULE
+}
+
 internal data class BackupMergePlan(
     val itemsToInsert: List<PickupItemEntity>,
     val itemsToUpdate: List<PickupItemEntity>,
@@ -129,7 +139,8 @@ internal data class BackupMergePlan(
     val dismissedFingerprintsToDelete: List<String> = emptyList(),
     val mergedStationRules: List<StationRule>? = null,
     val backupStationMapping: Map<Int, Int> = emptyMap(),
-    val currentStationMapping: Map<Int, Int> = emptyMap()
+    val currentStationMapping: Map<Int, Int> = emptyMap(),
+    val pendingStationConfirmCount: Int = 0
 )
 
 data class BackupRestoreSummary(
@@ -141,7 +152,8 @@ data class BackupRestoreSummary(
     val mode: BackupRestoreMode = BackupRestoreMode.OVERWRITE,
     val mergedAddedCount: Int = 0,
     val mergedUpdatedCount: Int = 0,
-    val mergedSkippedCount: Int = 0
+    val mergedSkippedCount: Int = 0,
+    val pendingStationConfirmCount: Int = 0
 )
 
 enum class StartupRecoveryStatus {
@@ -292,7 +304,16 @@ object LocalBackupManager {
             put("pickupSortMode", settings.pickupSortMode.key)
             put("enableStationCollapse", settings.enableStationCollapse)
             put("enableStationMarkAll", settings.enableStationMarkAll)
-            put("showProductRemark", settings.showProductRemark)
+            val effectiveRemarkMode = if (
+                !settings.showProductRemark &&
+                settings.productRemarkDisplayMode == io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.ALWAYS
+            ) {
+                io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.HIDDEN
+            } else {
+                settings.productRemarkDisplayMode
+            }
+            put("showProductRemark", effectiveRemarkMode != io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.HIDDEN)
+            put("productRemarkDisplayMode", effectiveRemarkMode.key)
             put("showWidgetProductRemark", settings.showWidgetProductRemark)
             put("useOriginalBrandIcons", settings.useOriginalBrandIcons)
             put("autoDeleteScreenshotAfterOcr", settings.autoDeleteScreenshotAfterOcr)
@@ -312,6 +333,7 @@ object LocalBackupManager {
             put("excludedNotificationPackages", JSONArray(settings.excludedNotificationPackages.sorted()))
             put("includedNotificationPackages", JSONArray(settings.includedNotificationPackages.sorted()))
             put("showSubLocationGlobal", settings.showSubLocationGlobal)
+            put("prioritizeSubLocationSort", settings.prioritizeSubLocationSort)
             val subLocObj = JSONObject()
             settings.subLocationStationOverrides.forEach { (stationNum, enabled) ->
                 if (stationNum in 0..100) subLocObj.put(stationNum.toString(), enabled)
@@ -577,6 +599,10 @@ object LocalBackupManager {
                 enableStationCollapse = optionalBoolean(prefsObj, "enableStationCollapse", "preferences") ?: true,
                 enableStationMarkAll = optionalBoolean(prefsObj, "enableStationMarkAll", "preferences") ?: true,
                 showProductRemark = optionalBoolean(prefsObj, "showProductRemark", "preferences") ?: true,
+                productRemarkDisplayMode = io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.fromKey(
+                    raw = optionalString(prefsObj, "productRemarkDisplayMode", "preferences"),
+                    fallbackLegacyEnabled = optionalBoolean(prefsObj, "showProductRemark", "preferences") ?: true
+                ),
                 showWidgetProductRemark = optionalBoolean(prefsObj, "showWidgetProductRemark", "preferences") ?: true,
                 useOriginalBrandIcons = optionalBoolean(prefsObj, "useOriginalBrandIcons", "preferences") ?: false,
                 autoDeleteScreenshotAfterOcr = optionalBoolean(prefsObj, "autoDeleteScreenshotAfterOcr", "preferences") ?: false,
@@ -600,6 +626,7 @@ object LocalBackupManager {
                 includedNotificationPackages = includedNotifPkgs,
                 hasExplicitNotificationScope = hasExplicitNotificationScope,
                 showSubLocationGlobal = optionalBoolean(prefsObj, "showSubLocationGlobal", "preferences") ?: false,
+                prioritizeSubLocationSort = optionalBoolean(prefsObj, "prioritizeSubLocationSort", "preferences") ?: false,
                 subLocationStationOverrides = subLocOverrides,
                 customSubLocationRules = customSubLocRules,
                 closingReminderEnabled = optionalBoolean(prefsObj, "closingReminderEnabled", "preferences") ?: false,
@@ -1176,7 +1203,9 @@ object LocalBackupManager {
     internal data class StationMergeResolution(
         val mergedRules: List<StationRule>,
         val backupToTargetStation: Map<Int, Int>,
-        val currentToTargetStation: Map<Int, Int>
+        val currentToTargetStation: Map<Int, Int>,
+        val conflictBackupStations: Set<Int> = emptySet(),
+        val conflictCurrentStations: Set<Int> = emptySet()
     )
 
     internal fun resolveStationRulesAndMappingForMerge(
@@ -1188,65 +1217,95 @@ object LocalBackupManager {
         val whitespaceRegex = Regex("""\s+""")
         fun normName(raw: String): String = raw.trim().lowercase().replace(whitespaceRegex, "")
 
+        val currentNameCounts = currentRules
+            .filter { it.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER }
+            .map { normName(it.displayName) }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }
+            .eachCount()
+        val backupNameCounts = backupRules
+            .filter { it.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER }
+            .map { normName(it.displayName) }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }
+            .eachCount()
+
         if (!applySettingsOnMerge) {
-            // 保留本机设置：本机站号不动，将备份站点按名称复用或空闲号重映射，避免同名悬空与同号串站
+            // 保留本机设置：仅当站名在本机与备份中均唯一时才按名称复用；同备份不同站号保持独立绝不折叠
             val finalRules = currentRules.toMutableList()
             val usedNumbers = currentRules.mapTo(hashSetOf()) { it.stationNumber }
-            val nameToNumber = linkedMapOf<String, Int>()
+            val uniqueTargetNameToNumber = linkedMapOf<String, Int>()
             currentRules.forEach { rule ->
-                val norm = normName(rule.displayName)
-                if (norm.isNotEmpty()) nameToNumber.putIfAbsent(norm, rule.stationNumber)
+                if (rule.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER) {
+                    val norm = normName(rule.displayName)
+                    if (norm.isNotEmpty() && currentNameCounts[norm] == 1) {
+                        uniqueTargetNameToNumber[norm] = rule.stationNumber
+                    }
+                }
             }
             val backupMap = linkedMapOf<Int, Int>()
+            val conflictBackups = linkedSetOf<Int>()
             for (rule in backupRules) {
                 if (rule.stationNumber !in 1..SettingsDataStore.MAX_STATION_NUMBER) continue
                 val norm = normName(rule.displayName)
-                val sameNameTarget = if (norm.isNotEmpty()) nameToNumber[norm] else null
+                val canReuseByName = norm.isNotEmpty() &&
+                    backupNameCounts[norm] == 1 &&
+                    currentNameCounts[norm] == 1
+                val sameNameTarget = if (canReuseByName) uniqueTargetNameToNumber[norm] else null
                 if (sameNameTarget != null) {
                     backupMap[rule.stationNumber] = sameNameTarget
                     continue
                 }
                 if (rule.stationNumber !in usedNumbers) {
                     usedNumbers.add(rule.stationNumber)
-                    if (norm.isNotEmpty()) nameToNumber.putIfAbsent(norm, rule.stationNumber)
                     finalRules.add(rule)
                     backupMap[rule.stationNumber] = rule.stationNumber
                 } else {
-                    // 同号异站：分配空闲编号；若 1..100 已满则映射为 0（未分站待确认）
+                    // 同号异站（或同名多站冲突）：分配独立空闲编号；1..100 耗尽则记为编号冲突待确认（禁止弱匹配）
                     val freeNum = (1..SettingsDataStore.MAX_STATION_NUMBER).firstOrNull { it !in usedNumbers }
                     if (freeNum != null) {
                         usedNumbers.add(freeNum)
-                        if (norm.isNotEmpty()) nameToNumber.putIfAbsent(norm, freeNum)
                         finalRules.add(rule.copy(stationNumber = freeNum))
                         backupMap[rule.stationNumber] = freeNum
                     } else {
                         backupMap[rule.stationNumber] = 0
+                        conflictBackups.add(rule.stationNumber)
                     }
                 }
             }
             return StationMergeResolution(
                 mergedRules = finalRules,
                 backupToTargetStation = backupMap,
-                currentToTargetStation = emptyMap()
+                currentToTargetStation = emptyMap(),
+                conflictBackupStations = conflictBackups,
+                conflictCurrentStations = emptySet()
             )
         } else {
-            // 应用备份设置：备份站号为主，本机被现有包裹引用的站点按名称复用或空闲号重映射
+            // 应用备份设置：备份站号为主，仅在双侧站名均唯一时按名称复用，其余独立分配空闲号或标记编号冲突
             val finalRules = backupRules.toMutableList()
             val usedNumbers = backupRules.mapTo(hashSetOf()) { it.stationNumber }
-            val nameToNumber = linkedMapOf<String, Int>()
+            val uniqueTargetNameToNumber = linkedMapOf<String, Int>()
             backupRules.forEach { rule ->
-                val norm = normName(rule.displayName)
-                if (norm.isNotEmpty()) nameToNumber.putIfAbsent(norm, rule.stationNumber)
+                if (rule.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER) {
+                    val norm = normName(rule.displayName)
+                    if (norm.isNotEmpty() && backupNameCounts[norm] == 1) {
+                        uniqueTargetNameToNumber[norm] = rule.stationNumber
+                    }
+                }
             }
             val referencedCurrentNums = currentItems
                 .map { it.stationNumber }
                 .filter { it in 1..SettingsDataStore.MAX_STATION_NUMBER }
                 .toSet()
             val currentMap = linkedMapOf<Int, Int>()
+            val conflictCurrents = linkedSetOf<Int>()
             for (rule in currentRules) {
                 if (rule.stationNumber !in 1..SettingsDataStore.MAX_STATION_NUMBER) continue
                 val norm = normName(rule.displayName)
-                val sameNameTarget = if (norm.isNotEmpty()) nameToNumber[norm] else null
+                val canReuseByName = norm.isNotEmpty() &&
+                    currentNameCounts[norm] == 1 &&
+                    backupNameCounts[norm] == 1
+                val sameNameTarget = if (canReuseByName) uniqueTargetNameToNumber[norm] else null
                 if (sameNameTarget != null) {
                     currentMap[rule.stationNumber] = sameNameTarget
                     continue
@@ -1254,35 +1313,36 @@ object LocalBackupManager {
                 if (rule.stationNumber !in referencedCurrentNums) continue
                 if (rule.stationNumber !in usedNumbers) {
                     usedNumbers.add(rule.stationNumber)
-                    if (norm.isNotEmpty()) nameToNumber.putIfAbsent(norm, rule.stationNumber)
                     finalRules.add(rule)
                     currentMap[rule.stationNumber] = rule.stationNumber
                 } else {
                     val freeNum = (1..SettingsDataStore.MAX_STATION_NUMBER).firstOrNull { it !in usedNumbers }
                     if (freeNum != null) {
                         usedNumbers.add(freeNum)
-                        if (norm.isNotEmpty()) nameToNumber.putIfAbsent(norm, freeNum)
                         finalRules.add(rule.copy(stationNumber = freeNum))
                         currentMap[rule.stationNumber] = freeNum
                     } else {
                         currentMap[rule.stationNumber] = 0
+                        conflictCurrents.add(rule.stationNumber)
                     }
                 }
             }
             return StationMergeResolution(
                 mergedRules = finalRules,
                 backupToTargetStation = emptyMap(),
-                currentToTargetStation = currentMap
+                currentToTargetStation = currentMap,
+                conflictBackupStations = emptySet(),
+                conflictCurrentStations = conflictCurrents
             )
         }
     }
 
     /**
      * 纯函数合并规划器（可单测，索引化近似 O(N) 复杂度，严格顺序无关）：
-     * - 当传入本机站点规则时，先构建跨设备站号映射表（同名异号复用、同号异站分配空闲号或回退待确认），
-     *   统一转换站号后再进入包裹匹配，杜绝悬空站号或跨站错合；
+     * - 当传入本机站点规则时，先构建跨设备站号映射表（仅双侧站名均唯一时复用、同备份不同站保持独立、
+     *   站满冲突或源规则缺失时降级为待确认未分站并禁止同码弱匹配），杜绝折叠丢件与跨站错合；
      * - 通过 sourceFingerprint 哈希索引与 normalizedCode 分桶索引，避免大备份 O(N²) 全表扫描；
-     * - 分三阶段处理（1. 指纹精确匹配 → 2. 站点明确记录同站归并 → 3. 结合全量候选集决定未分站项归属），
+     * - 分三阶段处理（1. 指纹精确匹配 → 2. 站点明确记录同站归并 → 3. 结合全量候选集决定正常未分站项归属），
      *   任意排列顺序均产出完全一致的条数、站点、手写备注与幂等再导入结果；
      * - 真实已核销后的同码复用新件正序/逆序均严格保留为两条独立记录；
      * - 真实已核销状态不被修改备注等普通编辑撤销，推定自动归档遇待取则恢复待取；
@@ -1300,10 +1360,11 @@ object LocalBackupManager {
         class MergeSlot(
             var item: PickupItemEntity,
             val isExisting: Boolean,
+            var unclassifiedReason: UnclassifiedReason = UnclassifiedReason.NORMAL,
             var removed: Boolean = false
         )
 
-        val stationResolution = if (currentStationRules.isNotEmpty() && payload.stationRules.isNotEmpty()) {
+        val stationResolution = if (currentStationRules.isNotEmpty()) {
             resolveStationRulesAndMappingForMerge(
                 currentRules = currentStationRules,
                 backupRules = payload.stationRules,
@@ -1315,20 +1376,36 @@ object LocalBackupManager {
         }
         val backupRuleNamesByNumber = payload.stationRules.associate { it.stationNumber to it.displayName }
         val currentRuleNamesByNumber = currentStationRules.associate { it.stationNumber to it.displayName }
+        val hasStationCrossCheck = stationResolution != null
 
         fun remapItemStation(
             item: PickupItemEntity,
             mapping: Map<Int, Int>,
-            sourceRuleNames: Map<Int, String>
-        ): PickupItemEntity {
-            if (mapping.isEmpty() || item.stationNumber <= 0) return item
-            val mappedNum = mapping[item.stationNumber] ?: return item
-            if (mappedNum == item.stationNumber) return item
-            val rawName = item.stationRawName.ifBlank { sourceRuleNames[item.stationNumber].orEmpty() }
-            return item.copy(
-                stationNumber = mappedNum,
-                stationRawName = rawName
-            )
+            conflictStations: Set<Int>,
+            sourceRuleNames: Map<Int, String>,
+            checkMissingSourceRule: Boolean
+        ): Pair<PickupItemEntity, UnclassifiedReason> {
+            if (item.stationNumber <= 0) return item to UnclassifiedReason.NORMAL
+            val mappedNum = mapping[item.stationNumber]
+            if (mappedNum != null) {
+                val rawName = item.stationRawName.ifBlank { sourceRuleNames[item.stationNumber].orEmpty() }
+                val reason = if (item.stationNumber in conflictStations) {
+                    UnclassifiedReason.STATION_NUMBER_CONFLICT
+                } else {
+                    UnclassifiedReason.NORMAL
+                }
+                val remapped = if (mappedNum != item.stationNumber || rawName != item.stationRawName) {
+                    item.copy(stationNumber = mappedNum, stationRawName = rawName)
+                } else {
+                    item
+                }
+                return remapped to reason
+            }
+            // 跨设备合并中包裹引用了源规则表里缺失的站号：禁止直接沿用对端同编号借站合并，降级为待确认未分站
+            if (checkMissingSourceRule && item.stationNumber !in sourceRuleNames) {
+                return item.copy(stationNumber = 0) to UnclassifiedReason.MISSING_SOURCE_RULE
+            }
+            return item to UnclassifiedReason.NORMAL
         }
 
         val slots = ArrayList<MergeSlot>(currentItems.size + payload.pickupItems.size)
@@ -1355,10 +1432,17 @@ object LocalBackupManager {
         }
 
         val currentMapping = stationResolution?.currentToTargetStation.orEmpty()
+        val conflictCurrents = stationResolution?.conflictCurrentStations.orEmpty()
         for (originalItem in currentItems) {
-            val mappedItem = remapItemStation(originalItem, currentMapping, currentRuleNamesByNumber)
+            val (mappedItem, reason) = remapItemStation(
+                item = originalItem,
+                mapping = currentMapping,
+                conflictStations = conflictCurrents,
+                sourceRuleNames = currentRuleNamesByNumber,
+                checkMissingSourceRule = hasStationCrossCheck && applySettingsOnMerge
+            )
             val idx = slots.size
-            slots.add(MergeSlot(item = mappedItem, isExisting = true))
+            slots.add(MergeSlot(item = mappedItem, isExisting = true, unclassifiedReason = reason))
             indexSlot(idx, mappedItem)
             if (mappedItem != originalItem) {
                 updatedById[mappedItem.id] = mappedItem
@@ -1366,8 +1450,15 @@ object LocalBackupManager {
         }
 
         val backupMapping = stationResolution?.backupToTargetStation.orEmpty()
-        val mappedBackupItems = payload.pickupItems.map { item ->
-            remapItemStation(item, backupMapping, backupRuleNamesByNumber)
+        val conflictBackups = stationResolution?.conflictBackupStations.orEmpty()
+        val mappedBackupEntries = payload.pickupItems.map { item ->
+            remapItemStation(
+                item = item,
+                mapping = backupMapping,
+                conflictStations = conflictBackups,
+                sourceRuleNames = backupRuleNamesByNumber,
+                checkMissingSourceRule = hasStationCrossCheck && !applySettingsOnMerge
+            )
         }
 
         fun mergeRecord(
@@ -1502,9 +1593,10 @@ object LocalBackupManager {
             "${item.stationNumber.toString().padStart(3, '0')}|${item.createdAt.toString().padStart(15, '0')}|${item.updatedAt.toString().padStart(15, '0')}|${normCodeOf(item)}|${item.sourceFingerprint}|${item.productName}"
 
         // 阶段 1：来源指纹精确匹配（优先归并同指纹记录，完全顺序无关）
-        val remainingAfterFp = ArrayList<PickupItemEntity>(mappedBackupItems.size)
-        val sortedForPhase1 = mappedBackupItems.sortedBy { deterministicSortKey(it) }
-        for (backupItem in sortedForPhase1) {
+        val remainingAfterFp = ArrayList<Pair<PickupItemEntity, UnclassifiedReason>>(mappedBackupEntries.size)
+        val sortedForPhase1 = mappedBackupEntries.sortedBy { deterministicSortKey(it.first) }
+        for (entry in sortedForPhase1) {
+            val backupItem = entry.first
             val fpHit = if (backupItem.sourceFingerprint.isNotBlank()) {
                 byFingerprint[backupItem.sourceFingerprint]?.takeIf { !slots[it].removed }
             } else {
@@ -1513,19 +1605,19 @@ object LocalBackupManager {
             if (fpHit != null) {
                 mergeIntoSlot(fpHit, backupItem, matchedByFp = true)
             } else {
-                remainingAfterFp.add(backupItem)
+                remainingAfterFp.add(entry)
             }
         }
 
         // 阶段 2：先处理所有站点明确（stationNumber > 0）的记录，仅允许同站弱匹配，绝不提前吞并任何未分站项
         val explicitStationBackups = remainingAfterFp
-            .filter { it.stationNumber > 0 }
-            .sortedBy { deterministicSortKey(it) }
+            .filter { it.first.stationNumber > 0 }
+            .sortedBy { deterministicSortKey(it.first) }
         val unclassifiedBackups = remainingAfterFp
-            .filter { it.stationNumber <= 0 }
-            .sortedBy { deterministicSortKey(it) }
+            .filter { it.first.stationNumber <= 0 }
+            .sortedBy { deterministicSortKey(it.first) }
 
-        for (backupItem in explicitStationBackups) {
+        for ((backupItem, _) in explicitStationBackups) {
             // 同批次内可能出现相同指纹
             val fpHit = if (backupItem.sourceFingerprint.isNotBlank()) {
                 byFingerprint[backupItem.sourceFingerprint]?.takeIf { !slots[it].removed }
@@ -1559,10 +1651,12 @@ object LocalBackupManager {
             }
         }
 
-        // 阶段 3A：所有明确站点记录均已就位后，检查本机原有的未分站记录是否能唯一归入某个明确站点新记录
+        // 阶段 3A：所有明确站点记录均已就位后，检查本机原有的「正常未分站」记录是否能唯一归入某个明确站点新记录
+        // 编号冲突或源规则缺失导致的待确认项（unclassifiedReason != NORMAL）禁止弱匹配
         for (existingIdx in slots.indices) {
             val slot = slots[existingIdx]
             if (slot.removed || !slot.isExisting || slot.item.stationNumber != 0) continue
+            if (slot.unclassifiedReason != UnclassifiedReason.NORMAL) continue
             val norm = normCodeOf(slot.item)
             val bucket = byNormCode[norm].orEmpty().filter { it != existingIdx && !slots[it].removed }
             val compatibleExplicit = bucket.filter { idx ->
@@ -1588,8 +1682,10 @@ object LocalBackupManager {
             }
         }
 
-        // 阶段 3B：最后结合全部候选集处理备份中的未分站记录；存在多个不同明确站点或无法唯一确定时保留独立记录
-        for (backupItem in unclassifiedBackups) {
+        // 阶段 3B：最后结合全部候选集处理备份中的未分站记录；
+        // - 编号冲突 / 源规则缺失（unclassifiedReason != NORMAL）：禁止任何弱匹配，原样保留原站名和独立记录；
+        // - 正常未分站（NORMAL）：存在多个不同明确站点或目标为非正常未分站时保留独立记录。
+        for ((backupItem, reason) in unclassifiedBackups) {
             val fpHit = if (backupItem.sourceFingerprint.isNotBlank()) {
                 byFingerprint[backupItem.sourceFingerprint]?.takeIf { !slots[it].removed }
             } else {
@@ -1599,9 +1695,20 @@ object LocalBackupManager {
                 mergeIntoSlot(fpHit, backupItem, matchedByFp = true)
                 continue
             }
+            if (reason != UnclassifiedReason.NORMAL) {
+                val normalizedInsert = backupItem.copy(id = 0L)
+                val newIdx = slots.size
+                slots.add(MergeSlot(item = normalizedInsert, isExisting = false, unclassifiedReason = reason))
+                indexSlot(newIdx, normalizedInsert)
+                continue
+            }
             val norm = normCodeOf(backupItem)
             val bucket = byNormCode[norm].orEmpty().filter { !slots[it].removed }
-            val validIndices = bucket.filter { idx -> canWeakMatchInMerge(slots[idx].item, backupItem) }
+            val validIndices = bucket.filter { idx ->
+                val targetSlot = slots[idx]
+                targetSlot.unclassifiedReason == UnclassifiedReason.NORMAL &&
+                    canWeakMatchInMerge(targetSlot.item, backupItem)
+            }
             val distinctStations = validIndices
                 .map { slots[it].item.stationNumber }
                 .filter { it > 0 }
@@ -1612,10 +1719,12 @@ object LocalBackupManager {
             } else {
                 val normalizedInsert = backupItem.copy(id = 0L)
                 val newIdx = slots.size
-                slots.add(MergeSlot(item = normalizedInsert, isExisting = false))
+                slots.add(MergeSlot(item = normalizedInsert, isExisting = false, unclassifiedReason = UnclassifiedReason.NORMAL))
                 indexSlot(newIdx, normalizedInsert)
             }
         }
+
+        val pendingStationConfirmCount = slots.count { !it.removed && it.unclassifiedReason != UnclassifiedReason.NORMAL }
 
         val itemsToInsert = slots.asSequence()
             .filter { !it.removed && !it.isExisting }
@@ -1667,7 +1776,8 @@ object LocalBackupManager {
             dismissedFingerprintsToDelete = dismissedFingerprintsToDelete,
             mergedStationRules = stationResolution?.mergedRules,
             backupStationMapping = backupMapping,
-            currentStationMapping = currentMapping
+            currentStationMapping = currentMapping,
+            pendingStationConfirmCount = pendingStationConfirmCount
         )
     }
 
@@ -1819,6 +1929,7 @@ object LocalBackupManager {
             var mergedAdded = 0
             var mergedUpdated = 0
             var mergedSkipped = 0
+            var pendingStationConfirmCount = 0
             var effectiveRuleCount = payload.stationRules.size
             var effectiveExcludedTokenCount = payload.excludedTokens.size
 
@@ -1900,6 +2011,7 @@ object LocalBackupManager {
                                     mergedAdded = mergePlan.itemsToInsert.size
                                     mergedUpdated = mergePlan.itemsToUpdate.size
                                     mergedSkipped = mergePlan.skippedItemCount
+                                    pendingStationConfirmCount = mergePlan.pendingStationConfirmCount
                                 } else {
                                     dao.deleteAllItems()
                                     dao.deleteAllProcessedSources()
@@ -1961,6 +2073,9 @@ object LocalBackupManager {
             if (payload.normalizedOutOfRangeCount > 0) {
                 warnings.add("已将 ${payload.normalizedOutOfRangeCount} 处越界快递房记录归入待分类")
             }
+            if (pendingStationConfirmCount > 0) {
+                warnings.add("另有 $pendingStationConfirmCount 件包裹站点待确认，已保留原站名")
+            }
 
             BackupRestoreSummary(
                 itemCount = if (isMerge) mergedAdded + mergedUpdated else payload.pickupItems.size,
@@ -1971,7 +2086,8 @@ object LocalBackupManager {
                 mode = options.mode,
                 mergedAddedCount = mergedAdded,
                 mergedUpdatedCount = mergedUpdated,
-                mergedSkippedCount = mergedSkipped
+                mergedSkippedCount = mergedSkipped,
+                pendingStationConfirmCount = pendingStationConfirmCount
             )
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,7 +55,7 @@ import java.util.Locale
 /**
  * 历史通知记录页：
  * - 支持一键重扫当前通知栏中未清除的通知；
- * - 展示开启权限后本机纯离线缓存的近 7 天疑似快递/含数字通知，支持整批或单条点击按当前规则重新提取；
+ * - 真正通过 LazyColumn.itemsIndexed 虚拟化渲染最多 300 条近 7 天本地离线快递通知记录，滚动流畅零全量重组；
  * - 严格纯本地存储，随时支持一键清空。
  */
 @Composable
@@ -109,7 +110,7 @@ fun NotificationHistoryScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.Top
         ) {
             // 1. 扫描与重扫操作卡
             item(key = "notif_history_actions") {
@@ -146,125 +147,135 @@ fun NotificationHistoryScreen(
                 }
             }
 
-            // 2. 近 7 天本机疑似快递通知记录
-            item(key = "notif_history_list_section") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader(title = "近 7 天疑似快递通知")
-                    if (records.isEmpty()) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
-                                .padding(horizontal = 18.dp, vertical = 28.dp)
-                        ) {
-                            Text(
-                                text = "暂无历史通知记录",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
-                        ) {
-                            records.forEachIndexed { idx, record ->
-                                val timeText = remember(record.postTime) {
-                                    timeFormatter.format(Date(record.postTime))
-                                }
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsRowClick {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onRescanSingleRecord(record)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            androidx.compose.material3.Text(
-                                                text = record.appLabel,
-                                                style = MaterialTheme.typography.titleSmall.copy(
-                                                    fontWeight = FontWeight.SemiBold
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            androidx.compose.material3.Text(
-                                                text = timeText,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFeatureSettings = "tnum"
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        val hasMatched = record.extractedCodes.isNotEmpty()
-                                        val badgeBg = if (hasMatched) {
-                                            greenAccent.copy(alpha = if (isDark) 0.22f else 0.12f)
-                                        } else {
-                                            groupedSurface
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(AppleCorners.PillShape)
-                                                .background(badgeBg)
-                                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                                        ) {
-                                            if (hasMatched) {
-                                                androidx.compose.material3.Text(
-                                                    text = record.extractedCodes.first(),
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.SemiBold
-                                                    ),
-                                                    color = greenText,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = "点此重扫",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                        }
-                                    }
+            // 2. 近 7 天本机疑似快递通知记录（真虚拟化分组卡片）
+            item(key = "notif_history_list_header") {
+                Spacer(modifier = Modifier.height(20.dp))
+                SettingsSectionHeader(title = "近 7 天疑似快递通知")
+            }
 
+            if (records.isEmpty()) {
+                item(key = "notif_history_empty") {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
+                            .padding(horizontal = 18.dp, vertical = 28.dp)
+                    ) {
+                        Text(
+                            text = "暂无历史通知记录",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    items = records,
+                    key = { _, record -> record.id }
+                ) { idx, record ->
+                    val isFirst = idx == 0
+                    val isLast = idx == records.lastIndex
+                    val timeText = remember(record.postTime) {
+                        timeFormatter.format(Date(record.postTime))
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .groupedVirtualCardRow(isFirst = isFirst, isLast = isLast)
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .settingsRowClick {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onRescanSingleRecord(record)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     androidx.compose.material3.Text(
-                                        text = record.text,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = record.appLabel,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    androidx.compose.material3.Text(
+                                        text = timeText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
-                                if (idx < records.lastIndex) {
-                                    AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                val hasMatched = record.extractedCodes.isNotEmpty()
+                                val badgeBg = if (hasMatched) {
+                                    greenAccent.copy(alpha = if (isDark) 0.22f else 0.12f)
+                                } else {
+                                    groupedSurface
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(AppleCorners.PillShape)
+                                        .background(badgeBg)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    if (hasMatched) {
+                                        androidx.compose.material3.Text(
+                                            text = record.extractedCodes.first(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = greenText,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "点此重扫",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
+
+                            androidx.compose.material3.Text(
+                                text = record.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (!isLast) {
+                            AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
                         }
                     }
-                    SettingsSectionFooter(text = "仅本机离线留存疑似快递通知，点击条目可重新提取")
                 }
+            }
+
+            item(key = "notif_history_footer") {
+                SettingsSectionFooter(text = "仅本机离线留存疑似快递通知，点击条目可重新提取")
             }
         }
     }

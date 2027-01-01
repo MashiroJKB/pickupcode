@@ -1,6 +1,9 @@
 package io.github.mashirojkb.pickupcode.ui.home
 
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -157,12 +160,14 @@ fun HomeScreen(
     stationRules: List<StationRule>,
     pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     showSubLocationGlobal: Boolean = false,
+    prioritizeSubLocationSort: Boolean = false,
     subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
     enableStationCollapse: Boolean = true,
     enableStationMarkAll: Boolean = true,
     swipeToMarkPickedUpEnabled: Boolean = true,
-    showProductRemark: Boolean = true,
+    productRemarkDisplayMode: io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode =
+        io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.ALWAYS,
     overdueAlertEnabled: Boolean = true,
     overdueAlertDays: Int = 3,
     homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
@@ -303,6 +308,7 @@ fun HomeScreen(
         stationRules,
         pickupSortMode,
         showSubLocationGlobal,
+        prioritizeSubLocationSort,
         subLocationStationOverrides,
         customSubLocationRules
     ) {
@@ -326,7 +332,8 @@ fun HomeScreen(
                     showSubLocation = showSubLoc,
                     stationDisplayName = displayName,
                     stationKeywords = keywords,
-                    customRules = customSubLocationRules
+                    customRules = customSubLocationRules,
+                    prioritizeSubLocation = prioritizeSubLocationSort
                 )
                 val subLocMap = if (showSubLoc) {
                     sortedItems.associate { item ->
@@ -682,7 +689,7 @@ fun HomeScreen(
                                                     collapseEnabled = effectiveCollapseEnabled,
                                                     showMarkAllAction = enableStationMarkAll,
                                                     swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled,
-                                                    showProductRemark = showProductRemark,
+                                                    productRemarkDisplayMode = productRemarkDisplayMode,
                                                     parentScrollableState = listState,
                                                     swipeController = swipeController,
                                                     consumeRestoredEntrance = consumeRestoredEntrance,
@@ -1834,10 +1841,15 @@ private fun EmptyPickupStateCard(
     val checkFullPath = remember { Path() }
     val checkSegmentPath = remember { Path() }
     val checkPathMeasure = remember { PathMeasure() }
+    var cardRootOrigin by remember { mutableStateOf<Offset?>(null) }
+    var fireworksCenterInCard by remember { mutableStateOf<Offset?>(null) }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                cardRootOrigin = coords.positionInRoot()
+            }
             .graphicsLayer {
                 val p = cardReveal.value.coerceIn(0f, 1.05f)
                 val clamped = p.coerceIn(0f, 1f)
@@ -1850,6 +1862,16 @@ private fun EmptyPickupStateCard(
             }
             .liquidGlass(cornerRadius = AppleCorners.OuterCard)
     ) {
+    // 彩带层置于烟花与文字下方，并以烟花 Emoji 容器实测中心为爆炸原点环绕绽放，绝不遮挡主体或偏至文字区
+    if (newYearThemeEnabled && justClearedAll) {
+        NewYearClearConfettiBurst(
+            play = true,
+            isDark = isDark,
+            originOffset = fireworksCenterInCard,
+            initialRadiusDp = 22f,
+            modifier = Modifier.matchParentSize()
+        )
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -1858,7 +1880,18 @@ private fun EmptyPickupStateCard(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(if (newYearThemeEnabled) 76.dp else 62.dp)
+            modifier = Modifier
+                .size(if (newYearThemeEnabled) 76.dp else 62.dp)
+                .onGloballyPositioned { coords ->
+                    val rootOrigin = cardRootOrigin
+                    if (rootOrigin != null) {
+                        val iconTopLeft = coords.positionInRoot()
+                        fireworksCenterInCard = Offset(
+                            x = (iconTopLeft.x - rootOrigin.x) + coords.size.width * 0.5f,
+                            y = (iconTopLeft.y - rootOrigin.y) + coords.size.height * 0.5f
+                        )
+                    }
+                }
         ) {
             if (justClearedAll && !reducedMotion) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -2070,13 +2103,6 @@ private fun EmptyPickupStateCard(
             )
         }
     }
-        if (newYearThemeEnabled && justClearedAll) {
-            NewYearClearConfettiBurst(
-                play = true,
-                isDark = isDark,
-                modifier = Modifier.matchParentSize()
-            )
-        }
     }
 }
 

@@ -887,9 +887,16 @@ class PickupViewModel(
     }
 
     fun setShowProductRemark(enabled: Boolean) {
+        setProductRemarkDisplayMode(
+            if (enabled) io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.ALWAYS
+            else io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.HIDDEN
+        )
+    }
+
+    fun setProductRemarkDisplayMode(mode: io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode) {
         viewModelScope.launch {
-            settingsDataStore.setShowProductRemark(enabled)
-            showToast(if (enabled) "已开启：商品备注" else "已关闭：商品备注")
+            settingsDataStore.setProductRemarkDisplayMode(mode)
+            showToast("商品备注已设为：${mode.displayName}")
         }
     }
 
@@ -970,6 +977,13 @@ class PickupViewModel(
         viewModelScope.launch {
             settingsDataStore.setSubLocationGlobal(enabled)
             showToast(if (enabled) "已全部开启二级位置显示" else "已全部关闭二级位置显示")
+        }
+    }
+
+    fun setPrioritizeSubLocationSort(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setPrioritizeSubLocationSort(enabled)
+            showToast(if (enabled) "已开启：优先按二级位置排序" else "已关闭：优先按二级位置排序")
         }
     }
 
@@ -1239,9 +1253,9 @@ class PickupViewModel(
                 if (eligibleRecords.isEmpty()) {
                     return@withContext Triple(0, 0, -1)
                 }
-                // 界面保持倒序，重扫前按事件时间升序排列（同毫秒到件优先于签收），确保自动核销一次生效
+                // 界面保持倒序（按最近展示时间），重扫前按首次事件时间 firstPostTime 升序排列（同毫秒到件优先于签收），确保自动核销一次生效
                 val orderedRecords = eligibleRecords.sortedWith(
-                    compareBy<io.github.mashirojkb.pickupcode.data.local.NotificationHistoryRecord> { it.postTime }
+                    compareBy<io.github.mashirojkb.pickupcode.data.local.NotificationHistoryRecord> { it.firstPostTime }
                         .thenBy {
                             if (io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.isReliableDoneSignal(it.text)) 1 else 0
                         }
@@ -1250,11 +1264,12 @@ class PickupViewModel(
                 var totalAddedOrUpdated = 0
                 var totalAutoMarkedDone = 0
                 for (record in orderedRecords) {
-                    val parsedCodes = io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser.parse(
+                    val parsedResults = io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser.parse(
                         rawText = record.text,
                         stationRules = currentSettings.stationRules,
                         excludedCodeTokens = currentSettings.excludedCodeTokens
-                    ).map { it.code }.distinct()
+                    )
+                    val parsedCodes = parsedResults.map { it.code }.distinct()
                     if (parsedCodes != record.extractedCodes) {
                         codeUpdates[record.id] = parsedCodes
                     }
@@ -1262,10 +1277,11 @@ class PickupViewModel(
                         rawText = record.text,
                         source = PickupItemEntity.SOURCE_NOTIFICATION,
                         senderOrPackage = record.packageName,
-                        messageTimestamp = record.postTime,
+                        messageTimestamp = record.firstPostTime,
                         preloadedStationRules = currentSettings.stationRules,
                         preloadedExcludedTokens = currentSettings.excludedCodeTokens,
-                        preloadedSettings = currentSettings
+                        preloadedSettings = currentSettings,
+                        preParsedResults = parsedResults
                     )
                     totalAddedOrUpdated += report.addedOrUpdatedCount
                     totalAutoMarkedDone += report.autoMarkedDoneCount
@@ -1310,11 +1326,12 @@ class PickupViewModel(
         launchWriteGuarded {
             val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val currentSettings = repository.settingsFlow.first()
-                val parsedCodes = io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser.parse(
+                val parsedResults = io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser.parse(
                     rawText = record.text,
                     stationRules = currentSettings.stationRules,
                     excludedCodeTokens = currentSettings.excludedCodeTokens
-                ).map { it.code }.distinct()
+                )
+                val parsedCodes = parsedResults.map { it.code }.distinct()
                 io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.updateExtractedCodes(
                     context = appContext,
                     recordId = record.id,
@@ -1324,10 +1341,11 @@ class PickupViewModel(
                     rawText = record.text,
                     source = PickupItemEntity.SOURCE_NOTIFICATION,
                     senderOrPackage = record.packageName,
-                    messageTimestamp = record.postTime,
+                    messageTimestamp = record.firstPostTime,
                     preloadedStationRules = currentSettings.stationRules,
                     preloadedExcludedTokens = currentSettings.excludedCodeTokens,
-                    preloadedSettings = currentSettings
+                    preloadedSettings = currentSettings,
+                    preParsedResults = parsedResults
                 )
                 if (ingestReport.addedOrUpdatedCount > 0 || ingestReport.autoMarkedDoneCount > 0) {
                     runCatching {
@@ -1465,7 +1483,16 @@ class PickupViewModel(
 
     fun importStationRulesFromText(rawText: String) {
         launchWriteGuarded {
-            val count = repository.importStationRulesTokenAtomically(rawText)
+            val count = try {
+                repository.importStationRulesTokenAtomically(rawText)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RecoveryWriteBlockedException) {
+                throw e
+            } catch (_: Throwable) {
+                showToast("导入识别规则失败，已保留原规则")
+                return@launchWriteGuarded
+            }
             if (count > 0) {
                 showToast("成功导入 $count 个快递房识别规则")
             } else {

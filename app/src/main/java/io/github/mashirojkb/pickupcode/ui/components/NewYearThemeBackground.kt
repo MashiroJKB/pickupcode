@@ -295,6 +295,8 @@ internal fun createNewYearConfettiPieces(
 fun NewYearClearConfettiBurst(
     play: Boolean,
     isDark: Boolean,
+    originOffset: Offset? = null,
+    initialRadiusDp: Float = 20f,
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = rememberReducedMotionEnabled()
@@ -318,8 +320,9 @@ fun NewYearClearConfettiBurst(
         val p = progress.value
         if (p <= 0.001f || p >= 0.999f) return@Canvas
 
-        val originX = size.width * 0.5f
-        val originY = size.height * 0.34f
+        val originX = originOffset?.x ?: (size.width * 0.5f)
+        val originY = originOffset?.y ?: 66.dp.toPx()
+        val initialRadiusPx = initialRadiusDp.dp.toPx()
         val tSec = p * 1.5f
         val drag = 1f - 0.38f * p
         val gravityPx = 56.dp.toPx()
@@ -330,10 +333,13 @@ fun NewYearClearConfettiBurst(
 
         for (piece in pieces) {
             val speedPx = piece.speedDpPerSec.dp.toPx()
-            val vx = cos(piece.angleRad) * speedPx
-            val vy = sin(piece.angleRad) * speedPx - 26.dp.toPx()
-            val x = originX + vx * tSec * drag
-            val y = originY + vy * tSec * drag + 0.5f * gravityPx * tSec * tSec
+            val dirX = cos(piece.angleRad)
+            val dirY = sin(piece.angleRad)
+            val vx = dirX * speedPx
+            val vy = dirY * speedPx - 14.dp.toPx()
+            val x = originX + dirX * initialRadiusPx + vx * tSec * drag
+            val rawY = originY + dirY * initialRadiusPx + vy * tSec * drag + 0.5f * gravityPx * tSec * tSec
+            val y = rawY.coerceAtLeast(8.dp.toPx())
 
             val color = when (piece.colorBucket) {
                 0 -> NewYearThemeColors.ConfettiGold

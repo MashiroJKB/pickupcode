@@ -38,6 +38,9 @@ import androidx.compose.ui.util.lerp
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.snapshotFlow
 import kotlin.math.abs
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -645,6 +648,12 @@ private fun SpringGlassDialogBody(
                 }
             }
         } else {
+            // 等待首帧完成真实高度测量后再启动弹簧入场，避免大弹窗（如历史包裹）从 280dp 兜底高度突变到真实高度
+            if (sheetHeightPx.intValue <= 0) {
+                withTimeoutOrNull(80L) {
+                    snapshotFlow { sheetHeightPx.intValue }.first { it > 0 }
+                }
+            }
             launch {
                 enterProgress.animateTo(
                     targetValue = 1f,
@@ -723,7 +732,8 @@ private fun SpringGlassDialogBody(
                     }
                     scaleX = subtleScale
                     scaleY = subtleScale
-                    alpha = panelAlpha.value.coerceIn(0f, 1f)
+                    val awaitingInitialMeasure = !reducedMotion && sheetHeightPx.intValue <= 0 && progress == 0f
+                    alpha = if (awaitingInitialMeasure) 0f else panelAlpha.value.coerceIn(0f, 1f)
                     transformOrigin = TransformOrigin(0.5f, 1f)
                 }
                 .nestedScroll(nestedScrollConnection)

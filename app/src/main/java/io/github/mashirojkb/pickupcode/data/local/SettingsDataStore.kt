@@ -66,6 +66,37 @@ enum class PickupSortMode(
 }
 
 /**
+ * 首页商品备注显示方式（三档）
+ */
+enum class ProductRemarkDisplayMode(
+    val key: String,
+    val displayName: String
+) {
+    ALWAYS(
+        key = "always",
+        displayName = "始终显示"
+    ),
+    ONLY_WHEN_PRESENT(
+        key = "only_when_present",
+        displayName = "仅有备注时显示"
+    ),
+    HIDDEN(
+        key = "hidden",
+        displayName = "全部隐藏"
+    );
+
+    companion object {
+        fun fromKey(raw: String?, fallbackLegacyEnabled: Boolean = true): ProductRemarkDisplayMode {
+            val cleaned = raw?.trim().orEmpty()
+            if (cleaned.isNotEmpty()) {
+                entries.firstOrNull { it.key.equals(cleaned, ignoreCase = true) }?.let { return it }
+            }
+            return if (fallbackLegacyEnabled) ALWAYS else HIDDEN
+        }
+    }
+}
+
+/**
  * 实况通知（Android 16 Live Updates）触发模式
  */
 enum class LiveUpdateMode(
@@ -179,6 +210,11 @@ data class AppSettings(
     val enableStationCollapse: Boolean = true,
     val enableStationMarkAll: Boolean = true,
     val showProductRemark: Boolean = true,
+    val productRemarkDisplayMode: ProductRemarkDisplayMode = if (showProductRemark) {
+        ProductRemarkDisplayMode.ALWAYS
+    } else {
+        ProductRemarkDisplayMode.HIDDEN
+    },
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
     val autoDeleteScreenshotAfterOcr: Boolean = false,
@@ -204,6 +240,7 @@ data class AppSettings(
     val excludedNotificationPackages: Set<String> = emptySet(),
     val includedNotificationPackages: Set<String> = emptySet(),
     val showSubLocationGlobal: Boolean = false,
+    val prioritizeSubLocationSort: Boolean = false,
     val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     val customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
     val closingReminderEnabled: Boolean = false,
@@ -298,7 +335,12 @@ class SettingsDataStore(private val context: Context) {
         val pickupSortMode = PickupSortMode.fromKey(prefs[KEY_PICKUP_SORT_MODE])
         val enableStationCollapse = prefs[KEY_ENABLE_STATION_COLLAPSE] ?: true
         val enableStationMarkAll = prefs[KEY_ENABLE_STATION_MARK_ALL] ?: true
-        val showProductRemark = prefs[KEY_SHOW_PRODUCT_REMARK] ?: true
+        val legacyShowProductRemark = prefs[KEY_SHOW_PRODUCT_REMARK] ?: true
+        val productRemarkDisplayMode = ProductRemarkDisplayMode.fromKey(
+            raw = prefs[KEY_PRODUCT_REMARK_DISPLAY_MODE],
+            fallbackLegacyEnabled = legacyShowProductRemark
+        )
+        val showProductRemark = productRemarkDisplayMode != ProductRemarkDisplayMode.HIDDEN
         val showWidgetProductRemark = prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] ?: true
         val useOriginalBrandIcons = prefs[KEY_USE_ORIGINAL_BRAND_ICONS] ?: false
         val autoDeleteScreenshotAfterOcr = prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] ?: false
@@ -328,6 +370,7 @@ class SettingsDataStore(private val context: Context) {
         val excludedNotificationPackages = parsePackageSet(prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES])
         val includedNotificationPackages = parsePackageSet(prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES])
         val showSubLocationGlobal = prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] ?: false
+        val prioritizeSubLocationSort = prefs[KEY_PRIORITIZE_SUB_LOCATION_SORT] ?: false
         val subLocationStationOverrides = parseSubLocationOverrides(prefs[KEY_SUB_LOCATION_OVERRIDES])
         val customSubLocationRules = parseCustomSubLocationRulesJson(prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON])
         val closingReminderEnabled = prefs[KEY_CLOSING_REMINDER_ENABLED] ?: false
@@ -378,6 +421,7 @@ class SettingsDataStore(private val context: Context) {
             enableStationCollapse = enableStationCollapse,
             enableStationMarkAll = enableStationMarkAll,
             showProductRemark = showProductRemark,
+            productRemarkDisplayMode = productRemarkDisplayMode,
             showWidgetProductRemark = showWidgetProductRemark,
             useOriginalBrandIcons = useOriginalBrandIcons,
             autoDeleteScreenshotAfterOcr = autoDeleteScreenshotAfterOcr,
@@ -403,6 +447,7 @@ class SettingsDataStore(private val context: Context) {
             excludedNotificationPackages = excludedNotificationPackages,
             includedNotificationPackages = includedNotificationPackages,
             showSubLocationGlobal = showSubLocationGlobal,
+            prioritizeSubLocationSort = prioritizeSubLocationSort,
             subLocationStationOverrides = subLocationStationOverrides,
             customSubLocationRules = customSubLocationRules,
             closingReminderEnabled = closingReminderEnabled,
@@ -460,6 +505,12 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] = enabled
             prefs[KEY_SUB_LOCATION_OVERRIDES] = "{}"
+        }
+    }
+
+    suspend fun setPrioritizeSubLocationSort(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PRIORITIZE_SUB_LOCATION_SORT] = enabled
         }
     }
 
@@ -798,7 +849,8 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_PICKUP_SORT_MODE] = p.pickupSortMode.key
             prefs[KEY_ENABLE_STATION_COLLAPSE] = p.enableStationCollapse
             prefs[KEY_ENABLE_STATION_MARK_ALL] = p.enableStationMarkAll
-            prefs[KEY_SHOW_PRODUCT_REMARK] = p.showProductRemark
+            prefs[KEY_SHOW_PRODUCT_REMARK] = p.productRemarkDisplayMode != ProductRemarkDisplayMode.HIDDEN
+            prefs[KEY_PRODUCT_REMARK_DISPLAY_MODE] = p.productRemarkDisplayMode.key
             prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] = p.showWidgetProductRemark
             prefs[KEY_USE_ORIGINAL_BRAND_ICONS] = p.useOriginalBrandIcons
             prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] = p.autoDeleteScreenshotAfterOcr
@@ -821,6 +873,7 @@ class SettingsDataStore(private val context: Context) {
                 prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(p.includedNotificationPackages)
             }
             prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] = p.showSubLocationGlobal
+            prefs[KEY_PRIORITIZE_SUB_LOCATION_SORT] = p.prioritizeSubLocationSort
             prefs[KEY_SUB_LOCATION_OVERRIDES] = serializeSubLocationOverrides(p.subLocationStationOverrides)
             prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON] = serializeCustomSubLocationRulesJson(p.customSubLocationRules)
             prefs[KEY_CLOSING_REMINDER_ENABLED] = p.closingReminderEnabled
@@ -1017,8 +1070,15 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setShowProductRemark(enabled: Boolean) {
+        setProductRemarkDisplayMode(
+            if (enabled) ProductRemarkDisplayMode.ALWAYS else ProductRemarkDisplayMode.HIDDEN
+        )
+    }
+
+    suspend fun setProductRemarkDisplayMode(mode: ProductRemarkDisplayMode) {
         context.dataStore.edit { prefs ->
-            prefs[KEY_SHOW_PRODUCT_REMARK] = enabled
+            prefs[KEY_PRODUCT_REMARK_DISPLAY_MODE] = mode.key
+            prefs[KEY_SHOW_PRODUCT_REMARK] = mode != ProductRemarkDisplayMode.HIDDEN
         }
     }
 
@@ -1406,6 +1466,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_ENABLE_STATION_COLLAPSE = booleanPreferencesKey("enable_station_collapse")
         private val KEY_ENABLE_STATION_MARK_ALL = booleanPreferencesKey("enable_station_mark_all")
         private val KEY_SHOW_PRODUCT_REMARK = booleanPreferencesKey("show_product_remark_v1")
+        private val KEY_PRODUCT_REMARK_DISPLAY_MODE = stringPreferencesKey("product_remark_display_mode_v1")
         private val KEY_SHOW_WIDGET_PRODUCT_REMARK = booleanPreferencesKey("show_widget_product_remark")
         private val KEY_USE_ORIGINAL_BRAND_ICONS = booleanPreferencesKey("use_original_brand_icons")
         private val KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR = booleanPreferencesKey("auto_delete_screenshot_after_ocr_v1")
@@ -1432,6 +1493,7 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_EXCLUDED_NOTIFICATION_PACKAGES = stringPreferencesKey("excluded_notification_packages_v1")
         private val KEY_INCLUDED_NOTIFICATION_PACKAGES = stringPreferencesKey("included_notification_packages_v1")
         private val KEY_SHOW_SUB_LOCATION_GLOBAL = booleanPreferencesKey("show_sub_location_global_v1")
+        private val KEY_PRIORITIZE_SUB_LOCATION_SORT = booleanPreferencesKey("prioritize_sub_location_sort_v1")
 
         internal fun parsePackageSet(raw: String?): Set<String> {
             if (raw.isNullOrBlank()) return emptySet()

@@ -120,11 +120,12 @@ class PickupNotificationListenerService : NotificationListenerService() {
         for ((entry, _) in candidates) {
             val (pkg, extracted, postTime) = entry
             scannedCount++
-            val parsedCodes = PickupMessageParser.parse(
+            val parsedResults = PickupMessageParser.parse(
                 rawText = extracted,
                 stationRules = settings.stationRules,
                 excludedCodeTokens = settings.excludedCodeTokens
-            ).map { it.code }.distinct()
+            )
+            val parsedCodes = parsedResults.map { it.code }.distinct()
 
             recordIfLikelyParcel(
                 context = applicationContext,
@@ -141,7 +142,8 @@ class PickupNotificationListenerService : NotificationListenerService() {
                 messageTimestamp = postTime,
                 preloadedStationRules = settings.stationRules,
                 preloadedExcludedTokens = settings.excludedCodeTokens,
-                preloadedSettings = settings
+                preloadedSettings = settings,
+                preParsedResults = parsedResults
             )
             totalAddedOrUpdated += report.addedOrUpdatedCount
             totalAutoMarkedDone += report.autoMarkedDoneCount
@@ -169,11 +171,12 @@ class PickupNotificationListenerService : NotificationListenerService() {
         if (!isPackageAllowedForSettings(senderPackage, settings, packageName)) return
         if (!shouldProcessNotificationText(senderPackage, extractedText)) return
 
-        val parsedCodes = PickupMessageParser.parse(
+        val parsedResults = PickupMessageParser.parse(
             rawText = extractedText,
             stationRules = settings.stationRules,
             excludedCodeTokens = settings.excludedCodeTokens
-        ).map { it.code }.distinct()
+        )
+        val parsedCodes = parsedResults.map { it.code }.distinct()
 
         recordIfLikelyParcel(
             context = applicationContext,
@@ -190,7 +193,8 @@ class PickupNotificationListenerService : NotificationListenerService() {
             messageTimestamp = postTime,
             preloadedStationRules = settings.stationRules,
             preloadedExcludedTokens = settings.excludedCodeTokens,
-            preloadedSettings = settings
+            preloadedSettings = settings,
+            preParsedResults = parsedResults
         )
         if (report.addedOrUpdatedCount > 0 || report.autoMarkedDoneCount > 0) {
             PickupWidgetProvider.notifyWidgetDataChangedSuspend(applicationContext)

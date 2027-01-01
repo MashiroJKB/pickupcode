@@ -294,6 +294,10 @@ class MainActivity : ComponentActivity() {
         sharedImageSignal++
         incomingIntent?.removeExtra(Intent.EXTRA_STREAM)
         incomingIntent?.removeExtra(ScreenCaptureProjectionService.EXTRA_TEMP_CAPTURE_TOKEN)
+        incomingIntent?.clipData = null
+        if (incomingIntent?.action == Intent.ACTION_SEND) {
+            incomingIntent.action = Intent.ACTION_MAIN
+        }
     }
 
     private fun dispatchIncomingSharedText(incomingIntent: Intent?) {
@@ -304,6 +308,10 @@ class MainActivity : ComponentActivity() {
         sharedTextSignal++
         incomingIntent?.removeExtra(Intent.EXTRA_TEXT)
         incomingIntent?.removeExtra(Intent.EXTRA_SUBJECT)
+        incomingIntent?.clipData = null
+        if (incomingIntent?.action == Intent.ACTION_SEND) {
+            incomingIntent.action = Intent.ACTION_MAIN
+        }
     }
 
     private fun extractSharedImageUri(incomingIntent: Intent?): Uri? {
@@ -532,8 +540,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.15" }
-        }.getOrDefault("4.0.15")
+            info.versionName.orEmpty().ifBlank { "4.0.16" }
+        }.getOrDefault("4.0.16")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -1633,12 +1641,13 @@ fun PickupMainApp(
                                                 stationRules = settings.stationRules,
                                                 pickupSortMode = settings.pickupSortMode,
                                                 showSubLocationGlobal = settings.showSubLocationGlobal,
+                                                prioritizeSubLocationSort = settings.prioritizeSubLocationSort,
                                                 subLocationStationOverrides = settings.subLocationStationOverrides,
                                                 customSubLocationRules = settings.customSubLocationRules,
                                                 enableStationCollapse = settings.enableStationCollapse,
                                                 enableStationMarkAll = settings.enableStationMarkAll,
                                                 swipeToMarkPickedUpEnabled = settings.swipeToMarkPickedUpEnabled,
-                                                showProductRemark = settings.showProductRemark,
+                                                productRemarkDisplayMode = settings.productRemarkDisplayMode,
                                                 overdueAlertEnabled = settings.overdueAlertEnabled,
                                                 overdueAlertDays = settings.overdueAlertDays,
                                                 homeSectionOrder = settings.homeSectionOrder,
@@ -1837,7 +1846,7 @@ fun PickupMainApp(
                             viewModel.setElderModeEnabled(context, enabled)
                         },
                         onToggleSwipeToMarkPickedUp = viewModel::setSwipeToMarkPickedUpEnabled,
-                        onToggleShowProductRemark = viewModel::setShowProductRemark,
+                        onSelectProductRemarkDisplayMode = viewModel::setProductRemarkDisplayMode,
                         onSelectAppLanguage = { lang ->
                             viewModel.setAppLanguage(context, lang)
                         },
@@ -1879,6 +1888,7 @@ fun PickupMainApp(
                         onToggleAutoMarkPickedUpOnDoneNotification = viewModel::setAutoMarkPickedUpOnDoneNotification,
                         onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
                         onSetSubLocationGlobal = viewModel::setSubLocationGlobal,
+                        onTogglePrioritizeSubLocationSort = viewModel::setPrioritizeSubLocationSort,
                         onSetSubLocationForStation = viewModel::setSubLocationForStation,
                         onAddCustomSubLocationRule = viewModel::addCustomSubLocationRule,
                         onRemoveCustomSubLocationRule = viewModel::removeCustomSubLocationRule,
@@ -2514,7 +2524,8 @@ fun PickupMainApp(
                         sortMode = settings.pickupSortMode,
                         newYearThemeEnabled = settings.newYearThemeEnabled,
                         isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
-                        customSubLocationRules = settings.customSubLocationRules
+                        customSubLocationRules = settings.customSubLocationRules,
+                        prioritizeSubLocationSort = settings.prioritizeSubLocationSort
                     )
                     isGeneratingShareImage = false
                     shareDialogShouldDismiss = true

@@ -93,7 +93,8 @@ object PickupShareHelper {
         stationRules: List<StationRule>,
         sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
         isSubLocationEnabledForStation: (Int) -> Boolean = { false },
-        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList()
+        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList(),
+        prioritizeSubLocationSort: Boolean? = null
     ): List<ShareStationGroup> {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
@@ -121,7 +122,8 @@ object PickupShareHelper {
                     showSubLocation = showSubLoc,
                     stationDisplayName = displayName,
                     stationKeywords = keywords,
-                    customRules = customSubLocationRules
+                    customRules = customSubLocationRules,
+                    prioritizeSubLocation = prioritizeSubLocationSort ?: showSubLoc
                 )
                 val subLocMap = if (showSubLoc) {
                     sortedItems.associate { item ->
@@ -164,14 +166,16 @@ object PickupShareHelper {
         sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
         newYearThemeEnabled: Boolean = false,
         isSubLocationEnabledForStation: (Int) -> Boolean = { false },
-        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList()
+        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList(),
+        prioritizeSubLocationSort: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         val groups = groupItemsForShare(
             items = items,
             stationRules = stationRules,
             sortMode = sortMode,
             isSubLocationEnabledForStation = isSubLocationEnabledForStation,
-            customSubLocationRules = customSubLocationRules
+            customSubLocationRules = customSubLocationRules,
+            prioritizeSubLocationSort = prioritizeSubLocationSort
         )
         if (groups.isEmpty()) return@withContext false
 

@@ -188,16 +188,33 @@ fun PickedUpHistoryDialog(
     var detailFilterMonthKey by remember { mutableStateOf<HistoryMonthKey?>(null) }
     var activeMonthPickerMode by remember { mutableStateOf<HistoryMonthPickerMode?>(null) }
 
-    val monthCounts = remember(pickedUpItems) {
-        HistoryStatsCalculator.countByMonth(pickedUpItems)
+    val monthCounts by androidx.compose.runtime.produceState(
+        initialValue = emptyMap<HistoryMonthKey, Int>(),
+        key1 = pickedUpItems,
+        key2 = activeMonthPickerMode != null || activeTabIndex == 1
+    ) {
+        if (activeMonthPickerMode != null || activeTabIndex == 1 || value.isNotEmpty()) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                HistoryStatsCalculator.countByMonth(pickedUpItems)
+            }
+        }
     }
 
-    val monthStats = remember(pickedUpItems, stationRules, selectedMonthKey) {
-        HistoryStatsCalculator.calculate(
-            pickedUpItems = pickedUpItems,
-            stationRules = stationRules,
-            targetMonth = selectedMonthKey
-        )
+    val monthStats by androidx.compose.runtime.produceState<io.github.mashirojkb.pickupcode.util.HistoryMonthStats?>(
+        initialValue = null,
+        key1 = activeTabIndex == 1,
+        key2 = pickedUpItems,
+        key3 = selectedMonthKey
+    ) {
+        if (activeTabIndex == 1) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                HistoryStatsCalculator.calculate(
+                    pickedUpItems = pickedUpItems,
+                    stationRules = stationRules,
+                    targetMonth = selectedMonthKey
+                )
+            }
+        }
     }
 
     val monthScopedDetailItems = remember(pickedUpItems, detailFilterMonthKey) {
@@ -375,8 +392,21 @@ fun PickedUpHistoryDialog(
                     .weight(1f)
             ) { currentTab ->
                 if (currentTab == 1) {
-                    HistoryMonthlyStatsSection(
-                        stats = monthStats,
+                    val resolvedStats = monthStats
+                    if (resolvedStats == null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                color = primaryColor,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    } else {
+                        HistoryMonthlyStatsSection(
+                            stats = resolvedStats,
                         currentMonthKey = currentMonthKey,
                         selectedDayOfMonth = selectedDayOfMonth,
                         rulesByNum = rulesByNum,
@@ -408,6 +438,7 @@ fun PickedUpHistoryDialog(
                             }
                         }
                     )
+                    }
                 } else {
                     Column(modifier = Modifier.fillMaxSize()) {
             // 与首页完全一致的 Apple iOS 26 胶囊搜索栏 + 同行月份快速跳转筛选胶囊

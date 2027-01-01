@@ -19,7 +19,8 @@ data class NotificationHistoryRecord(
     val appLabel: String,
     val text: String,
     val postTime: Long,
-    val extractedCodes: List<String> = emptyList()
+    val extractedCodes: List<String> = emptyList(),
+    val firstPostTime: Long = postTime
 )
 
 /**
@@ -47,15 +48,34 @@ object NotificationHistoryStore {
         "储蓄卡", "借记卡", "银行卡", "消费人民币", "消费了", "支出人民币", "刷卡消费",
         "扣款", "扣费", "到账", "收款", "入账", "转入", "转出", "转账",
         "余额", "可用余额", "账户余额", "支付宝到账", "微信支付", "微信收款", "收钱码",
-        "付款成功", "支付成功", "账单金额", "还款日", "分期", "理财", "基金", "股票",
-        "提现", "充值成功", "花呗", "借呗", "白条", "微粒贷", "人民币", "RMB", "CNY",
-        "新私信", "条私信", "条新消息", "赞了你", "回复了你", "关注了你", "评论了你",
-        "@了你", "点赞", "粉丝", "开播了", "直播间"
+        "付款成功", "支付成功", "账单金额", "还款日",
+        "提现", "充值成功", "花呗", "借呗", "白条", "微粒贷",
+        "新私信", "条私信", "条新消息", "赞了你", "回复了你", "关注了你", "评论了你", "@了你"
+    )
+
+    private val SOCIAL_OR_FINANCE_PHRASE_REJECT_REGEX = Regex(
+        """(?:新增(?:了)?\s*\d+\s*位?粉丝|粉丝(?:关注|数|突破|增长)|正在直播|主播开播了|开播了|进入了?直播间|给你点了?\s*\d*\s*个?赞|收获了?\s*\d+\s*个?赞|分期还款|账单分期|基金收益|股票涨跌)"""
+    )
+
+    internal val ENGLISH_OTP_AUTH_REGEX = Regex(
+        """\b(?:verification\s+code|verify\s+code|security\s+code|auth(?:entication)?\s+code|login\s+code|passcode|one[- ]?time\s+(?:password|code|passcode)|otp|2fa|mfa)\b""",
+        RegexOption.IGNORE_CASE
     )
 
     private val AUTH_CONFLICT_WITH_LOCKER_KEYWORDS = listOf(
-        "登录", "注册", "支付", "交易", "修改密码", "重置密码", "安全码", "身份验证",
+        "登录", "注册", "支付", "交易", "修改", "变更", "更换", "换绑", "绑定", "解绑",
+        "注销", "找回", "实名", "授权", "手机号", "手机号码", "账号", "账户",
+        "请勿泄露", "切勿泄露", "不要告诉", "切勿告知", "谨防诈骗",
+        "密码", "安全码", "身份验证",
         "银行", "储蓄卡", "借记卡", "信用卡", "余额", "消费", "收款", "到账", "转账"
+    )
+
+    private val LOCKER_DEVICE_KEYWORDS = listOf(
+        "丰巢", "速递易", "中邮速递易", "快递柜", "智能柜", "自提柜", "开柜", "开箱"
+    )
+
+    private val LOCKER_ACTION_KEYWORDS = listOf(
+        "已存入", "已投入", "已投递", "已放入", "已放至", "已存放", "已到", "待取", "开柜", "开箱", "请凭", "凭"
     )
 
     private val RELIABLE_DONE_CONTEXT_KEYWORDS = listOf(
@@ -93,7 +113,9 @@ object NotificationHistoryStore {
     }
 
     /**
-     * 严格判定是否为明确快递柜开柜/取件验证码（排除登录/支付/金融语义）。
+     * 严格判定是否为明确快递柜开柜/取件验证码：
+     * - 任何账号/手机号修改、绑定、登录、支付、请勿泄露等认证动作一律硬拒绝；
+     * - 普通「验证码」必须同时具备快递柜实体与明确到件/开柜动作语义，杜绝误判。
      */
     internal fun isExplicitLockerVerificationCode(text: String): Boolean {
         val cleaned = text.trim()
@@ -101,22 +123,40 @@ object NotificationHistoryStore {
         if (AUTH_CONFLICT_WITH_LOCKER_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }) {
             return false
         }
+        if (ENGLISH_OTP_AUTH_REGEX.containsMatchIn(cleaned)) {
+            return false
+        }
         if (PickupRulesRegistry.LOCKER_VERIFY_EXPLICIT_PHRASES.any { cleaned.contains(it, ignoreCase = true) }) {
             return true
         }
         return cleaned.contains("验证码") &&
-            PickupRulesRegistry.LOCKER_VERIFY_CONTEXT_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
+            LOCKER_DEVICE_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) } &&
+            LOCKER_ACTION_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
+    }
+
+    private fun hasExplicitParcelArrivalCue(cleaned: String): Boolean {
+        val hasExplicitCodeLabel = PickupRulesRegistry.EXPLICIT_CODE_LABEL_KEYWORDS.any {
+            cleaned.contains(it, ignoreCase = true)
+        }
+        if (hasExplicitCodeLabel) return true
+        val hasAction = EXPLICIT_ARRIVAL_ACTION_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
+        val hasLocation = EXPLICIT_LOCATION_OR_LOCKER_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
+        return hasAction && hasLocation
     }
 
     /**
      * 隐私与非快递硬拦截（优先于所有放行分支，包括已提取码与常见应用包名）：
-     * 拦截登录/注册/支付验证码、金融交易/余额/收款/账单以及社交私信计数通知。
+     * - 拦截登录/注册/支付/修改手机号等中英文验证码、金融交易/余额/收款/账单以及明确社交私信通知；
+     * - 避免把「龙口粉丝」「红薯粉丝」「直播间专拍」等商品名误判为社交/金融消息。
      */
     internal fun isSensitiveNonParcelNotification(text: String): Boolean {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return true
         if (isExplicitLockerVerificationCode(cleaned)) return false
 
+        if (ENGLISH_OTP_AUTH_REGEX.containsMatchIn(cleaned)) {
+            return true
+        }
         if (PickupRulesRegistry.VERIFICATION_STRICT_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }) {
             return true
         }
@@ -129,6 +169,9 @@ object NotificationHistoryStore {
         if (FINANCIAL_AMOUNT_REGEX.containsMatchIn(cleaned) &&
             (cleaned.contains("尾号") || cleaned.contains("卡") || cleaned.contains("支付") || cleaned.contains("账"))
         ) {
+            return true
+        }
+        if (!hasExplicitParcelArrivalCue(cleaned) && SOCIAL_OR_FINANCE_PHRASE_REJECT_REGEX.containsMatchIn(cleaned)) {
             return true
         }
         return false
@@ -305,7 +348,8 @@ object NotificationHistoryStore {
         val dupIndex = mutable.indexOfFirst { item ->
             item.packageName == incoming.packageName &&
                 item.text == incoming.text &&
-                kotlin.math.abs(item.postTime - incoming.postTime) <= DEDUP_WINDOW_MILLIS
+                (kotlin.math.abs(item.postTime - incoming.postTime) <= DEDUP_WINDOW_MILLIS ||
+                    kotlin.math.abs(item.firstPostTime - incoming.firstPostTime) <= DEDUP_WINDOW_MILLIS)
         }
         if (dupIndex >= 0) {
             val old = mutable[dupIndex]
@@ -313,6 +357,7 @@ object NotificationHistoryStore {
             mutable[dupIndex] = old.copy(
                 appLabel = incoming.appLabel.ifBlank { old.appLabel },
                 postTime = maxOf(old.postTime, incoming.postTime),
+                firstPostTime = minOf(old.firstPostTime, incoming.firstPostTime),
                 extractedCodes = mergedCodes
             )
         } else {
@@ -351,6 +396,7 @@ object NotificationHistoryStore {
             obj.put("appLabel", r.appLabel)
             obj.put("text", r.text)
             obj.put("postTime", r.postTime)
+            obj.put("firstPostTime", r.firstPostTime)
             val codesArr = JSONArray()
             r.extractedCodes.forEach { codesArr.put(it) }
             obj.put("extractedCodes", codesArr)
@@ -378,14 +424,17 @@ object NotificationHistoryStore {
                             }
                         }
                     }
+                    val lastTime = obj.optLong("postTime", 0L)
+                    val firstTime = obj.optLong("firstPostTime", 0L).takeIf { it > 0L } ?: lastTime
                     add(
                         NotificationHistoryRecord(
                             id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
                             packageName = pkg,
                             appLabel = obj.optString("appLabel").ifBlank { pkg },
                             text = text,
-                            postTime = obj.optLong("postTime", 0L),
-                            extractedCodes = codes
+                            postTime = lastTime,
+                            extractedCodes = codes,
+                            firstPostTime = minOf(firstTime, lastTime)
                         )
                     )
                 }

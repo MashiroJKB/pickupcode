@@ -174,7 +174,8 @@ fun StationGroupCard(
     collapseEnabled: Boolean = true,
     showMarkAllAction: Boolean = true,
     swipeToMarkPickedUpEnabled: Boolean = true,
-    showProductRemark: Boolean = true,
+    productRemarkDisplayMode: io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode =
+        io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.ALWAYS,
     parentScrollableState: ScrollableState? = null,
     swipeController: SharedSwipeBoxController = rememberSharedSwipeBoxController(),
     consumeRestoredEntrance: (Long) -> Boolean = { false },
@@ -659,7 +660,7 @@ fun StationGroupCard(
                                 accentColor = accentColor,
                                 overdueDays = overdueDays,
                                 swipeToMarkPickedUpEnabled = swipeToMarkPickedUpEnabled && !elder.enabled && !isShareSelectionMode && !isWholeCardExiting,
-                                showProductRemark = showProductRemark,
+                                productRemarkDisplayMode = productRemarkDisplayMode,
                                 parentScrollableState = parentScrollableState,
                                 isLastItemInStation = isSingleItemStation,
                                 swipeController = swipeController,
@@ -727,7 +728,8 @@ fun PickupItemCard(
     accentColor: Color,
     overdueDays: Int = 0,
     swipeToMarkPickedUpEnabled: Boolean = false,
-    showProductRemark: Boolean = true,
+    productRemarkDisplayMode: io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode =
+        io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.ALWAYS,
     parentScrollableState: ScrollableState? = null,
     isLastItemInStation: Boolean = false,
     swipeController: SharedSwipeBoxController = rememberSharedSwipeBoxController(),
@@ -916,7 +918,13 @@ fun PickupItemCard(
                     }
                 }
 
-                if (showProductRemark) {
+                val hasRemark = item.productName.isNotBlank()
+                val shouldShowRemarkRow = when (productRemarkDisplayMode) {
+                    io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.ALWAYS -> true
+                    io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.ONLY_WHEN_PRESENT -> hasRemark
+                    io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.HIDDEN -> false
+                }
+                if (shouldShowRemarkRow) {
                     Spacer(modifier = Modifier.height(3.dp))
 
                     Row(
@@ -930,7 +938,6 @@ fun PickupItemCard(
                             }
                             .padding(vertical = 4.dp, horizontal = 2.dp)
                     ) {
-                        val hasRemark = item.productName.isNotBlank()
                         Text(
                             text = if (hasRemark) item.productName else "添加商品备注",
                             style = MaterialTheme.typography.bodyMedium.copy(

@@ -458,8 +458,8 @@ object PickupMessageParser {
             }
             // 2. 显式/横杠码（仅在清洗掉日期/时间/电话/门牌后的安全文本中提取）
             lineCodes.addAll(extractPickupCodes(sanitized, combinedExclusions))
-            // 3. 宽松拆词，支持纯裸码如 "AB-12" / "A-683" / "A683" / "882310"
-            if (lineCodes.isEmpty()) {
+            // 3. 宽松拆词，仅在整行属于纯码或明确多码列表（不含英文/自然语言普通正文句子）时启用纯数字裸码兜底
+            if (lineCodes.isEmpty() && canRunLooseTokenFallback(sanitized)) {
                 for (token in sanitized.split(MULTI_CODE_SPLIT_REGEX)) {
                     val cleaned = cleanCodeToken(token)
                     val upper = cleaned.uppercase()
@@ -1708,6 +1708,21 @@ object PickupMessageParser {
     private val MANUAL_PASTE_SINGLE_TIME_REGEX = Regex("""(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)""")
     private val MANUAL_PASTE_LANDLINE_REGEX = Regex("""(?<!\d)(?:0\d{2,3}-?\d{7,8}|[48]00-?\d{3}-?\d{4})(?!\d)""")
     private val MANUAL_PASTE_HYPHEN_ADDRESS_REGEX = Regex("""(?<![A-Za-z0-9-])\d{1,4}(?:-\d{1,4}){1,2}\s*(?:室|号室|号房|户|单元|栋|幢|号楼|楼|层|号门|号铺|号院)""")
+    private val MANUAL_PASTE_ENGLISH_WORD_REGEX = Regex("""\b[A-Za-z]{2,}\b""")
+
+    private fun canRunLooseTokenFallback(sanitizedLine: String): Boolean {
+        val englishWords = MANUAL_PASTE_ENGLISH_WORD_REGEX.findAll(sanitizedLine)
+            .map { it.value }
+            .filterNot { token ->
+                // 放行极短区域/货架字母前缀（如 "AB"）
+                token.length <= 2 && token.all { it.isUpperCase() }
+            }
+            .toList()
+        if (englishWords.size >= 2) {
+            return false
+        }
+        return true
+    }
 
     private fun sanitizeNoiseForManualPaste(
         text: String,

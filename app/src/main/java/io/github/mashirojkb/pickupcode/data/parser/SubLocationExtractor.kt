@@ -485,10 +485,11 @@ object SubLocationExtractor {
         showSubLocation: Boolean,
         stationDisplayName: String,
         stationKeywords: List<String> = emptyList(),
-        customRules: List<CustomSubLocationRule> = emptyList()
+        customRules: List<CustomSubLocationRule> = emptyList(),
+        prioritizeSubLocation: Boolean = showSubLocation
     ): List<PickupItemEntity> {
         if (items.size <= 1) return items
-        if (!showSubLocation) {
+        if (!showSubLocation || !prioritizeSubLocation) {
             return PickupItemEntity.sortItems(items, sortMode)
         }
         val subLocMap = HashMap<Long, String>(items.size)

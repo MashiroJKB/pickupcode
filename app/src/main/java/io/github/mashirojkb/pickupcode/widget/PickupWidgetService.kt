@@ -226,7 +226,8 @@ internal suspend fun loadWidgetSnapshot(context: Context): WidgetSnapshot =
                         showSubLocation = showSubLoc,
                         stationDisplayName = stationLabel,
                         stationKeywords = keywords,
-                        customRules = settings.customSubLocationRules
+                        customRules = settings.customSubLocationRules,
+                        prioritizeSubLocation = settings.prioritizeSubLocationSort
                     )
                     if (showSubLoc) {
                         for (item in sortedItems) {

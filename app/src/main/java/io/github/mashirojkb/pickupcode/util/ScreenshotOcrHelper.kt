@@ -97,10 +97,43 @@ object ScreenshotOcrHelper {
     }
 
     /**
+     * 判断局部外扩重识别的新文本是否值得替换原残缺码块：
+     * - 完整标准分段码数量增加时直接采纳；
+     * - 未救出新增完整码时，仅当新增字符全为纯码字符（数字/字母/横杠分隔符）才采纳，
+     *   防止外扩框吸进邻近「复制」「待取」等按钮词并造成重复拼接。
+     */
+    internal fun shouldAcceptReexpandReplacement(oldText: String, newText: String): Boolean {
+        val oldClean = oldText.trim()
+        val newClean = newText.trim()
+        if (newClean.isEmpty() || newClean == oldClean) return false
+        val oldCount = extractCompleteHyphenCodes(oldClean).size
+        val newCount = extractCompleteHyphenCodes(newClean).size
+        if (newCount > oldCount) return true
+        if (newCount < oldCount || newClean.length <= oldClean.length) return false
+
+        val addedChars = if (newClean.contains(oldClean)) {
+            newClean.replaceFirst(oldClean, "")
+        } else {
+            val commonPrefix = oldClean.commonPrefixWith(newClean)
+            val oldRem = oldClean.removePrefix(commonPrefix)
+            val newRem = newClean.removePrefix(commonPrefix)
+            val commonSuffix = oldRem.commonSuffixWith(newRem)
+            newRem.removeSuffix(commonSuffix)
+        }.trim()
+        if (addedChars.isEmpty()) return false
+        val hasCodeChar = addedChars.any { it.isDigit() || it in 'A'..'Z' || it in 'a'..'z' }
+        val allPureCodeChars = addedChars.all {
+            it.isDigit() || it in 'A'..'Z' || it in 'a'..'z' || it == '-' || it == '—' || it == '–' || it == '_' || it == ' '
+        }
+        return hasCodeChar && allPureCodeChars
+    }
+
+    /**
      * 非破坏性增强通道字面合并：
      * - 主通道文本块永不因增强通道未识别到而被删掉；
-     * - 增强通道仅在读出完整标准分段码且同视觉行结果更完整（或置信度更高且不丢码）时替换，
-     *   或补录主通道遗漏的标准码行；全程仅使用 OCR 原文，不做拼接或改写。
+     * - 仅在同一视觉行且水平区域对齐（重叠 >= 25% 或中心 X 偏差 <= 60%）时择优替换，
+     *   杜绝双列截图中补扫出的右列取件码覆盖同行左列驿站名/品牌名；
+     * - 不满足水平对齐的增强块作为独立块追加。
      */
     internal fun mergeOcrEnhancementBlocks(
         primary: List<OcrTextBlock>,
@@ -112,13 +145,27 @@ object ScreenshotOcrHelper {
             for (candidate in channel) {
                 val candidateCodes = extractCompleteHyphenCodes(candidate.text)
                 if (candidateCodes.isEmpty()) continue
+                val caLeft = min(candidate.left, candidate.right)
+                val caRight = max(candidate.left, candidate.right)
+                val caWidth = (caRight - caLeft).coerceAtLeast(1.0)
+                val caCenterX = (caLeft + caRight) * 0.5
+
                 var matchIndex = -1
                 var minDy = Double.POSITIVE_INFINITY
                 for (i in merged.indices) {
                     val existing = merged[i]
                     val dy = abs(existing.centerY - candidate.centerY)
                     val tolerance = max(existing.height, candidate.height) * MERGE_LINE_Y_TOLERANCE_RATIO
-                    if (dy <= tolerance && dy < minDy) {
+                    if (dy > tolerance) continue
+
+                    val exLeft = min(existing.left, existing.right)
+                    val exRight = max(existing.left, existing.right)
+                    val exWidth = (exRight - exLeft).coerceAtLeast(1.0)
+                    val exCenterX = (exLeft + exRight) * 0.5
+                    val overlapX = (min(exRight, caRight) - max(exLeft, caLeft)).coerceAtLeast(0.0)
+                    val horizontallyAligned = overlapX >= min(exWidth, caWidth) * 0.25 ||
+                        abs(exCenterX - caCenterX) <= max(exWidth, caWidth) * 0.60
+                    if (horizontallyAligned && dy < minDy) {
                         minDy = dy
                         matchIndex = i
                     }

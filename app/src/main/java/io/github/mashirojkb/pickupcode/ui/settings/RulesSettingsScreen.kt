@@ -102,6 +102,7 @@ fun RulesSettingsScreen(
     onToggleAutoMarkPickedUpOnDoneNotification: (Boolean) -> Unit = {},
     onToggleAutoDeleteScreenshotAfterOcr: (Boolean) -> Unit = {},
     onSetSubLocationGlobal: (Boolean) -> Unit = {},
+    onTogglePrioritizeSubLocationSort: (Boolean) -> Unit = {},
     onSetSubLocationForStation: (stationNumber: Int, enabled: Boolean) -> Unit = { _, _ -> },
     onAddCustomSubLocationRule: (pattern: String, stationNumber: Int?, isRegex: Boolean) -> Unit = { _, _, _ -> },
     onRemoveCustomSubLocationRule: (ruleId: String) -> Unit = {},
@@ -891,47 +892,19 @@ fun RulesSettingsScreen(
                         )
                     }
 
-                    AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .settingsRowClick {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showCustomSubLocationDialog = true
-                            }
-                            .padding(horizontal = 16.dp, vertical = 11.dp)
-                    ) {
-                        Text(
-                            text = "自定义二级位置规则",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (settings.customSubLocationRules.isEmpty()) "未设置" else "已设 ${settings.customSubLocationRules.size} 条",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                softWrap = false,
-                                maxLines = 1
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = AppIcons.ArrowForwardIos,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
+                    SettingsStandardActionRow(
+                        icon = AppIcons.Tune,
+                        badgeColor = blueAccent,
+                        title = "自定义二级位置规则",
+                        subtitle = null,
+                        trailingText = if (settings.customSubLocationRules.isEmpty()) "未设置" else "已设 ${settings.customSubLocationRules.size} 条",
+                        trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = { showCustomSubLocationDialog = true }
+                    )
 
-                    AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -942,16 +915,26 @@ fun RulesSettingsScreen(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 expandSubLocationStations = !expandSubLocationStations
                             }
-                            .padding(horizontal = 16.dp, vertical = 11.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
-                        Text(
-                            text = "按快递房单独设置",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
-                        )
+                        ) {
+                            AppleSettingsIconBadge(
+                                icon = AppIcons.Storefront,
+                                containerColor = if (isDark) AppleOrangeDark else AppleOrangeLight
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "按快递房单独设置",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -981,8 +964,8 @@ fun RulesSettingsScreen(
                         exit = shrinkVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(120))
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            allStationEntries.forEachIndexed { idx, (stationNum, displayName) ->
-                                AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                            allStationEntries.forEachIndexed { _, (stationNum, displayName) ->
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                 val checked = settings.isSubLocationEnabledForStation(stationNum)
                                 val accent = stationAccentColor(stationNum, isDark)
                                 Row(
@@ -994,7 +977,7 @@ fun RulesSettingsScreen(
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onSetSubLocationForStation(stationNum, !checked)
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .padding(start = AppleCorners.SettingsDividerIndent, end = 16.dp, top = 10.dp, bottom = 10.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1026,6 +1009,47 @@ fun RulesSettingsScreen(
                                 }
                             }
                         }
+                    }
+
+                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .settingsRowClick {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTogglePrioritizeSubLocationSort(!settings.prioritizeSubLocationSort)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            AppleSettingsIconBadge(
+                                icon = AppIcons.UnfoldLess,
+                                containerColor = if (isDark) AppleGreenDark else AppleGreenLight
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "优先按二级位置排序",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        LiquidSwitch(
+                            checked = settings.prioritizeSubLocationSort,
+                            onCheckedChange = { enabled ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTogglePrioritizeSubLocationSort(enabled)
+                            }
+                        )
                     }
                 }
 

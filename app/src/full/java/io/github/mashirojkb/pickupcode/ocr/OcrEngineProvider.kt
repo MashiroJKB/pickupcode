@@ -315,7 +315,7 @@ private object RapidOcrEngine : OcrEngine {
                     engineInstance = it
                 }
                 var ocrResult = safeRun(engine, active.bitmap, fastRunParam)
-                // 主通道推理异常时降采样至 960px 用默认安全参数重试一次，避免偶发 OpenCV/尺寸异常导致整图失败
+                // 主通道推理异常时先按需降采样至 960px，再统一用安全参数重试一次（小图也同样走原尺寸安全重试）
                 if (ocrResult == null) {
                     val downscaled = downscaleIfNeeded(active.bitmap, DET_RETRY_MAX_SIDE_LEN)
                     if (downscaled != null && downscaled !== active.bitmap) {
@@ -329,8 +329,8 @@ private object RapidOcrEngine : OcrEngine {
                             padPx = newPad
                         )
                         if (!oldBitmap.isRecycled) oldBitmap.recycle()
-                        ocrResult = safeRun(engine, active.bitmap, safeRunParam)
                     }
+                    ocrResult = safeRun(engine, active.bitmap, safeRunParam)
                 }
 
                 val baseBlocks = ocrResult?.recRes.orEmpty().mapNotNull { rec ->
@@ -514,12 +514,10 @@ private object RapidOcrEngine : OcrEngine {
             }.filter { abs(it.second - block.centerY) <= yTolerance }
                 .sortedBy { it.third }
             val newText = lineRecs.joinToString(" ") { it.first }.trim()
-            val oldCount = ScreenshotOcrHelper.extractCompleteHyphenCodes(block.text).size
-            val newCount = ScreenshotOcrHelper.extractCompleteHyphenCodes(newText).size
             val avgConf = if (retryRecs.isNotEmpty()) {
                 retryRecs.map { it.confidence }.average().toFloat()
             } else 0f
-            if (newCount > oldCount || (newText.length > block.text.length && newCount >= oldCount)) {
+            if (ScreenshotOcrHelper.shouldAcceptReexpandReplacement(block.text, newText)) {
                 replacements[index] = block.copy(text = newText, confidence = max(block.confidence, avgConf))
             }
         }
