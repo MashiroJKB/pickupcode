@@ -149,32 +149,36 @@ import java.util.Locale
 
 
 /**
- * 6. 分享取件码弹窗（仅图片分享，存在商品备注时才显示「不分享商品备注」隐私开关）
+ * 6. 分享取件码弹窗（支持「以图片分享」与「保存图片到相册」，存在商品备注时显示「不分享商品备注」隐私开关）
  */
 @Composable
 fun SharePickupMethodDialog(
     selectedCount: Int,
     hasAnyProductRemark: Boolean = true,
     isGeneratingImage: Boolean,
+    isSavingImage: Boolean = false,
     shouldDismiss: Boolean = false,
     onDismiss: () -> Unit,
-    onShareAsImage: (includeRemarks: Boolean) -> Unit
+    onShareAsImage: (includeRemarks: Boolean) -> Unit,
+    onSaveImageToGallery: (includeRemarks: Boolean) -> Unit = {}
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val imageAccent = MaterialTheme.colorScheme.primary
+    val saveAccent = if (isDark) AppleGreenDark else AppleGreenLight
     val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val isBusy = isGeneratingImage || isSavingImage
     // 勾选表示「不分享商品备注」（默认勾选以保护隐私；取消勾选则附带商品备注）
     var excludeProductRemark by remember { mutableStateOf(true) }
     val idleControlAlpha by animateFloatAsState(
-        targetValue = if (isGeneratingImage) 0.45f else 1f,
+        targetValue = if (isBusy) 0.45f else 1f,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "share_idle_control_alpha"
     )
 
     SpringGlassDialog(
         onDismissRequest = onDismiss,
-        dismissEnabled = !isGeneratingImage
+        dismissEnabled = !isBusy
     ) {
         LaunchedEffect(shouldDismiss) {
             if (shouldDismiss) {
@@ -205,7 +209,7 @@ fun SharePickupMethodDialog(
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(modifier = Modifier.graphicsLayer { alpha = idleControlAlpha }) {
                     DialogCloseCircleButton(
-                        enabled = !isGeneratingImage,
+                        enabled = !isBusy,
                         onClick = { dismiss() }
                     )
                 }
@@ -224,12 +228,29 @@ fun SharePickupMethodDialog(
                     title = if (isGeneratingImage) "正在准备清单图片..." else "以图片分享",
                     accent = imageAccent,
                     isLoading = isGeneratingImage,
-                    enabled = !isGeneratingImage,
+                    enabled = !isBusy,
                     onClick = { onShareAsImage(hasAnyProductRemark && !excludeProductRemark) }
                 )
 
+                AppleInsetDivider(
+                    startIndent = AppleCorners.SettingsDividerIndent,
+                    endIndent = AppleCorners.SettingsRowPadding
+                )
+
+                ShareOptionCard(
+                    icon = AppIcons.Download,
+                    title = if (isSavingImage) "正在保存清单图片..." else "保存图片到相册",
+                    accent = saveAccent,
+                    isLoading = isSavingImage,
+                    enabled = !isBusy,
+                    onClick = { onSaveImageToGallery(hasAnyProductRemark && !excludeProductRemark) }
+                )
+
                 if (hasAnyProductRemark) {
-                    AppleInsetDivider(startIndent = 58.dp, endIndent = 14.dp)
+                    AppleInsetDivider(
+                        startIndent = AppleCorners.SettingsDividerIndent,
+                        endIndent = AppleCorners.SettingsRowPadding
+                    )
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -237,14 +258,14 @@ fun SharePickupMethodDialog(
                             .fillMaxWidth()
                             .graphicsLayer { alpha = idleControlAlpha }
                             .appleBounceClick(
-                                enabled = !isGeneratingImage,
+                                enabled = !isBusy,
                                 pressedScale = 0.985f,
-                                highlightAlpha = 0.05f
+                                highlightAlpha = 0f
                             ) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 excludeProductRemark = !excludeProductRemark
                             }
-                            .padding(horizontal = 14.dp, vertical = 13.dp)
+                            .padding(AppleCorners.SettingsRowPadding)
                     ) {
                         AppleAnimatedCheckCircle(
                             isSelected = excludeProductRemark,
@@ -252,7 +273,7 @@ fun SharePickupMethodDialog(
                             unselectedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             contentDescriptionText = if (excludeProductRemark) "取消勾选不分享商品备注" else "勾选不分享商品备注",
                             size = 22.dp,
-                            enabled = !isGeneratingImage,
+                            enabled = !isBusy,
                             onToggle = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 excludeProductRemark = !excludeProductRemark
@@ -276,7 +297,7 @@ fun SharePickupMethodDialog(
 
             LiquidGlassCapsuleButton(
                 onClick = { dismiss() },
-                enabled = !isGeneratingImage,
+                enabled = !isBusy,
                 containerColor = groupedSurface,
                 borderColor = Color.Transparent,
                 height = 42.dp,
@@ -309,14 +330,14 @@ private fun ShareOptionCard(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .appleBounceClick(enabled = enabled, pressedScale = 0.985f, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp)
+            .appleBounceClick(enabled = enabled, pressedScale = 0.985f, highlightAlpha = 0f, onClick = onClick)
+            .padding(AppleCorners.SettingsRowPadding)
     ) {
         DialogSquircleIconBadge(
             icon = icon,
             containerColor = accent,
-            size = 32.dp,
-            iconSize = 18.dp
+            size = AppleCorners.SettingsIconSize,
+            iconSize = 17.dp
         )
         Spacer(modifier = Modifier.width(12.dp))
         AnimatedContent(

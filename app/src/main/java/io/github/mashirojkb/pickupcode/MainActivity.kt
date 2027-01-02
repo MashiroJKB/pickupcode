@@ -576,8 +576,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.1.0" }
-        }.getOrDefault("4.1.0")
+            info.versionName.orEmpty().ifBlank { "4.1.1" }
+        }.getOrDefault("4.1.1")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -2693,21 +2693,23 @@ fun PickupMainApp(
         )
     }
 
-    // 7. 分享取件码弹窗（仅图片分享，存在商品备注时才显示隐私排除勾选）
+    // 7. 分享取件码弹窗（支持图片分享与保存图片到相册，存在商品备注时才显示隐私排除勾选）
     if (showShareMethodDialog && dialogShareItems.isNotEmpty()) {
+        var isSavingShareImage by remember { mutableStateOf(false) }
         SharePickupMethodDialog(
             selectedCount = dialogShareItems.size,
             hasAnyProductRemark = dialogShareItems.any { it.productName.isNotBlank() },
             isGeneratingImage = isGeneratingShareImage,
+            isSavingImage = isSavingShareImage,
             shouldDismiss = shareDialogShouldDismiss,
             onDismiss = {
-                if (!isGeneratingShareImage) {
+                if (!isGeneratingShareImage && !isSavingShareImage) {
                     showShareMethodDialog = false
                     shareDialogShouldDismiss = false
                 }
             },
             onShareAsImage = { includeRemarks ->
-                if (isGeneratingShareImage) return@SharePickupMethodDialog
+                if (isGeneratingShareImage || isSavingShareImage) return@SharePickupMethodDialog
                 isGeneratingShareImage = true
                 coroutineScope.launch {
                     val launched = PickupShareHelper.launchImageShare(
@@ -2732,6 +2734,36 @@ fun PickupMainApp(
                         }
                     } else {
                         viewModel.showToast("暂无可调用的图片分享应用")
+                    }
+                }
+            },
+            onSaveImageToGallery = { includeRemarks ->
+                if (isGeneratingShareImage || isSavingShareImage) return@SharePickupMethodDialog
+                isSavingShareImage = true
+                coroutineScope.launch {
+                    val saved = PickupShareHelper.saveImageToGallery(
+                        context = context,
+                        items = dialogShareItems,
+                        stationRules = settings.stationRules,
+                        includeRemarks = includeRemarks,
+                        sortMode = settings.pickupSortMode,
+                        seasonalThemeType = activeSeasonalTheme,
+                        isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
+                        customSubLocationRules = settings.customSubLocationRules,
+                        prioritizeSubLocationSort = settings.prioritizeSubLocationSort
+                    )
+                    isSavingShareImage = false
+                    shareDialogShouldDismiss = true
+                    if (saved) {
+                        if (isShareSelectionMode) {
+                            isShareSelectionMode = false
+                            shareSelectedIds = emptySet()
+                        } else {
+                            viewModel.clearSelection()
+                        }
+                        viewModel.showToast("已保存取件码图片到相册")
+                    } else {
+                        viewModel.showToast("保存图片失败，请重试")
                     }
                 }
             }

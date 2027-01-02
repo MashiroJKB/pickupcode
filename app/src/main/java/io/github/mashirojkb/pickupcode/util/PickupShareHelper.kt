@@ -1,6 +1,7 @@
 package io.github.mashirojkb.pickupcode.util
 
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -10,13 +11,14 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.os.Environment
+import android.provider.MediaStore
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.github.mashirojkb.pickupcode.R
-import androidx.compose.ui.graphics.toArgb
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
@@ -28,6 +30,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class ShareStationGroup(
     val stationNumber: Int,
@@ -173,17 +178,38 @@ object PickupShareHelper {
         return bitmapWidthPx.toFloat() / safeScreenWidthDp
     }
 
-    suspend fun launchImageShare(
+    internal fun resolveShareStationTitleColor(
+        stationNumber: Int,
+        isDark: Boolean
+    ): Int {
+        if (isDark) {
+            return stationAccentColor(stationNumber, isDark = true).toArgb()
+        }
+        if (stationNumber <= 0) {
+            return 0xFFB45309.toInt() // 深琥珀（浅色白底 >= 5.0:1 高对比度）
+        }
+        return when ((stationNumber - 1) % 7 + 1) {
+            1 -> 0xFF0066D6.toInt() // 科技蓝
+            2 -> 0xFF1B8A36.toInt() // 翡翠绿
+            3 -> 0xFFC25E00.toInt() // 活力橙
+            4 -> 0xFF4947C2.toInt() // 靛青紫
+            5 -> 0xFF007994.toInt() // 冰川青
+            6 -> 0xFF8829BE.toInt() // 霓虹紫
+            else -> 0xFFD41B42.toInt() // 珊瑚红
+        }
+    }
+
+    private fun buildShareBitmapForContext(
         context: Context,
         items: List<PickupItemEntity>,
         stationRules: List<StationRule>,
         includeRemarks: Boolean,
-        sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
-        seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE,
-        isSubLocationEnabledForStation: (Int) -> Boolean = { false },
-        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList(),
-        prioritizeSubLocationSort: Boolean = true
-    ): Boolean = withContext(Dispatchers.IO) {
+        sortMode: PickupSortMode,
+        seasonalThemeType: SeasonalThemeType,
+        isSubLocationEnabledForStation: (Int) -> Boolean,
+        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule>,
+        prioritizeSubLocationSort: Boolean
+    ): Bitmap? {
         val groups = groupItemsForShare(
             items = items,
             stationRules = stationRules,
@@ -192,7 +218,7 @@ object PickupShareHelper {
             customSubLocationRules = customSubLocationRules,
             prioritizeSubLocationSort = prioritizeSubLocationSort
         )
-        if (groups.isEmpty()) return@withContext false
+        if (groups.isEmpty()) return null
 
         val metrics = context.resources.displayMetrics
         val screenWidthDp = if (metrics.density > 0f) {
@@ -204,15 +230,99 @@ object PickupShareHelper {
         val isDark = uiModeNight == Configuration.UI_MODE_NIGHT_YES
         val appLanguage = AppLocalizer.getCachedLanguage(context)
 
-        val uri = try {
-            val bitmap = renderShareBitmap(
-                groups = groups,
+        return renderShareBitmap(
+            groups = groups,
+            includeRemarks = includeRemarks,
+            screenWidthDp = screenWidthDp,
+            isDark = isDark,
+            seasonalThemeType = seasonalThemeType,
+            appLanguage = appLanguage
+        )
+    }
+
+    suspend fun saveImageToGallery(
+        context: Context,
+        items: List<PickupItemEntity>,
+        stationRules: List<StationRule>,
+        includeRemarks: Boolean,
+        sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+        seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE,
+        isSubLocationEnabledForStation: (Int) -> Boolean = { false },
+        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList(),
+        prioritizeSubLocationSort: Boolean = true
+    ): Boolean = withContext(Dispatchers.IO) {
+        val bitmap = try {
+            buildShareBitmapForContext(
+                context = context,
+                items = items,
+                stationRules = stationRules,
                 includeRemarks = includeRemarks,
-                screenWidthDp = screenWidthDp,
-                isDark = isDark,
+                sortMode = sortMode,
                 seasonalThemeType = seasonalThemeType,
-                appLanguage = appLanguage
+                isSubLocationEnabledForStation = isSubLocationEnabledForStation,
+                customSubLocationRules = customSubLocationRules,
+                prioritizeSubLocationSort = prioritizeSubLocationSort
             )
+        } catch (_: Throwable) {
+            null
+        } ?: return@withContext false
+
+        try {
+            val resolver = context.contentResolver
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val fileName = "取件码_$stamp.png"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/取件码")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return@withContext false
+            runCatching {
+                val ok = resolver.openOutputStream(uri)?.use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                } ?: false
+                if (!ok) {
+                    resolver.delete(uri, null, null)
+                    return@runCatching false
+                }
+                val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+                true
+            }.getOrElse {
+                runCatching { resolver.delete(uri, null, null) }
+                false
+            }
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
+    suspend fun launchImageShare(
+        context: Context,
+        items: List<PickupItemEntity>,
+        stationRules: List<StationRule>,
+        includeRemarks: Boolean,
+        sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
+        seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE,
+        isSubLocationEnabledForStation: (Int) -> Boolean = { false },
+        customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList(),
+        prioritizeSubLocationSort: Boolean = true
+    ): Boolean = withContext(Dispatchers.IO) {
+        val appLanguage = AppLocalizer.getCachedLanguage(context)
+        val uri = try {
+            val bitmap = buildShareBitmapForContext(
+                context = context,
+                items = items,
+                stationRules = stationRules,
+                includeRemarks = includeRemarks,
+                sortMode = sortMode,
+                seasonalThemeType = seasonalThemeType,
+                isSubLocationEnabledForStation = isSubLocationEnabledForStation,
+                customSubLocationRules = customSubLocationRules,
+                prioritizeSubLocationSort = prioritizeSubLocationSort
+            ) ?: return@withContext false
             try {
                 val cacheDir = File(context.cacheDir, "shared_images").apply {
                     mkdirs()
@@ -226,7 +336,7 @@ object PickupShareHelper {
                 }
                 FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             } finally {
-                bitmap.recycle()
+                if (!bitmap.isRecycled) bitmap.recycle()
             }
         } catch (_: Throwable) {
             null
@@ -276,10 +386,10 @@ object PickupShareHelper {
         val headerHeight = 40f * dp
         val headerGap = 14f * dp
         val groupGap = 12f * dp
-        val cardTopPad = 13f * dp
-        val groupHeaderH = 32f * dp
-        val groupHeaderBottomGap = 8f * dp
-        val cardBottomPad = 12f * dp
+        val cardTopPad = 14f * dp
+        val groupHeaderH = 36f * dp
+        val groupHeaderBottomGap = 10f * dp
+        val cardBottomPad = 14f * dp
         val itemRowGap = 10f * dp
 
         val totalCount = groups.sumOf { it.items.size }
@@ -355,8 +465,9 @@ object PickupShareHelper {
         }
         val stationTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.stationTitleColor
-            textSize = 16f * dp
+            textSize = 20f * dp
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isFakeBoldText = true
         }
         val codePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.codeColor
@@ -397,11 +508,11 @@ object PickupShareHelper {
             canvas.drawPath(cardPath, cardFillPaint)
             canvas.drawPath(borderPath, cardBorderPaint)
 
-            // 快递房标题行：左侧 4dp×18dp 纵向胶囊色标 + 粗体名称 + 右侧中性灰件数胶囊（与 StationGroupCard 一致）
+            // 快递房标题行：左侧 5dp×22dp 加粗胶囊色标 + 20dp 特粗高对比主题色站名 + 右侧中性灰件数胶囊
             val headerCenterY = cursorY + cardTopPad + groupHeaderH / 2f
             val spineLeft = outerPad + 14f * dp
-            val spineW = 4f * dp
-            val spineH = 18f * dp
+            val spineW = 5f * dp
+            val spineH = 22f * dp
             val spineRect = RectF(
                 spineLeft,
                 headerCenterY - spineH / 2f,
@@ -412,10 +523,10 @@ object PickupShareHelper {
             canvas.drawRoundRect(spineRect, spineW / 2f, spineW / 2f, spinePaint)
 
             val countText = AppLocalizer.translate("${group.items.size} 件", appLanguage)
-            pillTextPaint.textSize = 11.5f * dp
-            val groupPillPadX = 8f * dp
+            pillTextPaint.textSize = 12f * dp
+            val groupPillPadX = 9f * dp
             val groupPillW = pillTextPaint.measureText(countText) + groupPillPadX * 2f
-            val groupPillH = 22f * dp
+            val groupPillH = 24f * dp
             val groupPillRight = outerPad + cardWidth - 14f * dp
             val groupPillRect = RectF(
                 groupPillRight - groupPillW,
@@ -429,7 +540,8 @@ object PickupShareHelper {
             val gpBaseY = groupPillRect.centerY() - (pillTextPaint.descent() + pillTextPaint.ascent()) / 2f
             canvas.drawText(countText, groupPillRect.left + groupPillPadX, gpBaseY, pillTextPaint)
 
-            val titleStartX = spineRect.right + 8f * dp
+            stationTitlePaint.color = resolveShareStationTitleColor(group.stationNumber, isDark = isDark)
+            val titleStartX = spineRect.right + 9f * dp
             val maxTitleW = (groupPillRect.left - titleStartX - 8f * dp).coerceAtLeast(80f * dp)
             val ellipsizedStation = TextUtils.ellipsize(
                 AppLocalizer.translate(group.displayName, appLanguage),

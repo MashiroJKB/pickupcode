@@ -345,9 +345,9 @@ fun FaqSettingsScreen(
                             )
                             FaqActionChip(
                                 label = "GitHub 提交反馈",
-                                bgColor = SettingsBadgePalette.pillSurface(isDark),
-                                borderColor = SettingsBadgePalette.subtleBorder(isDark),
-                                textColor = MaterialTheme.colorScheme.onSurface,
+                                bgColor = blueTintBg,
+                                borderColor = blueTintBorder,
+                                textColor = blueAccent,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (!openUrlInDefaultBrowser(context, GITHUB_ISSUES_URL)) {
@@ -451,13 +451,12 @@ fun FaqSettingsScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            entry.actions.forEachIndexed { idx, action ->
-                                                val isPrimary = idx == 0
+                                            entry.actions.forEach { action ->
                                                 FaqActionChip(
                                                     label = action.label,
-                                                    bgColor = if (isPrimary) blueTintBg else SettingsBadgePalette.pillSurface(isDark),
-                                                    borderColor = if (isPrimary) blueTintBorder else SettingsBadgePalette.subtleBorder(isDark),
-                                                    textColor = if (isPrimary) blueAccent else MaterialTheme.colorScheme.onSurface,
+                                                    bgColor = blueTintBg,
+                                                    borderColor = blueTintBorder,
+                                                    textColor = blueAccent,
                                                     onClick = {
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         if (action == FaqActionType.OPEN_APP_INFO) {

@@ -66,7 +66,11 @@ import androidx.compose.material3.MaterialTheme
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -264,9 +268,21 @@ fun HomeScreen(
 
     var isSearchExpanded by remember { mutableStateOf(false) }
     var pendingSearchQuery by remember { mutableStateOf("") }
-    // 追踪是否刚刚在首页取完最后一件包裹，仅在该瞬间播放 Apple 极简完成弹簧与绘钩微动效
+    // 追踪是否刚刚在首页取完最后一件包裹，仅在该瞬间播放 Apple 极简完成弹簧与绘钩微动效；
+    // 应用退至后台（ON_STOP）后复位，确保冷启动与再次热启动回到首页时自动切换回「暂无待取快递」常规空态
     var hadPendingBefore by remember { mutableStateOf(false) }
     var justClearedAllParcels by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && justClearedAllParcels) {
+                justClearedAllParcels = false
+                hadPendingBefore = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(isDataReady, pendingItems.size) {
         if (!isDataReady) return@LaunchedEffect
         if (pendingItems.isNotEmpty()) {
@@ -1970,7 +1986,7 @@ private fun EmptyPickupStateCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
                 text = if (justClearedAll) "全部包裹已取完" else "暂无待取快递",
@@ -1979,48 +1995,6 @@ private fun EmptyPickupStateCard(
                 softWrap = false,
                 maxLines = 1
             )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = when {
-                    justClearedAll -> "可在下方历史包裹中随时查看记录"
-                    hasAnyRecognitionPermission -> "打开应用自动扫描最近 7 天取件短信"
-                    else -> "按需开启短信或通知权限后可自动识别取件码"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            LiquidGlassCapsuleButton(
-                onClick = if (hasAnyRecognitionPermission) onQuickAddClick else onOpenPermissionsSettings,
-                containerColor = MaterialTheme.colorScheme.primary,
-                borderColor = Color.Transparent,
-                height = 42.dp,
-                horizontalPadding = 20.dp
-            ) {
-                Icon(
-                    imageVector = if (hasAnyRecognitionPermission) AppIcons.Add else AppIcons.Security,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = when {
-                        !hasAnyRecognitionPermission -> "去授权"
-                        supportsScreenshotOcr -> "截图 / 手动添加"
-                        else -> "手动添加取件码"
-                    },
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    softWrap = false,
-                    maxLines = 1
-                )
-            }
         }
     }
 }
