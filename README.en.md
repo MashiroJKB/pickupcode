@@ -134,7 +134,7 @@ To prevent custom Android launchers from stretching widgets out of shape, Pickup
 
 ### 6. Structured Settings, Trilingual UI, Local JSON Backup & QR Rules
 
-- **Clean Sub-Page Settings, Trilingual UI & New Year Theme**: Organized into 7 clean sub-pages (*Appearance & Layout*, *Shortcuts & Widgets*, *Parsing & Rules*, *Notifications*, *Permissions*, *Data & Backup*, *About & Updates* — with zero clutter text on the top-level menu beyond the version number), instant in-app switching across **简体中文 / 繁體中文 / English** (covering all 63 artist icons, widgets, sub-location tags, and QS tiles), a toggleable **New Year Theme**, home item-remark display toggle, and App Shortcuts configuration.
+- **Clean 3-Card Settings, Trilingual UI & Seasonal Themes**: Organized into 3 clean cards with 10 focused sub-pages (*Permissions & Keep-Alive*, *Recognition & Sources*, *Station Management*, *Reminders & Notifications*; *Appearance & Home*, *Desktop & Shortcuts*; *Data & Backup*, *FAQ*, *About & Updates*, *Support Developer*), built-in searchable **FAQ**, instant in-app switching across **简体中文 / 繁體中文 / English**, offline lunar-driven **Seasonal Themes** (Spring Festival > Spring > Winter), **Pending Arrivals** checklist, and App Shortcuts configuration.
 - **Zero-Permission Local JSON Backup**: Export and restore `pickupcode-backup-YYYYMMDD.json` via Android's Storage Access Framework (SAF) with no storage permissions — supporting both **Overwrite** and **Merge** restore modes for station rules, sub-location toggles, remark presets, ignored tokens, preferences, and all pending/archived parcels.
 - **Streamlined First Run & QR Rule Sharing**: Fresh installs simply ask for your station count and let you choose **Default Rules** or jump straight into **Custom Rules** without forced permission dialogs. Includes a parser simulator and one-tap text token or local QR code rule sharing.
 
@@ -167,8 +167,8 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 
 | Edition | APK Filename | Size | Differences & Highlights |
 | :--- | :--- | :--- | :--- |
-| **Standard (Recommended)** | `pickupcode-v4.0.10.apk` | ~35.5 MB | **Includes embedded offline RapidOCR** (16 KB page-aligned), dual QS OCR tiles, 63 vector icons, 18 shortcuts, locker/shelf sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, New Year Theme, local JSON backup (overwrite/merge) & Android 16 Live Updates |
-| **Lite (`lite`)** | `pickupcode-v4.0.10_lite.apk` | ~4.7 MB | **Excludes offline OCR engine** for a minimal footprint; feature-identical on SMS/notification parsing, sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, full trilingual UI, New Year Theme, JSON backup & Live Updates |
+| **Standard (Recommended)** | `pickupcode-v4.1.0.apk` | ~35.8 MB | **Includes embedded offline RapidOCR** (16 KB page-aligned), dual QS OCR tiles, system share/text-selection extraction, Pending Arrivals list, 63 vector icons, 18 shortcuts, locker/shelf sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, searchable in-app FAQ, full trilingual UI, Seasonal Themes (Spring Festival / Spring / Winter), local JSON backup (overwrite/merge) & Android 16 Live Updates |
+| **Lite (`lite`)** | `pickupcode-v4.1.0_lite.apk` | ~5.0 MB | **Excludes offline OCR engine** for a minimal footprint; feature-identical on SMS/notification/share-text parsing, Pending Arrivals list, sub-location prefix, Elder Mode, closing-time alerts, monthly history stats, searchable FAQ, full trilingual UI, Seasonal Themes, JSON backup & Live Updates |
 
 ### Download Channels
 
