@@ -41,7 +41,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/cover.png?v=6" alt="取件码 PickupCode 封面预览" width="100%" />
+  <img src="docs/screenshots/cover.png?v=7" alt="取件码 PickupCode 封面预览" width="100%" />
 </p>
 
 平时买快递，取件码散落在短信、App 通知和各家物流页里，走到货架前打开官方客户端还得先看开屏广告。**「取件码」只管取件码**。支持自定义校园、小区或写字楼的快递房规则，在本地汇总短信、通知和离线截图里的取件码，用桌面小组件一眼看码核销，不接入广告或统计 SDK。
@@ -60,7 +60,7 @@
 > **物理断网级离线安全**：本项目绝不申请 `INTERNET` 联网权限，也不索取定位、`QUERY_ALL_PACKAGES` 或相册存储权限。首次安装无强制授权弹窗，所有权限收归「设置 → 权限」页由用户按需自主开关。[`AndroidManifest.xml`](app/src/main/AndroidManifest.xml) 仅声明本地短信读取（`READ_SMS` / `RECEIVE_SMS`）与纯本地实况通知、单帧截屏、定时闹钟及忽略电池优化所需权限。可选的应用通知读取（支持按应用自主开关、严格过滤验证码/金融账单与普通私信，仅离线缓存近 7 天确认/明确到件类快递通知并支持随时一键清空）与内嵌 RapidOCR（PP-OCRv4）离线截图识码均 **100% 在本机运行**，所有数据绝不上传云端。
 
 <p align="center">
-  <img src="docs/screenshots/permissions.png?v=6" alt="极简权限与零联网声明" width="92%" />
+  <img src="docs/screenshots/permissions.png?v=7" alt="极简权限与零联网声明" width="92%" />
 </p>
 
 ## 核心功能
@@ -84,7 +84,7 @@
 </details>
 
 <p align="center">
-  <img src="docs/screenshots/home-light-dark.png?v=6" alt="首页主界面浅色与深色模式对比" width="92%" />
+  <img src="docs/screenshots/home-light-dark.png?v=7" alt="首页主界面浅色与深色模式对比" width="92%" />
 </p>
 
 ### 2. 7 款固定尺寸桌面小组件
@@ -106,7 +106,7 @@
 - **下拉控制中心双快捷磁贴（Quick Settings Tiles）**：提供「**截屏识别取件码**」与「**相册导入取件码**」两枚控制中心快捷方式，采用专属无顶缺口 + 左立面「34」条形码单色快递盒图标。
 
 <p align="center">
-  <img src="docs/screenshots/shortcuts.png?v=6" alt="18 路平台快捷入口与外观布局设置" width="92%" />
+  <img src="docs/screenshots/shortcuts.png?v=7" alt="18 路平台快捷入口与外观布局设置" width="92%" />
 </p>
 
 ### 4. 63 款艺术大师纯矢量图标与每日轮换
@@ -141,7 +141,7 @@
 - **极简首装与规则分享**：首次安装仅需输入快递房数量即可选择「默认规则」或直达「自定义规则」，无强制权限弹窗打扰；支持自定义关键词与屏蔽误识别词、误合并规则拆分和可解释模拟测试，配好规则后可导出纯文本口令或本地二维码扫码导入。
 
 <p align="center">
-  <img src="docs/screenshots/settings-rules.png?v=6" alt="自定义识别规则与离线截图识码" width="92%" />
+  <img src="docs/screenshots/settings-rules.png?v=7" alt="自定义识别规则与离线截图识码" width="92%" />
 </p>
 
 示例规则口令格式：
@@ -155,7 +155,7 @@
 - 勾选需要代取的取件码一键生成清爽分组长图（自动匹配当前浅色/深色风格），默认勾选「**不分享商品备注**」防社死（所选包裹均无备注时自动隐藏该选项）。
 
 <p align="center">
-  <img src="docs/screenshots/share-poster.png?v=6" alt="隐私脱敏代取分享长图" width="92%" />
+  <img src="docs/screenshots/share-poster.png?v=7" alt="隐私脱敏代取分享长图" width="92%" />
 </p>
 
 ### 8. 长辈模式与历史月度统计
@@ -164,7 +164,7 @@
 - **历史包裹与月度统计**：近全屏历史弹窗永久保存在本地，支持搜索、按月筛选、一键恢复，并可在「数据与备份」中**扫描全部历史短信**补全统计；切换到「**统计**」视图可按月复盘取件热力日历与各快递房占比，全程 100% 本地计算。
 
 <p align="center">
-  <img src="docs/screenshots/elder-and-stats.png?v=6" alt="长辈模式与历史包裹月度统计" width="92%" />
+  <img src="docs/screenshots/elder-and-stats.png?v=7" alt="长辈模式与历史包裹月度统计" width="92%" />
 </p>
 
 ## 安装与更新
