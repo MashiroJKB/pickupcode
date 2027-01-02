@@ -10,31 +10,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
-import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.R
-import io.github.mashirojkb.pickupcode.ui.settings.dialogs.SupportPosterDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.SettingsBadgePalette
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
+import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 
 @Composable
 fun AboutUpdateScreen(
@@ -47,17 +40,10 @@ fun AboutUpdateScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val isDark = isSystemInDarkTheme()
-
-    val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-    val greenAccent = if (isDark) AppleGreenDark else AppleGreenLight
-    val amberAccent = if (isDark) AppleOrangeDark else AppleOrangeLight
-    val purpleAccent = if (isDark) Color(0xFFBF5AF2) else Color(0xFF7C3AED)
-    val aboutAccent = if (isDark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
-    val coolapkAccent = Color(0xFF11AB60)
-    val qqAccent = Color(0xFF12B7F5)
-    val supportAccent = if (isDark) Color(0xFFFF375F) else Color(0xFFFF2D55)
-
-    var showSupportPosterDialog by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val canScroll by remember(listState) {
+        derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+    }
 
     SettingsSubPageScaffold(
         title = SettingsSubPage.ABOUT_UPDATE.title,
@@ -65,6 +51,8 @@ fun AboutUpdateScreen(
         modifier = modifier
     ) { contentPadding ->
         LazyColumn(
+            state = listState,
+            userScrollEnabled = canScroll,
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -79,9 +67,8 @@ fun AboutUpdateScreen(
                     ) {
                         SettingsActionRow(
                             icon = AppIcons.SystemUpdateAlt,
-                            iconColor = blueAccent,
+                            iconColor = SettingsBadgePalette.blue(isDark),
                             title = "GitHub Release",
-                            subtitle = null,
                             trailingText = "v$appVersionName · $editionLabel",
                             isExternalLink = true,
                             showDivider = true,
@@ -94,9 +81,8 @@ fun AboutUpdateScreen(
                         )
                         SettingsActionRow(
                             icon = AppIcons.CloudDownload,
-                            iconColor = greenAccent,
+                            iconColor = SettingsBadgePalette.green(isDark),
                             title = "蓝奏云",
-                            subtitle = null,
                             trailingText = "密码 $LANZOU_PASSWORD",
                             isExternalLink = true,
                             showDivider = true,
@@ -113,10 +99,8 @@ fun AboutUpdateScreen(
                         )
                         SettingsActionRow(
                             icon = AppIcons.Sync,
-                            iconColor = purpleAccent,
+                            iconColor = SettingsBadgePalette.purple(isDark),
                             title = "Obtainium",
-                            subtitle = null,
-                            trailingText = null,
                             isExternalLink = true,
                             showDivider = false,
                             onClick = {
@@ -140,10 +124,8 @@ fun AboutUpdateScreen(
                     ) {
                         SettingsActionRow(
                             icon = AppIcons.Feedback,
-                            iconColor = amberAccent,
+                            iconColor = SettingsBadgePalette.amber(isDark),
                             title = "GitHub Issues",
-                            subtitle = null,
-                            trailingText = null,
                             isExternalLink = true,
                             showDivider = true,
                             onClick = {
@@ -155,9 +137,8 @@ fun AboutUpdateScreen(
                         )
                         SettingsActionRow(
                             iconRes = R.drawable.ic_settings_qq_penguin,
-                            iconColor = qqAccent,
-                            title = "QQ",
-                            subtitle = null,
+                            iconColor = SettingsBadgePalette.teal(isDark),
+                            title = "QQ 交流群",
                             trailingText = "PickupCode",
                             isExternalLink = true,
                             showDivider = false,
@@ -165,7 +146,7 @@ fun AboutUpdateScreen(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 if (!openUrlInDefaultBrowser(context, QQ_GROUP_URL)) {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("QQ 群", QQ_GROUP_URL))
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("QQ 交流群", QQ_GROUP_URL))
                                     onFeedbackMessage("未检测到可用应用，已复制加群链接")
                                 }
                             }
@@ -174,9 +155,9 @@ fun AboutUpdateScreen(
                 }
             }
 
-            item(key = "about_and_support_card") {
+            item(key = "project_home_card") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader(title = "关于与支持")
+                    SettingsSectionHeader(title = "项目主页")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -184,10 +165,8 @@ fun AboutUpdateScreen(
                     ) {
                         SettingsActionRow(
                             icon = AppIcons.Code,
-                            iconColor = aboutAccent,
+                            iconColor = SettingsBadgePalette.indigo(isDark),
                             title = "GitHub",
-                            subtitle = null,
-                            trailingText = null,
                             isExternalLink = true,
                             showDivider = true,
                             onClick = {
@@ -199,30 +178,16 @@ fun AboutUpdateScreen(
                         )
                         SettingsActionRow(
                             iconRes = R.drawable.ic_settings_coolapk,
-                            iconColor = coolapkAccent,
+                            iconColor = SettingsBadgePalette.green(isDark),
                             title = "酷安",
-                            subtitle = null,
                             trailingText = COOLAPK_USERNAME,
                             isExternalLink = true,
-                            showDivider = true,
+                            showDivider = false,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 if (!openUrlInDefaultBrowser(context, COOLAPK_HOME_URL)) {
                                     onFeedbackMessage("未检测到可用浏览器")
                                 }
-                            }
-                        )
-                        SettingsActionRow(
-                            icon = AppIcons.Favorite,
-                            iconColor = supportAccent,
-                            title = "支持开发者",
-                            subtitle = null,
-                            trailingText = null,
-                            isExternalLink = false,
-                            showDivider = false,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showSupportPosterDialog = true
                             }
                         )
                     }
@@ -236,7 +201,7 @@ fun AboutUpdateScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(AppleCorners.SettingsRowPadding),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
@@ -253,12 +218,5 @@ fun AboutUpdateScreen(
                 }
             }
         }
-    }
-
-    if (showSupportPosterDialog) {
-        SupportPosterDialog(
-            onDismiss = { showSupportPosterDialog = false },
-            onFeedbackMessage = onFeedbackMessage
-        )
     }
 }

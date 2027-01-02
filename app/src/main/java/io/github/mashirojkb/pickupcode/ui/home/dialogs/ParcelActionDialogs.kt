@@ -116,6 +116,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
+import io.github.mashirojkb.pickupcode.data.local.PendingPurchaseItem
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
@@ -134,10 +135,12 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
+import io.github.mashirojkb.pickupcode.ui.theme.appleGroupedSurface
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.horizontalScrollEdgeFade
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassDialog
@@ -160,6 +163,8 @@ fun RawMessageDetailDialog(
     stationRules: List<StationRule>,
     isSubLocationEnabledForStation: (Int) -> Boolean = { false },
     remarkPresets: List<String> = emptyList(),
+    pendingPurchases: List<PendingPurchaseItem> = emptyList(),
+    activePendingParcelIds: Set<Long> = emptySet(),
     onRemoveRemarkPreset: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onSaveChanges: (
@@ -170,14 +175,15 @@ fun RawMessageDetailDialog(
         productRemark: String,
         remarkChanged: Boolean,
         subLocation: String,
-        subLocationChanged: Boolean
+        subLocationChanged: Boolean,
+        linkedPendingPurchaseId: String?
     ) -> Unit,
     onCopyCode: (PickupItemEntity) -> Unit,
     onDelete: (PickupItemEntity) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val groupedSurface = appleGroupedSurface(isDark)
     val primaryColor = MaterialTheme.colorScheme.primary
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
     val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
@@ -185,6 +191,7 @@ fun RawMessageDetailDialog(
     var codeInput by remember(item.id) { mutableStateOf(item.code) }
     var selectedStationNumber by remember(item.id) { mutableIntStateOf(item.stationNumber) }
     var productRemarkInput by remember(item.id) { mutableStateOf(item.productName) }
+    var selectedPendingPurchaseId by remember(item.id) { mutableStateOf<String?>(null) }
     val initialManualSubLocation = remember(item.id, item.subLocation, item.rawMessage) {
         io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor.resolveManualSubLocation(item)
     }
@@ -206,7 +213,7 @@ fun RawMessageDetailDialog(
     val remarkChanged = trimmedRemark != item.productName.trim()
     val trimmedSubLocation = subLocationInput.trim()
     val subLocationChanged = showSubLocationField && trimmedSubLocation != initialManualSubLocation
-    val hasPendingChanges = codeChanged || stationChanged || remarkChanged || subLocationChanged
+    val hasPendingChanges = codeChanged || stationChanged || remarkChanged || subLocationChanged || selectedPendingPurchaseId != null
     val canConfirm = cleanCode.isNotEmpty()
 
     LaunchedEffect(item.id) {
@@ -344,7 +351,7 @@ fun RawMessageDetailDialog(
                     onValueChange = { codeInput = it.take(20) },
                     placeholder = { Text("输入取件码", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
-                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                    shape = AppleCorners.InnerCardShape,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -407,7 +414,7 @@ fun RawMessageDetailDialog(
                         onValueChange = { subLocationInput = it.replace("\n", " ").replace("\r", "").take(24) },
                         placeholder = { Text("如 2号柜、A区（选填）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         singleLine = true,
-                        shape = RoundedCornerShape(AppleCorners.InnerCard),
+                        shape = AppleCorners.InnerCardShape,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -423,7 +430,16 @@ fun RawMessageDetailDialog(
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(
                     value = productRemarkInput,
-                    onValueChange = { productRemarkInput = it.replace("\n", " ").replace("\r", "").take(60) },
+                    onValueChange = {
+                        val cleaned = it.replace("\n", " ").replace("\r", "").take(60)
+                        productRemarkInput = cleaned
+                        if (selectedPendingPurchaseId != null) {
+                            val selectedItem = pendingPurchases.firstOrNull { p -> p.id == selectedPendingPurchaseId }
+                            if (selectedItem == null || !selectedItem.title.equals(cleaned.trim(), ignoreCase = true)) {
+                                selectedPendingPurchaseId = null
+                            }
+                        }
+                    },
                     placeholder = { Text("输入商品备注（选填）", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = {
                         AnimatedVisibility(
@@ -445,6 +461,7 @@ fun RawMessageDetailDialog(
                                     .background(groupedSurface)
                                     .appleBounceClick(pressedScale = 0.88f) {
                                         productRemarkInput = ""
+                                        selectedPendingPurchaseId = null
                                     }
                             ) {
                                 Icon(
@@ -457,14 +474,24 @@ fun RawMessageDetailDialog(
                         }
                     },
                     maxLines = 3,
-                    shape = RoundedCornerShape(AppleCorners.InnerCard),
+                    shape = AppleCorners.InnerCardShape,
                     modifier = Modifier.fillMaxWidth()
                 )
                 ProductRemarkPresetStrip(
                     presets = remarkPresets,
                     currentText = productRemarkInput,
-                    onSelectPreset = { preset -> productRemarkInput = preset },
+                    onSelectPreset = { preset ->
+                        productRemarkInput = preset
+                        selectedPendingPurchaseId = null
+                    },
                     onRemovePreset = onRemoveRemarkPreset,
+                    pendingPurchases = pendingPurchases,
+                    selectedPendingPurchaseId = selectedPendingPurchaseId,
+                    activePendingParcelIds = activePendingParcelIds,
+                    onSelectPendingPurchase = { purchase ->
+                        productRemarkInput = purchase.title
+                        selectedPendingPurchaseId = purchase.id
+                    },
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }
@@ -522,7 +549,8 @@ fun RawMessageDetailDialog(
                                     trimmedRemark,
                                     remarkChanged,
                                     trimmedSubLocation,
-                                    subLocationChanged
+                                    subLocationChanged,
+                                    selectedPendingPurchaseId
                                 )
                             }
                         } else {
@@ -557,9 +585,9 @@ fun RawMessageDetailDialog(
 }
 
 /**
- * 常用商品备注横向预设胶囊条：
- * - 单击即刻填入商品备注，当前文本命中时主色高亮；
- * - 长按移除不需要的预设项，单行滚动并配边缘渐隐防止撑高弹窗。
+ * 常用商品备注与「待到货清单」横向候选胶囊条：
+ * - 若有待到货商品，优先在上方展示「待到货」候选行（橙点标识，已关联其他待取包裹附带「已选」轻标，一单多件可再选）；
+ * - 下方保留原有常用商品备注胶囊，单击填入、长按移除，单行滚动并配边缘渐隐防撑高弹窗。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -568,71 +596,164 @@ internal fun ProductRemarkPresetStrip(
     currentText: String,
     onSelectPreset: (String) -> Unit,
     onRemovePreset: (String) -> Unit,
+    pendingPurchases: List<PendingPurchaseItem> = emptyList(),
+    selectedPendingPurchaseId: String? = null,
+    activePendingParcelIds: Set<Long> = emptySet(),
+    onSelectPendingPurchase: (PendingPurchaseItem) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    if (presets.isEmpty()) return
+    if (presets.isEmpty() && pendingPurchases.isEmpty()) return
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val primaryColor = MaterialTheme.colorScheme.primary
-    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-    val rowState = rememberLazyListState()
+    val orangeAccent = if (isDark) AppleOrangeDark else AppleOrangeTextLight
+    val orangeDot = if (isDark) AppleOrangeDark else AppleOrangeLight
+    val groupedSurface = appleGroupedSurface(isDark)
     val trimmedCurrent = currentText.trim()
 
-    LazyRow(
-        state = rowState,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScrollEdgeFade(
-                startFadeWidth = if (rowState.canScrollBackward) 16.dp else 0.dp,
-                endFadeWidth = if (rowState.canScrollForward) 16.dp else 0.dp
-            )
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.fillMaxWidth()
     ) {
-        items(
-            items = presets,
-            key = { "remark_preset_$it" }
-        ) { preset ->
-            val selected = trimmedCurrent.equals(preset, ignoreCase = true)
-            val chipBg by animateColorAsState(
-                targetValue = if (selected) {
-                    primaryColor.copy(alpha = if (isDark) 0.28f else 0.14f)
-                } else {
-                    groupedSurface
-                },
-                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-                label = "remark_preset_bg"
-            )
-            val chipFg by animateColorAsState(
-                targetValue = if (selected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-                label = "remark_preset_fg"
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .clip(AppleCorners.PillShape)
-                    .background(chipBg, AppleCorners.PillShape)
-                    .combinedClickable(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectPreset(preset)
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onRemovePreset(preset)
-                        }
-                    )
-                    .padding(horizontal = 11.dp, vertical = 6.dp)
+        if (pendingPurchases.isNotEmpty()) {
+            val pendingRowState = rememberLazyListState()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = preset,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = chipFg,
+                    text = "待到货",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = orangeAccent,
                     softWrap = false,
                     maxLines = 1
                 )
+                LazyRow(
+                    state = pendingRowState,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScrollEdgeFade(
+                            startFadeWidth = if (pendingRowState.canScrollBackward) 14.dp else 0.dp,
+                            endFadeWidth = if (pendingRowState.canScrollForward) 14.dp else 0.dp
+                        )
+                ) {
+                    items(
+                        items = pendingPurchases,
+                        key = { "pending_purchase_chip_${it.id}" }
+                    ) { purchase ->
+                        val isSelected = selectedPendingPurchaseId == purchase.id ||
+                            (selectedPendingPurchaseId == null && trimmedCurrent.equals(purchase.title, ignoreCase = true))
+                        val alreadyLinked = purchase.linkedParcelIds.any { it in activePendingParcelIds }
+                        val chipBg by animateColorAsState(
+                            targetValue = if (isSelected) {
+                                orangeDot.copy(alpha = if (isDark) 0.28f else 0.16f)
+                            } else {
+                                groupedSurface
+                            },
+                            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                            label = "pending_purchase_chip_bg"
+                        )
+                        val chipFg by animateColorAsState(
+                            targetValue = if (isSelected) orangeAccent else MaterialTheme.colorScheme.onSurface,
+                            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                            label = "pending_purchase_chip_fg"
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(AppleCorners.PillShape)
+                                .background(chipBg, AppleCorners.PillShape)
+                                .appleBounceClick(pressedScale = 0.94f, role = Role.Button) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectPendingPurchase(purchase)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .background(orangeDot, CircleShape)
+                            )
+                            Text(
+                                text = purchase.title,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = chipFg,
+                                softWrap = false,
+                                maxLines = 1
+                            )
+                            if (alreadyLinked) {
+                                Text(
+                                    text = "已选",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = orangeAccent.copy(alpha = 0.85f),
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (presets.isNotEmpty()) {
+            val rowState = rememberLazyListState()
+            LazyRow(
+                state = rowState,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScrollEdgeFade(
+                        startFadeWidth = if (rowState.canScrollBackward) 16.dp else 0.dp,
+                        endFadeWidth = if (rowState.canScrollForward) 16.dp else 0.dp
+                    )
+            ) {
+                items(
+                    items = presets,
+                    key = { "remark_preset_$it" }
+                ) { preset ->
+                    val selected = selectedPendingPurchaseId == null && trimmedCurrent.equals(preset, ignoreCase = true)
+                    val chipBg by animateColorAsState(
+                        targetValue = if (selected) {
+                            primaryColor.copy(alpha = if (isDark) 0.28f else 0.14f)
+                        } else {
+                            groupedSurface
+                        },
+                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                        label = "remark_preset_bg"
+                    )
+                    val chipFg by animateColorAsState(
+                        targetValue = if (selected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                        label = "remark_preset_fg"
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(AppleCorners.PillShape)
+                            .background(chipBg, AppleCorners.PillShape)
+                            .appleBounceClick(pressedScale = 0.94f, role = Role.Button) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectPreset(preset)
+                            }
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = preset,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = chipFg,
+                            softWrap = false,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }
@@ -645,14 +766,17 @@ internal fun ProductRemarkPresetStrip(
 fun EditProductRemarkDialog(
     item: PickupItemEntity,
     remarkPresets: List<String> = emptyList(),
+    pendingPurchases: List<PendingPurchaseItem> = emptyList(),
+    activePendingParcelIds: Set<Long> = emptySet(),
     onRemoveRemarkPreset: (String) -> Unit = {},
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
+    onConfirm: (productName: String, linkedPendingPurchaseId: String?) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val groupedSurface = appleGroupedSurface(isDark)
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
     var text by remember(item.id) { mutableStateOf(item.productName) }
+    var selectedPendingPurchaseId by remember(item.id) { mutableStateOf<String?>(null) }
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -688,17 +812,36 @@ fun EditProductRemarkDialog(
 
             OutlinedTextField(
                 value = text,
-                onValueChange = { text = it.replace("\n", " ").replace("\r", "").take(60) },
+                onValueChange = {
+                    val cleaned = it.replace("\n", " ").replace("\r", "").take(60)
+                    text = cleaned
+                    if (selectedPendingPurchaseId != null) {
+                        val selectedItem = pendingPurchases.firstOrNull { p -> p.id == selectedPendingPurchaseId }
+                        if (selectedItem == null || !selectedItem.title.equals(cleaned.trim(), ignoreCase = true)) {
+                            selectedPendingPurchaseId = null
+                        }
+                    }
+                },
                 label = { Text("输入商品备注") },
                 maxLines = 3,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
             ProductRemarkPresetStrip(
                 presets = remarkPresets,
                 currentText = text,
-                onSelectPreset = { preset -> text = preset },
+                onSelectPreset = { preset ->
+                    text = preset
+                    selectedPendingPurchaseId = null
+                },
                 onRemovePreset = onRemoveRemarkPreset,
+                pendingPurchases = pendingPurchases,
+                selectedPendingPurchaseId = selectedPendingPurchaseId,
+                activePendingParcelIds = activePendingParcelIds,
+                onSelectPendingPurchase = { purchase ->
+                    text = purchase.title
+                    selectedPendingPurchaseId = purchase.id
+                },
                 modifier = Modifier.padding(top = 10.dp)
             )
 
@@ -710,7 +853,10 @@ fun EditProductRemarkDialog(
             ) {
                 if (text.isNotEmpty()) {
                     LiquidGlassCapsuleButton(
-                        onClick = { text = "" },
+                        onClick = {
+                            text = ""
+                            selectedPendingPurchaseId = null
+                        },
                         containerColor = deleteRed.copy(alpha = if (isDark) 0.18f else 0.10f),
                         borderColor = Color.Transparent,
                         horizontalPadding = 12.dp,
@@ -741,7 +887,7 @@ fun EditProductRemarkDialog(
                     )
                 }
                 LiquidGlassCapsuleButton(
-                    onClick = { dismiss { onConfirm(text.trim()) } },
+                    onClick = { dismiss { onConfirm(text.trim(), selectedPendingPurchaseId) } },
                     containerColor = MaterialTheme.colorScheme.primary,
                     borderColor = Color.Transparent,
                     height = 42.dp,
@@ -772,7 +918,7 @@ fun MoveUnclassifiedStationDialog(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val groupedSurface = appleGroupedSurface(isDark)
 
     SpringGlassDialog(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -817,7 +963,7 @@ fun MoveUnclassifiedStationDialog(
             ) {
                 stationRules.forEach { rule ->
                     val stationColor = stationAccentColor(rule.stationNumber, isDark)
-                    val rowShape = RoundedCornerShape(AppleCorners.InnerCard)
+                    val rowShape = AppleCorners.InnerCardShape
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -877,7 +1023,7 @@ fun LongPressQuickActionDialog(
     onDelete: (PickupItemEntity) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val groupedSurface = appleGroupedSurface(isDark)
     val checkGreen = if (isDark) AppleGreenButtonDark else AppleGreenLight
     val checkFg = accessibleOnAccentColor(checkGreen)
     val copyBlue = if (isDark) AppleBlueDark else AppleBlueLight

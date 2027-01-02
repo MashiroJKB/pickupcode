@@ -133,23 +133,42 @@ internal fun materialFadeThrough(
 }
 
 /**
- * 设置页列表行专用原生点击修饰符（零缩放、零下陷、零灰底遮罩）：
- * - 去除整行按压缩小/下陷与灰色遮罩，保持纯静视觉与灵敏点击响应；
+ * 设置页全层级（一/二/三/四级与弹窗列表行）统一纯净按压下陷修饰符：
+ * - 仅保留纯粹的弹性微缩下陷（pressedScale = 0.982f），零灰影、零暗底遮罩；
+ * - 仅在 graphicsLayer 阶段读取缩放进度，120Hz 零重组且尊重系统减弱动态效果；
  * - 基于标准 MutableInteractionSource，天然兼容 LazyColumn 滚动取消与长按拖拽手势。
  */
 fun Modifier.settingsRowClick(
     enabled: Boolean = true,
+    pressedScale: Float = 0.982f,
     role: Role? = null,
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
-    this.clickable(
-        interactionSource = interactionSource,
-        indication = null,
-        enabled = enabled,
-        role = role,
-        onClick = onClick
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotionEnabled()
+    val scaleState = animateFloatAsState(
+        targetValue = if (isPressed && enabled && !reducedMotion) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.76f,
+            stiffness = 540f
+        ),
+        label = "settings_row_press_scale"
     )
+
+    this
+        .graphicsLayer {
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onClick = onClick
+        )
 }
 
 /**

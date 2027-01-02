@@ -117,6 +117,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.ui.components.AppleSearchBar
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.AppleAnimatedCheckCircle
@@ -133,10 +134,13 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleElevatedSurfaceDark
+import io.github.mashirojkb.pickupcode.ui.theme.AppleInkLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
+import io.github.mashirojkb.pickupcode.ui.theme.appleGroupedSurface
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.scrollEdgeFade
@@ -177,8 +181,8 @@ fun PickedUpHistoryDialog(
     val rulesByNum = remember(stationRules) { stationRules.associateBy { it.stationNumber } }
     val deleteRed = if (isDark) AppleRedDark else AppleRedLight
     val primaryColor = MaterialTheme.colorScheme.primary
-    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
-    val closeBtnBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
+    val groupedSurface = appleGroupedSurface(isDark)
+    val closeBtnBg = if (isDark) Color.White.copy(alpha = 0.10f) else AppleInkLight.copy(alpha = 0.06f)
     var searchQuery by remember { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
     var activeTabIndex by remember { mutableIntStateOf(0) } // 0 = 明细, 1 = 统计
@@ -202,9 +206,7 @@ fun PickedUpHistoryDialog(
 
     val monthStats by androidx.compose.runtime.produceState<io.github.mashirojkb.pickupcode.util.HistoryMonthStats?>(
         initialValue = null,
-        key1 = activeTabIndex == 1,
-        key2 = pickedUpItems,
-        key3 = selectedMonthKey
+        keys = arrayOf(activeTabIndex == 1, pickedUpItems, stationRules, selectedMonthKey)
     ) {
         if (activeTabIndex == 1) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -456,94 +458,12 @@ fun PickedUpHistoryDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                            .background(groupedSurface, AppleCorners.PillShape)
-                            .clip(AppleCorners.PillShape)
-                            .padding(start = 14.dp, end = 6.dp)
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            contentAlignment = Alignment.CenterStart,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (searchQuery.isEmpty()) {
-                                Text(
-                                    text = "搜索取件码、备注或快递房",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            BasicTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it.take(36) },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                cursorBrush = SolidColor(primaryColor),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        focusManager.clearFocus()
-                                        keyboardController?.hide()
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        AnimatedVisibility(
-                            visible = searchQuery.isNotEmpty(),
-                            enter = fadeIn(tween(durationMillis = 120)) + scaleIn(
-                                initialScale = 0.85f,
-                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-                            ),
-                            exit = fadeOut(tween(durationMillis = 80)) + scaleOut(
-                                targetScale = 0.85f,
-                                animationSpec = tween(durationMillis = 90)
-                            )
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .appleBounceClick(pressedScale = 0.90f, role = Role.Button) {
-                                        searchQuery = ""
-                                    }
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.18f else 0.10f),
-                                            CircleShape
-                                        )
-                                        .clip(CircleShape)
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Close,
-                                        contentDescription = "清除搜索词",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    AppleSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it.take(36) },
+                        placeholder = "搜索取件码 / 备注",
+                        modifier = Modifier.weight(1f)
+                    )
 
                     val activeFilterMonth = detailFilterMonthKey
                     val monthChipLabel = when {
@@ -565,7 +485,7 @@ fun PickedUpHistoryDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier
-                            .height(42.dp)
+                            .heightIn(min = 42.dp)
                             .background(monthChipBg, AppleCorners.PillShape)
                             .clip(AppleCorners.PillShape)
                             .appleBounceClick(pressedScale = 0.94f, role = Role.Button) {
@@ -574,7 +494,7 @@ fun PickedUpHistoryDialog(
                                 keyboardController?.hide()
                                 activeMonthPickerMode = HistoryMonthPickerMode.DETAIL
                             }
-                            .padding(start = 12.dp, end = 8.dp)
+                            .padding(start = 10.dp, end = 6.dp, top = 9.dp, bottom = 9.dp)
                     ) {
                         Text(
                             text = monthChipLabel,
@@ -1106,7 +1026,7 @@ private fun HistoryMonthPickerDialog(
                                 count > 0 -> primaryColor
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                             }
-                            val cellShape = RoundedCornerShape(12.dp)
+                            val cellShape = AppleCorners.InnerCardShape
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
@@ -1410,7 +1330,7 @@ private fun HistoryMonthlyStatsSection(
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 }
-                                val cellShape = RoundedCornerShape(8.dp)
+                                val cellShape = AppleCorners.SmallElementShape
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center,
@@ -1516,7 +1436,7 @@ private fun HistoryMonthlyStatsSection(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(
-                                        color = if (isDark) Color(0xFF3A3A3C) else Color.White,
+                                        color = if (isDark) AppleElevatedSurfaceDark else Color.White,
                                         shape = AppleCorners.SmallElementShape
                                     )
                                     .padding(horizontal = 10.dp, vertical = 7.dp)

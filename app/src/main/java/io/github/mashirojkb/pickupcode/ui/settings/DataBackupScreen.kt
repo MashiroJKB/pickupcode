@@ -4,29 +4,24 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +34,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.ui.AllTimeSmsScanUiState
 import io.github.mashirojkb.pickupcode.ui.components.AppleAnimatedCheckCircle
 import io.github.mashirojkb.pickupcode.ui.components.AppleLinearProgressBar
@@ -47,18 +41,12 @@ import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
 import io.github.mashirojkb.pickupcode.ui.components.RollingCounterText
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
+import io.github.mashirojkb.pickupcode.ui.components.settingsRowClick
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
+import io.github.mashirojkb.pickupcode.ui.theme.SettingsBadgePalette
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 
 @Composable
@@ -66,6 +54,7 @@ fun DataBackupScreen(
     pickedUpCount: Int,
     hasSmsPermission: Boolean,
     allTimeSmsScanState: AllTimeSmsScanUiState,
+    initialOpenAllTimeScan: Boolean = false,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRequestSmsPermission: () -> Unit,
@@ -79,13 +68,19 @@ fun DataBackupScreen(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-    val greenAccent = if (isDark) AppleGreenDark else AppleGreenLight
-    val orangeAccent = if (isDark) AppleOrangeDark else AppleOrangeLight
-    val redAccent = if (isDark) AppleRedDark else AppleRedLight
+    val blueAccent = SettingsBadgePalette.blue(isDark)
+    val indigoAccent = SettingsBadgePalette.indigo(isDark)
+    val greenAccent = SettingsBadgePalette.green(isDark)
+    val orangeAccent = SettingsBadgePalette.orange(isDark)
+    val redAccent = SettingsBadgePalette.red(isDark)
+    val groupedSurface = SettingsBadgePalette.neutralSurface(isDark)
+    val listState = rememberLazyListState()
+    val canScroll by remember(listState) {
+        derivedStateOf { listState.canScrollForward || listState.canScrollBackward }
+    }
 
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
-    var showAllTimeScanDialog by remember { mutableStateOf(false) }
+    var showAllTimeScanDialog by remember { mutableStateOf(initialOpenAllTimeScan && hasSmsPermission) }
     var includeDismissedInScan by remember { mutableStateOf(false) }
 
     val isScanDialogVisible = showAllTimeScanDialog ||
@@ -98,32 +93,37 @@ fun DataBackupScreen(
         modifier = modifier
     ) { contentPadding ->
         LazyColumn(
+            state = listState,
+            userScrollEnabled = canScroll,
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             item(key = "local_backup_card") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    SettingsSectionHeader(title = "本地全量备份")
+                    SettingsSectionHeader(title = "备份与恢复")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsStandardActionRow(
-                            icon = AppIcons.CloudUpload,
+                            icon = AppIcons.FileUpload,
                             badgeColor = blueAccent,
-                            title = "导出备份文件",
+                            title = "导出备份",
                             subtitle = null,
                             trailingText = "JSON",
                             trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             onClick = onExportBackup
                         )
-                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                        AppleInsetDivider(
+                            startIndent = AppleCorners.SettingsDividerIndent,
+                            endIndent = AppleCorners.SettingsRowPadding
+                        )
                         SettingsStandardActionRow(
-                            icon = AppIcons.CloudDownload,
-                            badgeColor = greenAccent,
-                            title = "从备份文件恢复",
+                            icon = AppIcons.FileDownload,
+                            badgeColor = indigoAccent,
+                            title = "恢复备份",
                             subtitle = null,
                             trailingText = null,
                             trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -142,9 +142,9 @@ fun DataBackupScreen(
                             .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
                         SettingsStandardActionRow(
-                            icon = AppIcons.History,
-                            badgeColor = orangeAccent,
-                            title = "扫描全部历史短信",
+                            icon = AppIcons.Search,
+                            badgeColor = greenAccent,
+                            title = "扫描历史短信",
                             subtitle = null,
                             trailingText = if (allTimeSmsScanState.isScanning) "扫描中" else null,
                             trailingColor = if (allTimeSmsScanState.isScanning) {
@@ -163,7 +163,10 @@ fun DataBackupScreen(
                                 }
                             }
                         )
-                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                        AppleInsetDivider(
+                            startIndent = AppleCorners.SettingsDividerIndent,
+                            endIndent = AppleCorners.SettingsRowPadding
+                        )
                         SettingsStandardActionRow(
                             icon = AppIcons.DeleteSweep,
                             badgeColor = redAccent,
@@ -184,7 +187,6 @@ fun DataBackupScreen(
     }
 
     if (isScanDialogVisible) {
-        val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
         val finished = allTimeSmsScanState.finishedResult
         var isCancellingScan by remember { mutableStateOf(false) }
         val activeStep = when {
@@ -413,7 +415,7 @@ fun DataBackupScreen(
 
                         AllTimeScanDialogStep.CONFIRM -> {
                             Text(
-                                text = "扫描全部历史短信",
+                                text = "扫描历史短信",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -431,7 +433,7 @@ fun DataBackupScreen(
                                     .fillMaxWidth()
                                     .clip(AppleCorners.InnerCardShape)
                                     .background(groupedSurface)
-                                    .clickable { includeDismissedInScan = !includeDismissedInScan }
+                                    .settingsRowClick { includeDismissedInScan = !includeDismissedInScan }
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                             ) {
                                 Text(
@@ -489,7 +491,6 @@ fun DataBackupScreen(
     }
 
     if (showClearHistoryConfirm) {
-        val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
         SpringGlassDialog(onDismissRequest = { showClearHistoryConfirm = false }) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(

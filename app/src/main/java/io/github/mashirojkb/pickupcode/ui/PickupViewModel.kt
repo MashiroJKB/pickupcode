@@ -216,6 +216,20 @@ class PickupViewModel(
         return itemsToConfirm
     }
 
+    private suspend fun syncPendingPurchasesAfterPickedUp(pickedUpParcels: List<PickupItemEntity>) {
+        if (pickedUpParcels.isEmpty()) return
+        val pickedIds = pickedUpParcels.map { it.id }.toSet()
+        val remainingPendingIds = itemsState.value
+            .asSequence()
+            .filter { !it.isPickedUp && it.id !in pickedIds }
+            .map { it.id }
+            .toSet()
+        settingsDataStore.completePendingPurchasesForParcels(
+            pickedUpParcels = pickedUpParcels,
+            remainingPendingParcelIds = remainingPendingIds
+        )
+    }
+
     /**
      * 点击底部「确认已取」按钮：静默标记已取并返回本次核销条目列表（配套 Sonner 批量撤销浮窗）
      */
@@ -230,6 +244,7 @@ class PickupViewModel(
         val idsToConfirm = itemsToConfirm.map { it.id }
         launchWriteGuarded {
             repository.confirmPickedUpBatch(idsToConfirm)
+            syncPendingPurchasesAfterPickedUp(itemsToConfirm)
         }
         return itemsToConfirm
     }
@@ -250,6 +265,7 @@ class PickupViewModel(
         _selectedItemIds.value = _selectedItemIds.value - item.id
         launchWriteGuarded {
             repository.confirmPickedUpBatch(listOf(item.id))
+            syncPendingPurchasesAfterPickedUp(listOf(item))
             showToast("已将 ${item.code} 标为已取，可在历史包裹中恢复")
         }
     }
@@ -261,6 +277,7 @@ class PickupViewModel(
         _selectedItemIds.value = _selectedItemIds.value - item.id
         launchWriteGuarded {
             repository.confirmPickedUpBatch(listOf(item.id))
+            syncPendingPurchasesAfterPickedUp(listOf(item))
         }
     }
 
@@ -271,6 +288,7 @@ class PickupViewModel(
         if (itemIds.isEmpty()) return
         launchWriteGuarded {
             repository.undoPickedUpBatch(itemIds)
+            settingsDataStore.restorePendingPurchasesForParcels(itemIds)
         }
     }
 
@@ -292,6 +310,7 @@ class PickupViewModel(
         _selectedItemIds.value = _selectedItemIds.value - idsToConfirm.toSet()
         launchWriteGuarded {
             repository.confirmPickedUpBatch(idsToConfirm)
+            syncPendingPurchasesAfterPickedUp(itemsToConfirm)
         }
         return itemsToConfirm
     }
@@ -311,6 +330,7 @@ class PickupViewModel(
     fun restorePickedUpItem(item: PickupItemEntity) {
         launchWriteGuarded {
             repository.undoPickedUpBatch(listOf(item.id))
+            settingsDataStore.restorePendingPurchasesForParcels(listOf(item.id))
             showToast("已将 ${item.code} 恢复至待取列表")
         }
     }
@@ -341,14 +361,34 @@ class PickupViewModel(
         }
     }
 
-    fun updateProductRemark(itemId: Long, productName: String) {
+    fun updateProductRemark(
+        itemId: Long,
+        productName: String,
+        linkedPendingPurchaseId: String? = null
+    ) {
         launchWriteGuarded {
             val trimmed = productName.trim()
             repository.updateProductRemark(itemId, trimmed)
-            if (trimmed.isNotEmpty()) {
-                settingsDataStore.recordRemarkPreset(trimmed)
+            if (!linkedPendingPurchaseId.isNullOrBlank()) {
+                settingsDataStore.linkParcelToPendingPurchase(linkedPendingPurchaseId, itemId)
             }
             showToast(if (trimmed.isEmpty()) "已清空商品备注" else "已保存商品备注：$trimmed")
+        }
+    }
+
+    fun addRemarkPreset(rawPreset: String) {
+        val cleaned = io.github.mashirojkb.pickupcode.data.local.SettingsDataStore.normalizeRemarkPreset(rawPreset)
+        if (cleaned == null) {
+            showToast("请输入 1~10 字快捷词")
+            return
+        }
+        viewModelScope.launch {
+            val added = settingsDataStore.addRemarkPreset(cleaned)
+            if (added) {
+                showToast("已添加快捷填入词：$cleaned")
+            } else {
+                showToast("已存在或已达上限")
+            }
         }
     }
 
@@ -357,7 +397,14 @@ class PickupViewModel(
         if (target.isEmpty()) return
         viewModelScope.launch {
             settingsDataStore.removeRemarkPreset(target)
-            showToast("已移除常用备注：$target")
+            showToast("已移除快捷填入词：$target")
+        }
+    }
+
+    fun resetRemarkPresets() {
+        viewModelScope.launch {
+            settingsDataStore.resetRemarkPresets()
+            showToast("已恢复默认快捷填入词")
         }
     }
 
@@ -373,7 +420,8 @@ class PickupViewModel(
         productRemark: String,
         remarkChanged: Boolean,
         subLocation: String = "",
-        subLocationChanged: Boolean = false
+        subLocationChanged: Boolean = false,
+        linkedPendingPurchaseId: String? = null
     ) {
         launchWriteGuarded {
             val cleanCode = code.trim().uppercase()
@@ -395,8 +443,8 @@ class PickupViewModel(
                 return@launchWriteGuarded
             }
             if (outcome == PickupRepository.DetailUpdateOutcome.NOT_FOUND) return@launchWriteGuarded
-            if (remarkChanged && trimmedRemark.isNotEmpty()) {
-                settingsDataStore.recordRemarkPreset(trimmedRemark)
+            if (!linkedPendingPurchaseId.isNullOrBlank()) {
+                settingsDataStore.linkParcelToPendingPurchase(linkedPendingPurchaseId, itemId)
             }
 
             val label = if (stationNumber > 0) {
@@ -728,23 +776,67 @@ class PickupViewModel(
         code: String,
         stationNumber: Int,
         productName: String,
-        subLocation: String = ""
+        subLocation: String = "",
+        linkedPendingPurchaseId: String? = null
     ) {
         val cleanCode = code.trim().uppercase()
         if (cleanCode.isEmpty()) return
         launchWriteGuarded {
-            val added = repository.addManualPickupCode(
+            val (added, parcelId) = repository.addManualPickupCodeWithId(
                 code = cleanCode,
                 stationNumber = stationNumber,
                 productName = productName,
                 subLocation = subLocation
             )
-            if (added && productName.trim().isNotEmpty()) {
-                settingsDataStore.recordRemarkPreset(productName.trim())
+            if (parcelId > 0L && !linkedPendingPurchaseId.isNullOrBlank()) {
+                settingsDataStore.linkParcelToPendingPurchase(linkedPendingPurchaseId, parcelId)
             }
             showToast(
                 if (added) "已添加取件码 $cleanCode" else "取件码 $cleanCode 已在待取列表中"
             )
+        }
+    }
+
+    fun addPendingPurchase(title: String, silent: Boolean = false) {
+        viewModelScope.launch {
+            val added = settingsDataStore.addPendingPurchase(title)
+            if (added != null && !silent) {
+                showToast("已记入待到货：${added.title}")
+            }
+        }
+    }
+
+    fun updatePendingPurchaseTitle(id: String, newTitle: String) {
+        viewModelScope.launch {
+            val updated = settingsDataStore.updatePendingPurchaseTitle(id, newTitle)
+            if (updated) {
+                showToast("已更新待到货商品")
+            }
+        }
+    }
+
+    fun deletePendingPurchaseSilent(
+        id: String,
+        onRemoved: (io.github.mashirojkb.pickupcode.data.local.PendingPurchaseItem) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val removed = settingsDataStore.deletePendingPurchase(id)
+            if (removed != null) {
+                onRemoved(removed)
+            }
+        }
+    }
+
+    fun restorePendingPurchase(item: io.github.mashirojkb.pickupcode.data.local.PendingPurchaseItem) {
+        viewModelScope.launch {
+            settingsDataStore.restorePendingPurchase(item)
+        }
+    }
+
+    fun setShowPendingPurchasesOnHome(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setShowPendingPurchasesOnHome(enabled)
+            showToast(if (enabled) "已显示待到货清单" else "已隐藏待到货清单")
         }
     }
 
@@ -921,10 +1013,19 @@ class PickupViewModel(
         }
     }
 
-    fun setNewYearThemeEnabled(enabled: Boolean) {
+    fun setSeasonalThemeEnabled(enabled: Boolean, themeTitle: String = "限时主题") {
         viewModelScope.launch {
-            settingsDataStore.setNewYearThemeEnabled(enabled)
-            showToast(if (enabled) "已开启：元旦跨年主题" else "已关闭：元旦跨年主题")
+            settingsDataStore.setSeasonalThemeEnabled(enabled)
+            showToast(if (enabled) "已开启：$themeTitle" else "已关闭：$themeTitle")
+        }
+    }
+
+    fun setSeasonalThemePreference(
+        preference: io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference
+    ) {
+        viewModelScope.launch {
+            settingsDataStore.setSeasonalThemePreference(preference)
+            showToast("外观主题已切换为：${preference.displayName}")
         }
     }
 
@@ -1171,18 +1272,44 @@ class PickupViewModel(
         }
     }
 
-    fun setAutoMarkPickedUpOnDoneNotification(enabled: Boolean) {
+    fun setAutoReadClipboardOnLaunch(enabled: Boolean) {
         viewModelScope.launch {
-            settingsDataStore.setAutoMarkPickedUpOnDoneNotification(enabled)
-            showToast(if (enabled) "已开启已取通知自动标记已取" else "已关闭已取通知自动标记已取")
+            settingsDataStore.setAutoReadClipboardOnLaunch(enabled)
+            showToast(if (enabled) "已开启打开时识别剪贴板" else "已关闭打开时识别剪贴板")
         }
     }
 
-    fun setIncludeSmsAppNotifications(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsDataStore.setIncludeSmsAppNotifications(enabled)
-            showToast(if (enabled) "已开启读取短信通知" else "已关闭读取短信通知")
+    @Volatile
+    private var lastProcessedClipboardFingerprint: String = ""
+
+    fun tryAutoIngestClipboardText(rawText: String) {
+        val cleaned = rawText.trim()
+        if (cleaned.isEmpty() || cleaned.length > 2000) return
+        val fingerprint = computeClipboardFingerprint(cleaned)
+        if (fingerprint.isEmpty() || fingerprint == lastProcessedClipboardFingerprint) return
+        lastProcessedClipboardFingerprint = fingerprint
+
+        launchWriteGuarded {
+            val currentSettings = repository.settingsFlow.first()
+            if (!currentSettings.autoReadClipboardOnLaunch) return@launchWriteGuarded
+            val report = repository.ingestRawMessageReport(
+                rawText = cleaned,
+                source = PickupItemEntity.SOURCE_CLIPBOARD,
+                senderOrPackage = "clipboard_auto",
+                preloadedSettings = currentSettings
+            )
+            if (report.addedOrUpdatedCount > 0) {
+                showToast("已从剪贴板识别 ${report.addedOrUpdatedCount} 个取件码")
+            }
         }
+    }
+
+    private fun computeClipboardFingerprint(text: String): String {
+        return runCatching {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(text.toByteArray(Charsets.UTF_8))
+            digest.joinToString("") { "%02x".format(it) }
+        }.getOrDefault("")
     }
 
     val notificationHistory: StateFlow<List<io.github.mashirojkb.pickupcode.data.local.NotificationHistoryRecord>> =
@@ -1195,19 +1322,27 @@ class PickupViewModel(
         }
     }
 
-    fun setNotificationListenAllApps(allApps: Boolean) {
+    fun setNotificationListenAllApps(context: Context? = null, allApps: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setNotificationListenAllApps(
                 allApps = allApps,
-                defaultIncludedPackages = io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService.ALLOWED_PACKAGES
+                defaultIncludedPackages = io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
+                    .resolveCommonPackages(context)
             )
-            showToast(if (allApps) "已切换为监听全部应用通知" else "已切换为仅监听常见快递电商")
+            showToast(if (allApps) "已切换为监听全部应用通知" else "已切换为仅监听常见应用")
         }
     }
 
     fun setNotificationPackageEnabled(packageName: String, enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setNotificationPackageEnabled(packageName, enabled)
+        }
+    }
+
+    fun removeResidualNotificationPackage(packageName: String) {
+        viewModelScope.launch {
+            settingsDataStore.removeResidualNotificationPackage(packageName)
+            showToast("已移除残留配置")
         }
     }
 
@@ -1218,12 +1353,8 @@ class PickupViewModel(
                 .rescanActiveNotifications(appContext)
             if (!result.serviceConnected) {
                 showToast("通知监听服务连接中，请稍后再试")
-            } else if (result.addedOrUpdatedCount > 0 && result.autoMarkedDoneCount > 0) {
-                showToast("已扫描当前通知栏，新增 ${result.addedOrUpdatedCount} 个，自动核销 ${result.autoMarkedDoneCount} 个")
             } else if (result.addedOrUpdatedCount > 0) {
                 showToast("已扫描当前通知栏，新增 ${result.addedOrUpdatedCount} 个取件码")
-            } else if (result.autoMarkedDoneCount > 0) {
-                showToast("已扫描当前通知栏，自动核销 ${result.autoMarkedDoneCount} 个包裹")
             } else {
                 showToast("已扫描当前通知栏，暂无新的取件码")
             }
@@ -1238,10 +1369,10 @@ class PickupViewModel(
                 val loadedRecords = io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore
                     .ensureLoaded(appContext)
                 if (loadedRecords.isEmpty()) {
-                    return@withContext Triple(0, 0, 0)
+                    return@withContext 0 to 0
                 }
                 val selfPkg = runCatching { appContext.packageName }.getOrDefault("")
-                // 批量重扫默认遵守当前「监听应用管理」排除名单与「读取短信通知」开关
+                // 批量重扫默认遵守当前「监听应用」配置
                 val eligibleRecords = loadedRecords.filter { record ->
                     io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
                         .isPackageAllowedForSettings(
@@ -1251,28 +1382,17 @@ class PickupViewModel(
                         )
                 }
                 if (eligibleRecords.isEmpty()) {
-                    return@withContext Triple(0, 0, -1)
+                    return@withContext 0 to -1
                 }
-                // 界面保持倒序（按最近展示时间），重扫前按首次事件时间 firstPostTime 升序排列（同毫秒到件优先于签收），确保自动核销一次生效
-                val orderedRecords = eligibleRecords.sortedWith(
-                    compareBy<io.github.mashirojkb.pickupcode.data.local.NotificationHistoryRecord> { it.firstPostTime }
-                        .thenBy {
-                            if (io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.isReliableDoneSignal(it.text)) 1 else 0
-                        }
-                )
+                val orderedRecords = eligibleRecords.sortedBy { it.firstPostTime }
                 val codeUpdates = LinkedHashMap<String, List<String>>()
                 var totalAddedOrUpdated = 0
-                var totalAutoMarkedDone = 0
                 for (record in orderedRecords) {
                     val parsedResults = io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser.parse(
                         rawText = record.text,
                         stationRules = currentSettings.stationRules,
                         excludedCodeTokens = currentSettings.excludedCodeTokens
                     )
-                    val parsedCodes = parsedResults.map { it.code }.distinct()
-                    if (parsedCodes != record.extractedCodes) {
-                        codeUpdates[record.id] = parsedCodes
-                    }
                     val report = repository.ingestRawMessageReport(
                         rawText = record.text,
                         source = PickupItemEntity.SOURCE_NOTIFICATION,
@@ -1283,35 +1403,33 @@ class PickupViewModel(
                         preloadedSettings = currentSettings,
                         preParsedResults = parsedResults
                     )
+                    if (report.effectiveCodes != record.extractedCodes) {
+                        codeUpdates[record.id] = report.effectiveCodes
+                    }
                     totalAddedOrUpdated += report.addedOrUpdatedCount
-                    totalAutoMarkedDone += report.autoMarkedDoneCount
                 }
                 if (codeUpdates.isNotEmpty()) {
                     io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore
                         .batchUpdateExtractedCodes(appContext, codeUpdates)
                 }
-                if (totalAddedOrUpdated > 0 || totalAutoMarkedDone > 0) {
+                if (totalAddedOrUpdated > 0) {
                     runCatching {
                         io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
                         io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(
                             appContext,
-                            newParcelArrived = totalAddedOrUpdated > 0
+                            newParcelArrived = true
                         )
                         io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
                     }
                 }
-                Triple(totalAddedOrUpdated, totalAutoMarkedDone, orderedRecords.size)
+                totalAddedOrUpdated to orderedRecords.size
             }
-            val (addedOrUpdated, autoMarkedDone, scannedCount) = summary
+            val (addedOrUpdated, scannedCount) = summary
             when {
                 scannedCount == 0 -> showToast("暂无可重扫的历史通知记录")
                 scannedCount < 0 -> showToast("当前筛选范围内暂无可重扫的历史通知")
-                addedOrUpdated > 0 && autoMarkedDone > 0 ->
-                    showToast("重扫完成，新增 ${addedOrUpdated} 个，自动核销 ${autoMarkedDone} 个")
                 addedOrUpdated > 0 ->
                     showToast("重扫完成，新增 ${addedOrUpdated} 个取件码")
-                autoMarkedDone > 0 ->
-                    showToast("重扫完成，自动核销 ${autoMarkedDone} 个包裹")
                 else ->
                     showToast("已重扫 ${scannedCount} 条历史通知，暂无新增取件码")
             }
@@ -1331,12 +1449,6 @@ class PickupViewModel(
                     stationRules = currentSettings.stationRules,
                     excludedCodeTokens = currentSettings.excludedCodeTokens
                 )
-                val parsedCodes = parsedResults.map { it.code }.distinct()
-                io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.updateExtractedCodes(
-                    context = appContext,
-                    recordId = record.id,
-                    extractedCodes = parsedCodes
-                )
                 val ingestReport = repository.ingestRawMessageReport(
                     rawText = record.text,
                     source = PickupItemEntity.SOURCE_NOTIFICATION,
@@ -1347,25 +1459,27 @@ class PickupViewModel(
                     preloadedSettings = currentSettings,
                     preParsedResults = parsedResults
                 )
-                if (ingestReport.addedOrUpdatedCount > 0 || ingestReport.autoMarkedDoneCount > 0) {
+                io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore.updateExtractedCodes(
+                    context = appContext,
+                    recordId = record.id,
+                    extractedCodes = ingestReport.effectiveCodes
+                )
+                if (ingestReport.addedOrUpdatedCount > 0) {
                     runCatching {
                         io.github.mashirojkb.pickupcode.widget.PickupWidgetProvider.notifyWidgetDataChangedSuspend(appContext)
                         io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager.syncLiveUpdateSync(
                             appContext,
-                            newParcelArrived = ingestReport.addedOrUpdatedCount > 0
+                            newParcelArrived = true
                         )
                         io.github.mashirojkb.pickupcode.service.StationClosingReminderManager.syncClosingReminderSync(appContext)
                     }
                 }
                 ingestReport
             }
-            when {
-                report.addedOrUpdatedCount > 0 ->
-                    showToast("已从历史通知提取 ${report.addedOrUpdatedCount} 个取件码")
-                report.autoMarkedDoneCount > 0 ->
-                    showToast("已自动核销 ${report.autoMarkedDoneCount} 个包裹")
-                else ->
-                    showToast(formatNoNewIngestFeedback(report, isScreenshot = false))
+            if (report.addedOrUpdatedCount > 0) {
+                showToast("已从历史通知提取 ${report.addedOrUpdatedCount} 个取件码")
+            } else {
+                showToast(formatNoNewIngestFeedback(report, isScreenshot = false))
             }
         }
     }
@@ -1489,6 +1603,9 @@ class PickupViewModel(
                 throw e
             } catch (e: RecoveryWriteBlockedException) {
                 throw e
+            } catch (e: PickupRepository.RuleImportRollbackFailedException) {
+                showToast("导入识别规则失败且恢复原规则异常，请核对快递房列表")
+                return@launchWriteGuarded
             } catch (_: Throwable) {
                 showToast("导入识别规则失败，已保留原规则")
                 return@launchWriteGuarded

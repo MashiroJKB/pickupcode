@@ -8,6 +8,7 @@ import io.github.mashirojkb.pickupcode.PickupApplication
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
 import io.github.mashirojkb.pickupcode.data.local.LiveUpdateMode
+import io.github.mashirojkb.pickupcode.data.local.PendingPurchaseItem
 import io.github.mashirojkb.pickupcode.data.local.PickupDatabase
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
@@ -45,7 +46,7 @@ import kotlin.math.abs
 
 data class LocalBackupPreferences(
     val activeIconKey: String = AppIconStyle.HARA.name,
-    val dailyRandomAppIcon: Boolean = false,
+    val dailyRandomAppIcon: Boolean = true,
     val pickupSortMode: PickupSortMode = PickupSortMode.NAME_ASC,
     val enableStationCollapse: Boolean = true,
     val enableStationMarkAll: Boolean = true,
@@ -55,8 +56,11 @@ data class LocalBackupPreferences(
         else io.github.mashirojkb.pickupcode.data.local.ProductRemarkDisplayMode.HIDDEN,
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
-    val autoDeleteScreenshotAfterOcr: Boolean = false,
-    val newYearThemeEnabled: Boolean = true,
+    val autoDeleteScreenshotAfterOcr: Boolean = true,
+    val seasonalThemeEnabled: Boolean = true,
+    val seasonalThemePreference: io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference =
+        if (seasonalThemeEnabled) io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.AUTO
+        else io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF,
     val liveUpdateEnabled: Boolean = true,
     val liveUpdateMode: LiveUpdateMode = LiveUpdateMode.SCHEDULED,
     val liveUpdateStartMinute: Int = SettingsDataStore.DEFAULT_LIVE_UPDATE_START_MINUTE,
@@ -66,14 +70,14 @@ data class LocalBackupPreferences(
     val overdueAlertEnabled: Boolean = true,
     val overdueAlertDays: Int = 3,
     val autoAddNewStation: Boolean = true,
-    val autoMarkPickedUpOnDoneNotification: Boolean = false,
-    val includeSmsAppNotifications: Boolean = false,
+    val autoReadClipboardOnLaunch: Boolean = true,
+    val hasExplicitAutoReadClipboardOnLaunch: Boolean = false,
     val notificationListenAllApps: Boolean = true,
     val excludedNotificationPackages: Set<String> = emptySet(),
     val includedNotificationPackages: Set<String> = emptySet(),
     val hasExplicitNotificationScope: Boolean = false,
-    val showSubLocationGlobal: Boolean = false,
-    val prioritizeSubLocationSort: Boolean = false,
+    val showSubLocationGlobal: Boolean = true,
+    val prioritizeSubLocationSort: Boolean = true,
     val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     val customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
     val closingReminderEnabled: Boolean = false,
@@ -90,7 +94,11 @@ data class LocalBackupPreferences(
     val hasExplicitEnabledIdentityCodes: Boolean = false,
     val appShortcutIds: List<String> = emptyList(),
     val remarkPresets: List<String> = SettingsDataStore.DEFAULT_REMARK_PRESETS,
-    val hasExplicitRemarkPresets: Boolean = false
+    val hasExplicitRemarkPresets: Boolean = false,
+    val showPendingPurchasesOnHome: Boolean = true,
+    val hasExplicitShowPendingPurchasesOnHome: Boolean = false,
+    val pendingPurchases: List<PendingPurchaseItem> = emptyList(),
+    val hasExplicitPendingPurchases: Boolean = false
 )
 
 data class LocalBackupPayload(
@@ -196,12 +204,15 @@ object LocalBackupManager {
     private const val RESTORE_JOURNAL_FILE_NAME = "restore_rollback_journal.json"
     private const val RESTORE_JOURNAL_COMMITTED_MARKER_NAME = "restore_rollback_journal.committed"
     internal const val RESTORE_JOURNAL_TX_ID_KEY = "restoreJournalTxId"
-    private val ALLOWED_PROCESSED_KINDS = setOf(
-        ProcessedSourceEntity.KIND_DISMISSED_PARCEL,
+    private val LEGACY_IGNORED_PROCESSED_KINDS = setOf(
         ProcessedSourceEntity.KIND_DONE_SIGNAL,
         ProcessedSourceEntity.KIND_DONE_SIGNAL_AMBIGUOUS,
         ProcessedSourceEntity.KIND_DONE_SIGNAL_CHANNEL
     )
+    private val LEGACY_DONE_TEXT_REGEX = Regex("""(已取件|已签收|已被签收|签收成功|取件完成|已领取|已代收签收)""")
+    private val ALLOWED_PROCESSED_KINDS = setOf(
+        ProcessedSourceEntity.KIND_DISMISSED_PARCEL
+    ) + LEGACY_IGNORED_PROCESSED_KINDS
     private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd")
 
     fun defaultBackupFileName(
@@ -317,7 +328,16 @@ object LocalBackupManager {
             put("showWidgetProductRemark", settings.showWidgetProductRemark)
             put("useOriginalBrandIcons", settings.useOriginalBrandIcons)
             put("autoDeleteScreenshotAfterOcr", settings.autoDeleteScreenshotAfterOcr)
-            put("newYearThemeEnabled", settings.newYearThemeEnabled)
+            val effectiveSeasonalPref = if (
+                !settings.seasonalThemeEnabled &&
+                settings.seasonalThemePreference == io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.AUTO
+            ) {
+                io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF
+            } else {
+                settings.seasonalThemePreference
+            }
+            put("seasonalThemeEnabled", effectiveSeasonalPref != io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF)
+            put("seasonalThemeMode", effectiveSeasonalPref.key)
             put("liveUpdateEnabled", settings.liveUpdateEnabled)
             put("liveUpdateMode", settings.liveUpdateMode.key)
             put("liveUpdateStartMinute", settings.liveUpdateStartMinute)
@@ -327,8 +347,7 @@ object LocalBackupManager {
             put("overdueAlertEnabled", settings.overdueAlertEnabled)
             put("overdueAlertDays", settings.overdueAlertDays)
             put("autoAddNewStation", settings.autoAddNewStation)
-            put("autoMarkPickedUpOnDoneNotification", settings.autoMarkPickedUpOnDoneNotification)
-            put("includeSmsAppNotifications", settings.includeSmsAppNotifications)
+            put("autoReadClipboardOnLaunch", settings.autoReadClipboardOnLaunch)
             put("notificationListenAllApps", settings.notificationListenAllApps)
             put("excludedNotificationPackages", JSONArray(settings.excludedNotificationPackages.sorted()))
             put("includedNotificationPackages", JSONArray(settings.includedNotificationPackages.sorted()))
@@ -361,6 +380,11 @@ object LocalBackupManager {
             val remarkPresetsArr = JSONArray()
             settings.remarkPresets.forEach { remarkPresetsArr.put(it) }
             put("remarkPresets", remarkPresetsArr)
+            put("showPendingPurchasesOnHome", settings.showPendingPurchasesOnHome)
+            put(
+                "pendingPurchases",
+                JSONArray(PendingPurchaseItem.serializeJson(settings.pendingPurchases, exportedAtMillis))
+            )
         }
         root.put("preferences", prefsObj)
 
@@ -397,6 +421,7 @@ object LocalBackupManager {
         val sourcesArr = JSONArray()
         for (src in processedSources) {
             if (src.fingerprint.isBlank() || src.expiresAt <= exportedAtMillis) continue
+            if (src.kind in LEGACY_IGNORED_PROCESSED_KINDS) continue
             val obj = JSONObject().apply {
                 put("fingerprint", src.fingerprint)
                 put("kind", src.kind)
@@ -592,6 +617,22 @@ object LocalBackupManager {
                     (prefsObj.has("excludedNotificationPackages") && !prefsObj.isNull("excludedNotificationPackages")) ||
                     (prefsObj.has("includedNotificationPackages") && !prefsObj.isNull("includedNotificationPackages"))
 
+            val hasExplicitShowPendingPurchasesOnHome =
+                prefsObj.has("showPendingPurchasesOnHome") && !prefsObj.isNull("showPendingPurchasesOnHome")
+            val showPendingPurchasesOnHome =
+                optionalBoolean(prefsObj, "showPendingPurchasesOnHome", "preferences") ?: true
+            val hasExplicitPendingPurchases =
+                prefsObj.has("pendingPurchases") && !prefsObj.isNull("pendingPurchases")
+            val pendingPurchases = if (hasExplicitPendingPurchases) {
+                val purchasesArr = prefsObj.opt("pendingPurchases") as? JSONArray
+                    ?: error("preferences.pendingPurchases 必须是数组")
+                PendingPurchaseItem.parseJson(purchasesArr.toString())
+            } else {
+                emptyList()
+            }
+            val hasExplicitAutoReadClipboardOnLaunch =
+                prefsObj.has("autoReadClipboardOnLaunch") && !prefsObj.isNull("autoReadClipboardOnLaunch")
+
             val prefs = LocalBackupPreferences(
                 activeIconKey = optionalString(prefsObj, "activeIconKey", "preferences") ?: AppIconStyle.HARA.name,
                 dailyRandomAppIcon = optionalBoolean(prefsObj, "dailyRandomAppIcon", "preferences") ?: false,
@@ -606,8 +647,19 @@ object LocalBackupManager {
                 showWidgetProductRemark = optionalBoolean(prefsObj, "showWidgetProductRemark", "preferences") ?: true,
                 useOriginalBrandIcons = optionalBoolean(prefsObj, "useOriginalBrandIcons", "preferences") ?: false,
                 autoDeleteScreenshotAfterOcr = optionalBoolean(prefsObj, "autoDeleteScreenshotAfterOcr", "preferences") ?: false,
-                // 兼容历史备份中的旧字段 christmasThemeEnabled（平滑忽略，不报错）
-                newYearThemeEnabled = optionalBoolean(prefsObj, "newYearThemeEnabled", "preferences") ?: true,
+                // 兼容历史备份中的旧字段 christmasThemeEnabled / newYearThemeEnabled / seasonalThemeEnabled（平滑兼容，不报错）
+                seasonalThemeEnabled = io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.fromKey(
+                    raw = optionalString(prefsObj, "seasonalThemeMode", "preferences"),
+                    fallbackLegacyEnabled = optionalBoolean(prefsObj, "seasonalThemeEnabled", "preferences")
+                        ?: optionalBoolean(prefsObj, "newYearThemeEnabled", "preferences")
+                        ?: true
+                ) != io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF,
+                seasonalThemePreference = io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.fromKey(
+                    raw = optionalString(prefsObj, "seasonalThemeMode", "preferences"),
+                    fallbackLegacyEnabled = optionalBoolean(prefsObj, "seasonalThemeEnabled", "preferences")
+                        ?: optionalBoolean(prefsObj, "newYearThemeEnabled", "preferences")
+                        ?: true
+                ),
                 liveUpdateEnabled = optionalBoolean(prefsObj, "liveUpdateEnabled", "preferences") ?: true,
                 liveUpdateMode = LiveUpdateMode.fromKey(optionalString(prefsObj, "liveUpdateMode", "preferences") ?: ""),
                 liveUpdateStartMinute = (optionalInt(prefsObj, "liveUpdateStartMinute", "preferences")
@@ -619,8 +671,8 @@ object LocalBackupManager {
                 overdueAlertEnabled = optionalBoolean(prefsObj, "overdueAlertEnabled", "preferences") ?: true,
                 overdueAlertDays = (optionalInt(prefsObj, "overdueAlertDays", "preferences") ?: 3).coerceIn(1, 7),
                 autoAddNewStation = optionalBoolean(prefsObj, "autoAddNewStation", "preferences") ?: true,
-                autoMarkPickedUpOnDoneNotification = optionalBoolean(prefsObj, "autoMarkPickedUpOnDoneNotification", "preferences") ?: false,
-                includeSmsAppNotifications = optionalBoolean(prefsObj, "includeSmsAppNotifications", "preferences") ?: false,
+                autoReadClipboardOnLaunch = optionalBoolean(prefsObj, "autoReadClipboardOnLaunch", "preferences") ?: true,
+                hasExplicitAutoReadClipboardOnLaunch = hasExplicitAutoReadClipboardOnLaunch,
                 notificationListenAllApps = optionalBoolean(prefsObj, "notificationListenAllApps", "preferences") ?: true,
                 excludedNotificationPackages = excludedNotifPkgs,
                 includedNotificationPackages = includedNotifPkgs,
@@ -646,7 +698,11 @@ object LocalBackupManager {
                 hasExplicitEnabledIdentityCodes = hasExplicitEnabledCodes,
                 appShortcutIds = shortcutIds,
                 remarkPresets = remarkPresets,
-                hasExplicitRemarkPresets = hasExplicitRemarkPresets
+                hasExplicitRemarkPresets = hasExplicitRemarkPresets,
+                showPendingPurchasesOnHome = showPendingPurchasesOnHome,
+                hasExplicitShowPendingPurchasesOnHome = hasExplicitShowPendingPurchasesOnHome,
+                pendingPurchases = pendingPurchases,
+                hasExplicitPendingPurchases = hasExplicitPendingPurchases
             )
 
             val items = mutableListOf<PickupItemEntity>()
@@ -704,12 +760,7 @@ object LocalBackupManager {
                         pickedUpAt == createdAt &&
                         updatedAt == createdAt &&
                         cleanRawMessage.isNotBlank() &&
-                        runCatching {
-                            PickupMessageParser.parsePickedUpDoneSignal(
-                                rawText = cleanRawMessage,
-                                stationRules = emptyList()
-                            )
-                        }.getOrNull() == null
+                        !LEGACY_DONE_TEXT_REGEX.containsMatchIn(cleanRawMessage)
                     )
                 val normCode = ProcessedSourceEntity.normalizeCode(code)
                 val explicitOriginal = (optionalString(obj, "originalCode", "pickupItems[$i]") ?: "")
@@ -802,6 +853,8 @@ object LocalBackupManager {
                         ?: error("processedSources[$i].createdAt 缺失")
                     val expiresAt = optionalLong(obj, "expiresAt", "processedSources[$i]")
                         ?: error("processedSources[$i].expiresAt 缺失")
+                    // v4.0.17 下线自动核销，导入旧版备份时静默忽略残留的 KIND_DONE_SIGNAL* 墓碑记录
+                    if (kind in LEGACY_IGNORED_PROCESSED_KINDS) continue
                     if (expiresAt > now && seenFps.add(fp)) {
                         val effectiveExpiresAt = if (kind == ProcessedSourceEntity.KIND_DISMISSED_PARCEL) {
                             maxOf(expiresAt, ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT)
@@ -1215,44 +1268,66 @@ object LocalBackupManager {
         applySettingsOnMerge: Boolean
     ): StationMergeResolution {
         val whitespaceRegex = Regex("""\s+""")
-        fun normName(raw: String): String = raw.trim().lowercase().replace(whitespaceRegex, "")
+        fun normToken(raw: String): String = raw.trim().lowercase().replace(whitespaceRegex, "")
+        fun ruleSignature(rule: StationRule): Pair<String, Set<String>> {
+            val name = normToken(rule.displayName)
+            val kws = rule.keywords.map { normToken(it) }.filter { it.isNotEmpty() }.toSet()
+            return name to kws
+        }
 
         val currentNameCounts = currentRules
             .filter { it.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER }
-            .map { normName(it.displayName) }
+            .map { normToken(it.displayName) }
             .filter { it.isNotEmpty() }
             .groupingBy { it }
             .eachCount()
         val backupNameCounts = backupRules
             .filter { it.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER }
-            .map { normName(it.displayName) }
+            .map { normToken(it.displayName) }
             .filter { it.isNotEmpty() }
             .groupingBy { it }
             .eachCount()
 
         if (!applySettingsOnMerge) {
-            // 保留本机设置：仅当站名在本机与备份中均唯一时才按名称复用；同备份不同站号保持独立绝不折叠
+            // 保留本机设置：优先按「站名 + 归一化关键词」完整规则签名精确复用（防止含重名站的同一备份反复合并膨胀）；
+            // 其次仅在双侧站名均唯一时按名称复用；同备份不同站号保持独立绝不折叠。
             val finalRules = currentRules.toMutableList()
             val usedNumbers = currentRules.mapTo(hashSetOf()) { it.stationNumber }
             val uniqueTargetNameToNumber = linkedMapOf<String, Int>()
+            val targetBySignature = linkedMapOf<Pair<String, Set<String>>, MutableList<StationRule>>()
             currentRules.forEach { rule ->
                 if (rule.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER) {
-                    val norm = normName(rule.displayName)
+                    val norm = normToken(rule.displayName)
                     if (norm.isNotEmpty() && currentNameCounts[norm] == 1) {
                         uniqueTargetNameToNumber[norm] = rule.stationNumber
                     }
+                    val sig = ruleSignature(rule)
+                    if (sig.first.isNotEmpty() || sig.second.isNotEmpty()) {
+                        targetBySignature.getOrPut(sig) { mutableListOf() }.add(rule)
+                    }
                 }
             }
+            val claimedTargetNumbers = hashSetOf<Int>()
             val backupMap = linkedMapOf<Int, Int>()
             val conflictBackups = linkedSetOf<Int>()
             for (rule in backupRules) {
                 if (rule.stationNumber !in 1..SettingsDataStore.MAX_STATION_NUMBER) continue
-                val norm = normName(rule.displayName)
+                val sig = ruleSignature(rule)
+                val sigCandidates = targetBySignature[sig].orEmpty().filter { it.stationNumber !in claimedTargetNumbers }
+                val exactSigMatch = sigCandidates.firstOrNull { it.stationNumber == rule.stationNumber }
+                    ?: sigCandidates.firstOrNull()
+                if (exactSigMatch != null) {
+                    claimedTargetNumbers.add(exactSigMatch.stationNumber)
+                    backupMap[rule.stationNumber] = exactSigMatch.stationNumber
+                    continue
+                }
+                val norm = normToken(rule.displayName)
                 val canReuseByName = norm.isNotEmpty() &&
                     backupNameCounts[norm] == 1 &&
                     currentNameCounts[norm] == 1
-                val sameNameTarget = if (canReuseByName) uniqueTargetNameToNumber[norm] else null
+                val sameNameTarget = if (canReuseByName) uniqueTargetNameToNumber[norm]?.takeIf { it !in claimedTargetNumbers } else null
                 if (sameNameTarget != null) {
+                    claimedTargetNumbers.add(sameNameTarget)
                     backupMap[rule.stationNumber] = sameNameTarget
                     continue
                 }
@@ -1261,7 +1336,6 @@ object LocalBackupManager {
                     finalRules.add(rule)
                     backupMap[rule.stationNumber] = rule.stationNumber
                 } else {
-                    // 同号异站（或同名多站冲突）：分配独立空闲编号；1..100 耗尽则记为编号冲突待确认（禁止弱匹配）
                     val freeNum = (1..SettingsDataStore.MAX_STATION_NUMBER).firstOrNull { it !in usedNumbers }
                     if (freeNum != null) {
                         usedNumbers.add(freeNum)
@@ -1281,15 +1355,20 @@ object LocalBackupManager {
                 conflictCurrentStations = emptySet()
             )
         } else {
-            // 应用备份设置：备份站号为主，仅在双侧站名均唯一时按名称复用，其余独立分配空闲号或标记编号冲突
+            // 应用备份设置：备份站号为主，优先完整规则签名精确复用，其次双侧站名均唯一时按名称复用
             val finalRules = backupRules.toMutableList()
             val usedNumbers = backupRules.mapTo(hashSetOf()) { it.stationNumber }
             val uniqueTargetNameToNumber = linkedMapOf<String, Int>()
+            val targetBySignature = linkedMapOf<Pair<String, Set<String>>, MutableList<StationRule>>()
             backupRules.forEach { rule ->
                 if (rule.stationNumber in 1..SettingsDataStore.MAX_STATION_NUMBER) {
-                    val norm = normName(rule.displayName)
+                    val norm = normToken(rule.displayName)
                     if (norm.isNotEmpty() && backupNameCounts[norm] == 1) {
                         uniqueTargetNameToNumber[norm] = rule.stationNumber
+                    }
+                    val sig = ruleSignature(rule)
+                    if (sig.first.isNotEmpty() || sig.second.isNotEmpty()) {
+                        targetBySignature.getOrPut(sig) { mutableListOf() }.add(rule)
                     }
                 }
             }
@@ -1297,16 +1376,27 @@ object LocalBackupManager {
                 .map { it.stationNumber }
                 .filter { it in 1..SettingsDataStore.MAX_STATION_NUMBER }
                 .toSet()
+            val claimedTargetNumbers = hashSetOf<Int>()
             val currentMap = linkedMapOf<Int, Int>()
             val conflictCurrents = linkedSetOf<Int>()
             for (rule in currentRules) {
                 if (rule.stationNumber !in 1..SettingsDataStore.MAX_STATION_NUMBER) continue
-                val norm = normName(rule.displayName)
+                val sig = ruleSignature(rule)
+                val sigCandidates = targetBySignature[sig].orEmpty().filter { it.stationNumber !in claimedTargetNumbers }
+                val exactSigMatch = sigCandidates.firstOrNull { it.stationNumber == rule.stationNumber }
+                    ?: sigCandidates.firstOrNull()
+                if (exactSigMatch != null) {
+                    claimedTargetNumbers.add(exactSigMatch.stationNumber)
+                    currentMap[rule.stationNumber] = exactSigMatch.stationNumber
+                    continue
+                }
+                val norm = normToken(rule.displayName)
                 val canReuseByName = norm.isNotEmpty() &&
                     currentNameCounts[norm] == 1 &&
                     backupNameCounts[norm] == 1
-                val sameNameTarget = if (canReuseByName) uniqueTargetNameToNumber[norm] else null
+                val sameNameTarget = if (canReuseByName) uniqueTargetNameToNumber[norm]?.takeIf { it !in claimedTargetNumbers } else null
                 if (sameNameTarget != null) {
+                    claimedTargetNumbers.add(sameNameTarget)
                     currentMap[rule.stationNumber] = sameNameTarget
                     continue
                 }
@@ -1378,6 +1468,13 @@ object LocalBackupManager {
         val currentRuleNamesByNumber = currentStationRules.associate { it.stationNumber to it.displayName }
         val hasStationCrossCheck = stationResolution != null
 
+        fun persistedUnclassifiedReasonOf(item: PickupItemEntity): UnclassifiedReason = when {
+            item.stationNumber > 0 -> UnclassifiedReason.NORMAL
+            PickupItemEntity.isPendingStationConflict(item) -> UnclassifiedReason.STATION_NUMBER_CONFLICT
+            PickupItemEntity.isPendingMissingRule(item) -> UnclassifiedReason.MISSING_SOURCE_RULE
+            else -> UnclassifiedReason.NORMAL
+        }
+
         fun remapItemStation(
             item: PickupItemEntity,
             mapping: Map<Int, Int>,
@@ -1385,25 +1482,54 @@ object LocalBackupManager {
             sourceRuleNames: Map<Int, String>,
             checkMissingSourceRule: Boolean
         ): Pair<PickupItemEntity, UnclassifiedReason> {
-            if (item.stationNumber <= 0) return item to UnclassifiedReason.NORMAL
+            if (item.stationNumber <= 0) {
+                return item to persistedUnclassifiedReasonOf(item)
+            }
             val mappedNum = mapping[item.stationNumber]
             if (mappedNum != null) {
-                val rawName = item.stationRawName.ifBlank { sourceRuleNames[item.stationNumber].orEmpty() }
-                val reason = if (item.stationNumber in conflictStations) {
+                val baseName = PickupItemEntity.stripInternalStationTags(item.stationRawName)
+                    .ifBlank { sourceRuleNames[item.stationNumber].orEmpty() }
+                val isConflict = item.stationNumber in conflictStations
+                val reason = if (isConflict) {
                     UnclassifiedReason.STATION_NUMBER_CONFLICT
                 } else {
                     UnclassifiedReason.NORMAL
                 }
-                val remapped = if (mappedNum != item.stationNumber || rawName != item.stationRawName) {
-                    item.copy(stationNumber = mappedNum, stationRawName = rawName)
+                val finalRawName = item.stationRawName.ifBlank { baseName }
+                val finalSender = if (isConflict) {
+                    PickupItemEntity.encodePendingStationSender(
+                        senderOrPackage = item.senderOrPackage,
+                        tag = PickupItemEntity.STATION_PENDING_CONFLICT_TAG
+                    )
+                } else {
+                    item.senderOrPackage
+                }
+                val remapped = if (
+                    mappedNum != item.stationNumber ||
+                    finalRawName != item.stationRawName ||
+                    finalSender != item.senderOrPackage
+                ) {
+                    item.copy(
+                        stationNumber = mappedNum,
+                        stationRawName = finalRawName,
+                        senderOrPackage = finalSender
+                    )
                 } else {
                     item
                 }
                 return remapped to reason
             }
-            // 跨设备合并中包裹引用了源规则表里缺失的站号：禁止直接沿用对端同编号借站合并，降级为待确认未分站
+            // 跨设备合并中包裹引用了源规则表里缺失的站号（无论是否作为基准侧均双向校验）：
+            // 禁止直接沿用对端同编号借站合并，降级为待确认未分站并持久化标记（保持 stationRawName 纯净）
             if (checkMissingSourceRule && item.stationNumber !in sourceRuleNames) {
-                return item.copy(stationNumber = 0) to UnclassifiedReason.MISSING_SOURCE_RULE
+                val taggedSender = PickupItemEntity.encodePendingStationSender(
+                    senderOrPackage = item.senderOrPackage,
+                    tag = PickupItemEntity.STATION_PENDING_MISSING_RULE_TAG
+                )
+                return item.copy(
+                    stationNumber = 0,
+                    senderOrPackage = taggedSender
+                ) to UnclassifiedReason.MISSING_SOURCE_RULE
             }
             return item to UnclassifiedReason.NORMAL
         }
@@ -1439,7 +1565,7 @@ object LocalBackupManager {
                 mapping = currentMapping,
                 conflictStations = conflictCurrents,
                 sourceRuleNames = currentRuleNamesByNumber,
-                checkMissingSourceRule = hasStationCrossCheck && applySettingsOnMerge
+                checkMissingSourceRule = hasStationCrossCheck
             )
             val idx = slots.size
             slots.add(MergeSlot(item = mappedItem, isExisting = true, unclassifiedReason = reason))
@@ -1457,7 +1583,7 @@ object LocalBackupManager {
                 mapping = backupMapping,
                 conflictStations = conflictBackups,
                 sourceRuleNames = backupRuleNamesByNumber,
-                checkMissingSourceRule = hasStationCrossCheck && !applySettingsOnMerge
+                checkMissingSourceRule = hasStationCrossCheck
             )
         }
 
@@ -2035,9 +2161,21 @@ object LocalBackupManager {
                                 effectiveRuleCount = app.settingsDataStore.replaceStationRulesForMerge(
                                     mergePlan.mergedStationRules
                                 )
+                                if (payload.preferences.hasExplicitPendingPurchases) {
+                                    app.settingsDataStore.mergePendingPurchasesFromBackup(
+                                        payload.preferences.pendingPurchases,
+                                        now
+                                    )
+                                }
                             } else {
                                 val appendedRules = app.settingsDataStore.mergeMissingStationRulesFromBackup(payload.stationRules)
                                 effectiveRuleCount = previousSettings.stationRules.size + appendedRules
+                                if (payload.preferences.hasExplicitPendingPurchases) {
+                                    app.settingsDataStore.mergePendingPurchasesFromBackup(
+                                        payload.preferences.pendingPurchases,
+                                        now
+                                    )
+                                }
                             }
                         },
                         rollbackDatabase = {

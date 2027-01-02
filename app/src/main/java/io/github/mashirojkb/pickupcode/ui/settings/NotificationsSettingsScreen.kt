@@ -58,18 +58,9 @@ import io.github.mashirojkb.pickupcode.ui.settings.dialogs.ClosingLeadTimeWheelD
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.LiveUpdateCompatDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.OverdueThresholdWheelDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeTextLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
+import io.github.mashirojkb.pickupcode.ui.theme.SettingsBadgePalette
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 
@@ -95,16 +86,15 @@ fun NotificationsSettingsScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val isDark = isSystemInDarkTheme()
-    val statusGreen = if (isDark) AppleGreenDark else AppleGreenLight
-    val statusGreenText = if (isDark) AppleGreenDark else AppleGreenTextLight
-    val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
-    val statusAmberText = if (isDark) AppleOrangeDark else AppleOrangeTextLight
-    val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-    val redAccent = if (isDark) AppleRedDark else AppleRedLight
-    val tealAccent = if (isDark) Color(0xFF64D2FF) else Color(0xFF32ADE6)
-    val purpleAccent = if (isDark) Color(0xFFBF5AF2) else Color(0xFFAF52DE)
-    val slateAccent = if (isDark) Color(0xFF8E8E93) else Color(0xFF636366)
-    val pillBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.055f)
+    val statusGreen = SettingsBadgePalette.green(isDark)
+    val statusGreenText = SettingsBadgePalette.statusGreenText(isDark)
+    val statusAmber = SettingsBadgePalette.orange(isDark)
+    val blueAccent = SettingsBadgePalette.blue(isDark)
+    val redAccent = SettingsBadgePalette.red(isDark)
+    val tealAccent = SettingsBadgePalette.teal(isDark)
+    val purpleAccent = SettingsBadgePalette.purple(isDark)
+    val slateAccent = SettingsBadgePalette.gray(isDark)
+    val pillBg = SettingsBadgePalette.pillSurface(isDark)
     val listState = rememberLazyListState()
 
     var showLiveUpdateCompatDialog by remember { mutableStateOf(false) }
@@ -117,12 +107,6 @@ fun NotificationsSettingsScreen(
         PickupLiveUpdateManager.detectLiveUpdateRomStatus(
             canPostPromotedNotifications = canPostPromotedNotifications
         )
-    }
-    val isLockscreenChannelRestricted = remember(
-        settings.liveUpdateEnabled,
-        settings.liveUpdateLockscreenPersistent
-    ) {
-        PickupLiveUpdateManager.isLockscreenChannelRestricted(context)
     }
     val isIsland = liveUpdateRomStatus.useIslandTerminology
     val startText = PickupLiveUpdateManager.formatMinuteOfDay(settings.liveUpdateStartMinute)
@@ -141,55 +125,21 @@ fun NotificationsSettingsScreen(
         ) {
             // 1. 灵动岛 / 实况通知（按使用频率置顶）
             item(key = "live_update_settings_card") {
-                Column(
-                    modifier = Modifier
-                        .animateItem()
-                        .fillMaxWidth()
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     SettingsSectionHeader(title = if (isIsland) "灵动岛" else "实况通知")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsRowClick {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleLiveUpdateEnabled(!settings.liveUpdateEnabled)
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                AppleSettingsIconBadge(
-                                    icon = AppIcons.NotificationsActive,
-                                    containerColor = statusGreen
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = if (isIsland) "灵动岛提醒" else "实况通知",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            LiquidSwitch(
-                                checked = settings.liveUpdateEnabled,
-                                onCheckedChange = { enabled ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleLiveUpdateEnabled(enabled)
-                                }
-                            )
-                        }
+                        SettingsSwitchRow(
+                            icon = AppIcons.Smartphone,
+                            iconColor = blueAccent,
+                            title = if (isIsland) "灵动岛提醒" else "实况通知",
+                            checked = settings.liveUpdateEnabled,
+                            showDivider = false,
+                            onCheckedChange = onToggleLiveUpdateEnabled
+                        )
 
                         AnimatedVisibility(
                             visible = settings.liveUpdateEnabled,
@@ -197,11 +147,11 @@ fun NotificationsSettingsScreen(
                             exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130))
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                                        .padding(AppleCorners.SettingsRowPadding)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         AppleSettingsIconBadge(
@@ -236,13 +186,13 @@ fun NotificationsSettingsScreen(
                                     exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
                                 ) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 11.dp)
+                                                .padding(AppleCorners.SettingsRowPadding)
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -333,82 +283,16 @@ fun NotificationsSettingsScreen(
                                     }
                                 }
 
-                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsRowClick {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onToggleLiveUpdateLockscreenPersistent(!settings.liveUpdateLockscreenPersistent)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        AppleSettingsIconBadge(
-                                            icon = AppIcons.Lock,
-                                            containerColor = purpleAccent
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = "锁屏常驻显示",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    LiquidSwitch(
-                                        checked = settings.liveUpdateLockscreenPersistent,
-                                        onCheckedChange = { enabled ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onToggleLiveUpdateLockscreenPersistent(enabled)
-                                        }
-                                    )
-                                }
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
+                                SettingsSwitchRow(
+                                    icon = AppIcons.Lock,
+                                    iconColor = purpleAccent,
+                                    title = "锁屏常驻显示",
+                                    checked = settings.liveUpdateLockscreenPersistent,
+                                    showDivider = true,
+                                    onCheckedChange = onToggleLiveUpdateLockscreenPersistent
+                                )
 
-                                AnimatedVisibility(
-                                    visible = settings.liveUpdateLockscreenPersistent,
-                                    enter = expandVertically(
-                                        expandFrom = Alignment.Top,
-                                        clip = true,
-                                        animationSpec = androidx.compose.animation.core.spring(
-                                            dampingRatio = 0.88f,
-                                            stiffness = 420f
-                                        )
-                                    ) + fadeIn(tween(160, delayMillis = 40)),
-                                    exit = fadeOut(tween(85)) + shrinkVertically(
-                                        shrinkTowards = Alignment.Top,
-                                        clip = true,
-                                        animationSpec = androidx.compose.animation.core.spring(
-                                            dampingRatio = 0.92f,
-                                            stiffness = 460f
-                                        )
-                                    )
-                                ) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
-                                        SettingsStandardActionRow(
-                                            icon = if (isLockscreenChannelRestricted) AppIcons.WarningAmber else AppIcons.Tune,
-                                            badgeColor = if (isLockscreenChannelRestricted) statusAmber else slateAccent,
-                                            title = "锁屏通知设置",
-                                            subtitle = null,
-                                            trailingText = if (isLockscreenChannelRestricted) "去开启" else "查看",
-                                            trailingColor = if (isLockscreenChannelRestricted) statusAmberText else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            onClick = {
-                                                PickupLiveUpdateManager.openLockscreenChannelSettings(context)
-                                            }
-                                        )
-                                    }
-                                }
-
-                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
                                 SettingsStandardActionRow(
                                     icon = AppIcons.Info,
                                     badgeColor = if (liveUpdateRomStatus.isNativeIslandSupported) statusGreen else slateAccent,
@@ -426,66 +310,27 @@ fun NotificationsSettingsScreen(
                         }
                     }
 
-                    Text(
-                        text = liveUpdateRomStatus.footerMessage,
-                        style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp)
-                    )
+                    SettingsSectionFooter(text = liveUpdateRomStatus.footerMessage)
                 }
             }
 
-            // 2. 快递房打烊提醒
+            // 2. 打烊提醒
             item(key = "closing_reminder_card") {
-                Column(
-                    modifier = Modifier
-                        .animateItem()
-                        .fillMaxWidth()
-                ) {
-                    SettingsSectionHeader(title = "快递房打烊提醒")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsSectionHeader(title = "打烊提醒")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsRowClick {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleClosingReminderEnabled(!settings.closingReminderEnabled)
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                AppleSettingsIconBadge(
-                                    icon = AppIcons.Schedule,
-                                    containerColor = statusAmber
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "打烊前提醒",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            LiquidSwitch(
-                                checked = settings.closingReminderEnabled,
-                                onCheckedChange = { enabled ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleClosingReminderEnabled(enabled)
-                                }
-                            )
-                        }
+                        SettingsSwitchRow(
+                            icon = AppIcons.Schedule,
+                            iconColor = statusAmber,
+                            title = "打烊前提醒",
+                            checked = settings.closingReminderEnabled,
+                            showDivider = false,
+                            onCheckedChange = onToggleClosingReminderEnabled
+                        )
 
                         AnimatedVisibility(
                             visible = settings.closingReminderEnabled,
@@ -518,7 +363,7 @@ fun NotificationsSettingsScreen(
                             )
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
                                 SettingsStandardActionRow(
                                     icon = AppIcons.Tune,
                                     badgeColor = statusAmber,
@@ -529,7 +374,7 @@ fun NotificationsSettingsScreen(
                                     onClick = { showClosingLeadWheelDialog = true }
                                 )
 
-                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
                                 val monday = settings.globalBusinessHours.scheduleFor(java.time.DayOfWeek.MONDAY)
                                 val hoursSummary = "${PickupLiveUpdateManager.formatMinuteOfDay(monday.openMinute)}～${PickupLiveUpdateManager.formatMinuteOfDay(monday.closeMinute)}"
                                 SettingsStandardActionRow(
@@ -542,48 +387,18 @@ fun NotificationsSettingsScreen(
                                     onClick = { showGlobalBusinessHoursDialog = true }
                                 )
 
-                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsRowClick {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val next = !settings.perStationBusinessHoursEnabled
-                                            if (next) expandPerStationHours = true
-                                            onTogglePerStationBusinessHoursEnabled(next)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        AppleSettingsIconBadge(
-                                            icon = AppIcons.Widgets,
-                                            containerColor = tealAccent
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = "按快递房单独设置",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
+                                SettingsSwitchRow(
+                                    icon = AppIcons.Storefront,
+                                    iconColor = tealAccent,
+                                    title = "按快递房单独设置",
+                                    checked = settings.perStationBusinessHoursEnabled,
+                                    showDivider = false,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled) expandPerStationHours = true
+                                        onTogglePerStationBusinessHoursEnabled(enabled)
                                     }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    LiquidSwitch(
-                                        checked = settings.perStationBusinessHoursEnabled,
-                                        onCheckedChange = { enabled ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            if (enabled) expandPerStationHours = true
-                                            onTogglePerStationBusinessHoursEnabled(enabled)
-                                        }
-                                    )
-                                }
+                                )
 
                                 AnimatedVisibility(
                                     visible = settings.perStationBusinessHoursEnabled,
@@ -614,7 +429,7 @@ fun NotificationsSettingsScreen(
                                         label = "per_station_hours_arrow_rot"
                                     )
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -624,7 +439,12 @@ fun NotificationsSettingsScreen(
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     expandPerStationHours = !expandPerStationHours
                                                 }
-                                                .padding(start = 56.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                                                .padding(
+                                                    start = AppleCorners.SettingsDividerIndent,
+                                                    end = AppleCorners.SettingsRowPadding,
+                                                    top = AppleCorners.SettingsRowPadding,
+                                                    bottom = AppleCorners.SettingsRowPadding
+                                                )
                                         ) {
                                             Text(
                                                 text = "各快递房营业时间",
@@ -691,7 +511,7 @@ fun NotificationsSettingsScreen(
                                                         "跟随全局"
                                                     }
                                                     val accent = stationAccentColor(rule.stationNumber, isDark)
-                                                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                                                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
                                                     Row(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -701,7 +521,12 @@ fun NotificationsSettingsScreen(
                                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                 editingStationHoursNumber = rule.stationNumber
                                                             }
-                                                            .padding(start = 56.dp, end = 16.dp, top = 11.dp, bottom = 11.dp)
+                                                            .padding(
+                                                                start = AppleCorners.SettingsDividerIndent,
+                                                                end = AppleCorners.SettingsRowPadding,
+                                                                top = AppleCorners.SettingsRowPadding,
+                                                                bottom = AppleCorners.SettingsRowPadding
+                                                            )
                                                     ) {
                                                         Row(
                                                             verticalAlignment = Alignment.CenterVertically,
@@ -757,57 +582,23 @@ fun NotificationsSettingsScreen(
                 }
             }
 
-            // 3. 超期滞留预警
+            // 3. 滞留提醒
             item(key = "overdue_alert_card") {
-                Column(
-                    modifier = Modifier
-                        .animateItem()
-                        .fillMaxWidth()
-                ) {
-                    SettingsSectionHeader(title = "超期滞留预警")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsSectionHeader(title = "滞留提醒")
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsRowClick {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleOverdueAlertEnabled(!settings.overdueAlertEnabled)
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                AppleSettingsIconBadge(
-                                    icon = AppIcons.WarningAmber,
-                                    containerColor = redAccent
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "超期高亮提醒",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            LiquidSwitch(
-                                checked = settings.overdueAlertEnabled,
-                                onCheckedChange = { enabled ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleOverdueAlertEnabled(enabled)
-                                }
-                            )
-                        }
+                        SettingsSwitchRow(
+                            icon = AppIcons.WarningAmber,
+                            iconColor = redAccent,
+                            title = "超期高亮提醒",
+                            checked = settings.overdueAlertEnabled,
+                            showDivider = false,
+                            onCheckedChange = onToggleOverdueAlertEnabled
+                        )
 
                         AnimatedVisibility(
                             visible = settings.overdueAlertEnabled,
@@ -815,11 +606,11 @@ fun NotificationsSettingsScreen(
                             exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
                                 SettingsStandardActionRow(
-                                    icon = AppIcons.Tune,
+                                    icon = AppIcons.WarningAmber,
                                     badgeColor = redAccent,
-                                    title = "滞留阈值",
+                                    title = "滞留天数",
                                     subtitle = null,
                                     trailingText = "${settings.overdueAlertDays}天",
                                     trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,

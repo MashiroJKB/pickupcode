@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import io.github.mashirojkb.pickupcode.PickupApplication
@@ -31,8 +32,7 @@ import java.lang.ref.WeakReference
 data class ActiveNotificationScanResult(
     val serviceConnected: Boolean,
     val scannedCount: Int,
-    val addedOrUpdatedCount: Int,
-    val autoMarkedDoneCount: Int = 0
+    val addedOrUpdatedCount: Int
 )
 
 /**
@@ -102,37 +102,22 @@ class PickupNotificationListenerService : NotificationListenerService() {
 
         var scannedCount = 0
         var totalAddedOrUpdated = 0
-        var totalAutoMarkedDone = 0
         val candidates = notifications.mapNotNull { sbn ->
             if (!shouldInspectStatusBarNotification(sbn, packageName)) return@mapNotNull null
             val pkg = sbn.packageName.orEmpty()
             if (!isPackageAllowedForSettings(pkg, settings, packageName)) return@mapNotNull null
             val extracted = extractNotificationText(sbn.notification)
-            if (extracted.isBlank() || !shouldProcessNotificationText(pkg, extracted)) return@mapNotNull null
+            if (extracted.isBlank() || !shouldProcessNotificationText(pkg, extracted, applicationContext)) return@mapNotNull null
             val postTime = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
-            val isDoneEvent = NotificationHistoryStore.isReliableDoneSignal(extracted)
-            Triple(pkg, extracted, postTime) to isDoneEvent
-        }.sortedWith(
-            compareBy<Pair<Triple<String, String, Long>, Boolean>> { it.first.third }
-                .thenBy { if (it.second) 1 else 0 }
-        )
+            Triple(pkg, extracted, postTime)
+        }.sortedBy { it.third }
 
-        for ((entry, _) in candidates) {
-            val (pkg, extracted, postTime) = entry
+        for ((pkg, extracted, postTime) in candidates) {
             scannedCount++
             val parsedResults = PickupMessageParser.parse(
                 rawText = extracted,
                 stationRules = settings.stationRules,
                 excludedCodeTokens = settings.excludedCodeTokens
-            )
-            val parsedCodes = parsedResults.map { it.code }.distinct()
-
-            recordIfLikelyParcel(
-                context = applicationContext,
-                pkg = pkg,
-                extractedText = extracted,
-                postTime = postTime,
-                extractedCodes = parsedCodes
             )
 
             val report = app.repository.ingestRawMessageReport(
@@ -145,19 +130,24 @@ class PickupNotificationListenerService : NotificationListenerService() {
                 preloadedSettings = settings,
                 preParsedResults = parsedResults
             )
+            recordIfLikelyParcel(
+                context = applicationContext,
+                pkg = pkg,
+                extractedText = extracted,
+                postTime = postTime,
+                extractedCodes = report.effectiveCodes
+            )
             totalAddedOrUpdated += report.addedOrUpdatedCount
-            totalAutoMarkedDone += report.autoMarkedDoneCount
         }
-        if (totalAddedOrUpdated > 0 || totalAutoMarkedDone > 0) {
+        if (totalAddedOrUpdated > 0) {
             PickupWidgetProvider.notifyWidgetDataChangedSuspend(applicationContext)
-            PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext, newParcelArrived = totalAddedOrUpdated > 0)
+            PickupLiveUpdateManager.syncLiveUpdateSync(applicationContext, newParcelArrived = true)
             StationClosingReminderManager.syncClosingReminderSync(applicationContext)
         }
         return ActiveNotificationScanResult(
             serviceConnected = true,
             scannedCount = scannedCount,
-            addedOrUpdatedCount = totalAddedOrUpdated,
-            autoMarkedDoneCount = totalAutoMarkedDone
+            addedOrUpdatedCount = totalAddedOrUpdated
         )
     }
 
@@ -169,21 +159,12 @@ class PickupNotificationListenerService : NotificationListenerService() {
         val app = application as? PickupApplication ?: return
         val settings = runCatching { app.repository.settingsFlow.first() }.getOrNull() ?: return
         if (!isPackageAllowedForSettings(senderPackage, settings, packageName)) return
-        if (!shouldProcessNotificationText(senderPackage, extractedText)) return
+        if (!shouldProcessNotificationText(senderPackage, extractedText, applicationContext)) return
 
         val parsedResults = PickupMessageParser.parse(
             rawText = extractedText,
             stationRules = settings.stationRules,
             excludedCodeTokens = settings.excludedCodeTokens
-        )
-        val parsedCodes = parsedResults.map { it.code }.distinct()
-
-        recordIfLikelyParcel(
-            context = applicationContext,
-            pkg = senderPackage,
-            extractedText = extractedText,
-            postTime = postTime,
-            extractedCodes = parsedCodes
         )
 
         val report = app.repository.ingestRawMessageReport(
@@ -196,11 +177,18 @@ class PickupNotificationListenerService : NotificationListenerService() {
             preloadedSettings = settings,
             preParsedResults = parsedResults
         )
-        if (report.addedOrUpdatedCount > 0 || report.autoMarkedDoneCount > 0) {
+        recordIfLikelyParcel(
+            context = applicationContext,
+            pkg = senderPackage,
+            extractedText = extractedText,
+            postTime = postTime,
+            extractedCodes = report.effectiveCodes
+        )
+        if (report.addedOrUpdatedCount > 0) {
             PickupWidgetProvider.notifyWidgetDataChangedSuspend(applicationContext)
             PickupLiveUpdateManager.syncLiveUpdateSync(
                 applicationContext,
-                newParcelArrived = report.addedOrUpdatedCount > 0
+                newParcelArrived = true
             )
             StationClosingReminderManager.syncClosingReminderSync(applicationContext)
         }
@@ -213,7 +201,28 @@ class PickupNotificationListenerService : NotificationListenerService() {
         private var activeInstanceRef: WeakReference<PickupNotificationListenerService>? = null
 
         /**
-         * 常见快递与电商平台包名集合（用于快捷切换「仅常见快递电商」与列表置顶分组）
+         * 系统短信 App 包名集合（已统一纳入「监听应用」常见置顶分组，补全 5G 消息 / 服务信息）
+         */
+        internal val SMS_APP_PACKAGES: Set<String> = setOf(
+            "com.android.mms",
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging",
+            "com.miui.mms",
+            "com.huawei.message",
+            "com.huawei.mms",
+            "com.hihonor.mms",
+            "com.vivo.message",
+            "com.vivo.mms",
+            "com.coloros.mms",
+            "com.oplus.mms",
+            "com.oneplus.mms",
+            "com.meizu.mms",
+            "com.zte.mms",
+            "com.nubia.mms"
+        )
+
+        /**
+         * 常见快递、电商、即时零售与系统短信 App 包名集合（用于快捷切换「仅常见」与列表置顶分组）
          */
         internal val ALLOWED_PACKAGES: Set<String> = setOf(
             "com.xunmeng.pinduoduo",            // 拼多多
@@ -227,10 +236,14 @@ class PickupNotificationListenerService : NotificationListenerService() {
             "com.jd.jxj",                       // 京喜
             "com.ss.android.ugc.aweme",         // 抖音
             "com.ss.android.ugc.aweme.lite",    // 抖音极速版
+            "com.ss.android.ugc.livelite",      // 抖音商城
             "com.xingin.xhs",                   // 小红书
             "com.shizhuang.duapp",              // 得物
             "com.achievo.vipshop",              // 唯品会
             "com.xiaomi.youpin",                // 小米有品
+            "com.xiaomi.shop",                  // 小米商城
+            "com.vmall.client",                 // 华为商城
+            "com.hihonor.vmall",                // 荣耀商城
             "com.suning.mobile.ebuy",           // 苏宁易购
             "tv.danmaku.bili",                  // 哔哩哔哩
             "com.smile.gifmaker",               // 快手
@@ -239,6 +252,13 @@ class PickupNotificationListenerService : NotificationListenerService() {
             "com.sankuai.meituan.takeoutnew",   // 美团外卖/团购
             "com.meituan.retail.v.android",     // 美团优选
             "me.ele",                           // 淘宝闪购（饿了么）
+            "com.wudaokou.hippo",               // 盒马
+            "cn.samsclub.app",                  // 山姆会员商店
+            "com.yaya.zone",                    // 叮咚买菜
+            "com.pupumall.customer",            // 朴朴超市
+            "com.wuba.zhuanzhuan",              // 转转
+            "com.dangdang.buy2",                // 当当
+            "com.netease.yanxuan",              // 网易严选
             "com.eg.android.AlipayGphone",      // 支付宝（菜鸟小程序通知）
             PACKAGE_WECHAT,                     // 微信（严格限定服务通知与快递代取消息）
             "com.sf.activity",                  // 顺丰速运
@@ -254,23 +274,18 @@ class PickupNotificationListenerService : NotificationListenerService() {
             "com.chinapost.ems",                // 中国邮政 EMS
             "com.zto.tuxi",                     // 兔喜生活
             "com.tuxi.client"                   // 兔喜快递超市
-        )
+        ) + SMS_APP_PACKAGES
 
-        /**
-         * 可选纳入监听的系统短信 App 包名集合（用于 5G 消息 / 服务信息补盲）
-         */
-        internal val SMS_APP_PACKAGES: Set<String> = setOf(
-            "com.android.mms",
-            "com.google.android.apps.messaging",
-            "com.samsung.android.messaging",
-            "com.miui.mms",
-            "com.huawei.message",
-            "com.hihonor.mms",
-            "com.vivo.message",
-            "com.coloros.mms",
-            "com.oneplus.mms",
-            "com.meizu.mms"
-        )
+        fun resolveCommonPackages(context: Context?): Set<String> {
+            val defaultSmsPkg = context?.let { ctx ->
+                runCatching { Telephony.Sms.getDefaultSmsPackage(ctx) }.getOrNull()?.trim()
+            }.orEmpty()
+            return if (defaultSmsPkg.isNotEmpty() && defaultSmsPkg !in ALLOWED_PACKAGES) {
+                ALLOWED_PACKAGES + defaultSmsPkg
+            } else {
+                ALLOWED_PACKAGES
+            }
+        }
 
         private val WECHAT_PICKUP_CONTEXT_KEYWORDS = listOf(
             "服务通知", "取件码", "提货码", "取货码", "自提码", "开柜码", "开箱码",
@@ -279,7 +294,6 @@ class PickupNotificationListenerService : NotificationListenerService() {
 
         internal fun isPackageAllowed(
             pkg: String,
-            includeSmsAppNotifications: Boolean,
             listenAllApps: Boolean = true,
             excludedPackages: Set<String> = emptySet(),
             includedPackages: Set<String> = ALLOWED_PACKAGES,
@@ -288,9 +302,6 @@ class PickupNotificationListenerService : NotificationListenerService() {
             val cleaned = pkg.trim()
             if (cleaned.isEmpty()) return false
             if (selfPackageName.isNotEmpty() && cleaned == selfPackageName) return false
-            if (cleaned in SMS_APP_PACKAGES) {
-                return includeSmsAppNotifications
-            }
             return if (listenAllApps) {
                 cleaned !in excludedPackages
             } else {
@@ -304,7 +315,6 @@ class PickupNotificationListenerService : NotificationListenerService() {
             selfPackageName: String = ""
         ): Boolean = isPackageAllowed(
             pkg = pkg,
-            includeSmsAppNotifications = settings.includeSmsAppNotifications,
             listenAllApps = settings.notificationListenAllApps,
             excludedPackages = settings.excludedNotificationPackages,
             includedPackages = settings.includedNotificationPackages,
@@ -316,19 +326,21 @@ class PickupNotificationListenerService : NotificationListenerService() {
                 PickupRulesRegistry.WEAK_PARCEL_CONTEXT_KEYWORDS.filterNot { it == "尾号" || it == "手机尾号" }
             ).distinct()
 
-        internal fun shouldProcessNotificationText(pkg: String, extractedText: String): Boolean {
+        internal fun shouldProcessNotificationText(
+            pkg: String,
+            extractedText: String,
+            context: Context? = null
+        ): Boolean {
             if (extractedText.isBlank()) return false
             // 优先硬拦截登录/支付验证码、金融账单与社交私信计数，绝不放行给后续缓存或解析
             if (NotificationHistoryStore.isSensitiveNonParcelNotification(extractedText)) return false
-            // 已取通知可能不带数字（如「您的包裹已取走」），放行给仓库的可选自动核销开关处理
-            val hasDigit = extractedText.any { it.isDigit() }
-            val hasDoneHint = NotificationHistoryStore.isReliableDoneSignal(extractedText)
-            if (!hasDigit && !hasDoneHint) return false
+            if (extractedText.none { it.isDigit() }) return false
             if (pkg == PACKAGE_WECHAT) {
                 return WECHAT_PICKUP_CONTEXT_KEYWORDS.any { extractedText.contains(it, ignoreCase = true) }
             }
-            // 常见快递/电商与系统短信 App 放行非敏感文本给解析器；其余通用 App 要求含明确快递/取件语境关键词（不含孤立“尾号”）
-            if (pkg in ALLOWED_PACKAGES || pkg in SMS_APP_PACKAGES) {
+            val commonPackages = resolveCommonPackages(context)
+            // 常见快递/电商与系统短信 App 放行非敏感含数字文本给解析器；其余通用 App 要求含明确快递/取件语境关键词
+            if (pkg in commonPackages) {
                 return true
             }
             return GENERIC_APP_PARCEL_CONTEXT_KEYWORDS.any { extractedText.contains(it, ignoreCase = true) }

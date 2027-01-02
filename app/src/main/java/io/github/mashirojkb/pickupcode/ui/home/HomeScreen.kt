@@ -107,18 +107,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.data.local.HomeSectionType
+import io.github.mashirojkb.pickupcode.data.local.PendingPurchaseItem
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule
+import io.github.mashirojkb.pickupcode.ui.components.HomePendingPurchasesCard
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeBannersSection
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
 import io.github.mashirojkb.pickupcode.ui.components.LocalListRowResizing
 import io.github.mashirojkb.pickupcode.ui.components.RollingCounterText
-import io.github.mashirojkb.pickupcode.ui.components.NewYearClearConfettiBurst
-import io.github.mashirojkb.pickupcode.ui.components.NewYearStarfieldBackground
+import io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeBackground
+import io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeType
 import io.github.mashirojkb.pickupcode.ui.components.STATION_COLLAPSE_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_EXPAND_SPRING
 import io.github.mashirojkb.pickupcode.ui.components.STATION_TRIANGLE_SPRING
@@ -187,7 +189,9 @@ fun HomeScreen(
     useOriginalBrandIcons: Boolean = false,
     identityCodeOrder: List<IdentityCodeType> = IdentityCodeType.entries,
     isTabActive: Boolean = true,
-    newYearThemeEnabled: Boolean = false,
+    seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE,
+    showPendingPurchasesOnHome: Boolean = true,
+    pendingPurchases: List<PendingPurchaseItem> = emptyList(),
     hasSmsPermission: Boolean,
     hasAnyRecognitionPermission: Boolean = hasSmsPermission,
     supportsScreenshotOcr: Boolean = true,
@@ -209,8 +213,10 @@ fun HomeScreen(
     consumeRestoredEntrance: (Long) -> Boolean = { false },
     onMarkStationAllPickedUp: (stationDisplayName: String, stationItems: List<PickupItemEntity>) -> Unit = { _, _ -> },
     onMoveUnclassifiedItems: (List<PickupItemEntity>) -> Unit = {},
+    onAddPendingPurchase: () -> Unit = {},
+    onEditPendingPurchase: (PendingPurchaseItem) -> Unit = {},
+    onDeletePendingPurchase: (PendingPurchaseItem) -> Unit = {},
     onOpenHistoryPackages: () -> Unit,
-    onOpenSmsTroubleshoot: () -> Unit = {},
     onFeedbackMessage: (String) -> Unit,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
@@ -485,8 +491,9 @@ fun HomeScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (newYearThemeEnabled) {
-            NewYearStarfieldBackground(
+        if (seasonalThemeType != SeasonalThemeType.NONE) {
+            SeasonalThemeBackground(
+                themeType = seasonalThemeType,
                 isDark = isDark,
                 isActive = isTabActive
             )
@@ -634,11 +641,9 @@ fun HomeScreen(
                                             EmptyPickupStateCard(
                                                 hasAnyRecognitionPermission = hasAnyRecognitionPermission,
                                                 supportsScreenshotOcr = supportsScreenshotOcr,
-                                                newYearThemeEnabled = newYearThemeEnabled,
                                                 justClearedAll = justClearedAllParcels,
                                                 onOpenPermissionsSettings = onOpenPermissionsSettings,
-                                                onQuickAddClick = onQuickAddClick,
-                                                onOpenSmsTroubleshoot = onOpenSmsTroubleshoot
+                                                onQuickAddClick = onQuickAddClick
                                             )
                                         }
                                     }
@@ -723,6 +728,26 @@ fun HomeScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    HomeSectionType.PENDING_PURCHASES -> {
+                        if (showPendingPurchasesOnHome) {
+                            item(key = "pending_purchases_card", contentType = "pending_purchases") {
+                                HomePendingPurchasesCard(
+                                    items = pendingPurchases,
+                                    activePendingParcelIds = pendingIds,
+                                    isDark = isDark,
+                                    onAddClick = onAddPendingPurchase,
+                                    onEditItem = onEditPendingPurchase,
+                                    onDeleteItem = onDeletePendingPurchase,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                        placementSpec = null,
+                                        fadeOutSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                                    )
+                                )
                             }
                         }
                     }
@@ -1785,16 +1810,13 @@ private fun ForwardArrowIcon(
 private fun EmptyPickupStateCard(
     hasAnyRecognitionPermission: Boolean,
     supportsScreenshotOcr: Boolean = true,
-    newYearThemeEnabled: Boolean = false,
     justClearedAll: Boolean = false,
     onOpenPermissionsSettings: () -> Unit,
-    onQuickAddClick: () -> Unit,
-    onOpenSmsTroubleshoot: () -> Unit
+    onQuickAddClick: () -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val reducedMotion = rememberReducedMotionEnabled()
     val density = LocalDensity.current
-    val secondaryBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
     val doneGreen = if (isDark) AppleGreenButtonDark else AppleGreenTextLight
 
     // 仅在「刚刚取完最后一个包裹」时播放一次克制的 Apple 弹簧上浮 + 动态绘钩 + 柔光涟漪
@@ -1805,7 +1827,6 @@ private fun EmptyPickupStateCard(
 
     LaunchedEffect(justClearedAll, reducedMotion) {
         if (justClearedAll && !reducedMotion) {
-            // 全程使用 Compose 动画时钟 delayMillis（替代挂钟 delay），与外层 AnimatedContent 135ms 进场点严丝合缝对齐
             launch {
                 cardReveal.animateTo(
                     targetValue = 1f,
@@ -1841,15 +1862,10 @@ private fun EmptyPickupStateCard(
     val checkFullPath = remember { Path() }
     val checkSegmentPath = remember { Path() }
     val checkPathMeasure = remember { PathMeasure() }
-    var cardRootOrigin by remember { mutableStateOf<Offset?>(null) }
-    var fireworksCenterInCard by remember { mutableStateOf<Offset?>(null) }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .onGloballyPositioned { coords ->
-                cardRootOrigin = coords.positionInRoot()
-            }
             .graphicsLayer {
                 val p = cardReveal.value.coerceIn(0f, 1.05f)
                 val clamped = p.coerceIn(0f, 1f)
@@ -1862,84 +1878,56 @@ private fun EmptyPickupStateCard(
             }
             .liquidGlass(cornerRadius = AppleCorners.OuterCard)
     ) {
-    // 彩带层置于烟花与文字下方，并以烟花 Emoji 容器实测中心为爆炸原点环绕绽放，绝不遮挡主体或偏至文字区
-    if (newYearThemeEnabled && justClearedAll) {
-        NewYearClearConfettiBurst(
-            play = true,
-            isDark = isDark,
-            originOffset = fireworksCenterInCard,
-            initialRadiusDp = 22f,
-            modifier = Modifier.matchParentSize()
-        )
-    }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 28.dp)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .size(if (newYearThemeEnabled) 76.dp else 62.dp)
-                .onGloballyPositioned { coords ->
-                    val rootOrigin = cardRootOrigin
-                    if (rootOrigin != null) {
-                        val iconTopLeft = coords.positionInRoot()
-                        fireworksCenterInCard = Offset(
-                            x = (iconTopLeft.x - rootOrigin.x) + coords.size.width * 0.5f,
-                            y = (iconTopLeft.y - rootOrigin.y) + coords.size.height * 0.5f
-                        )
-                    }
-                }
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp)
         ) {
-            if (justClearedAll && !reducedMotion) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val t = haloExpand.value.coerceIn(0f, 1f)
-                    if (t in 0.01f..0.99f) {
-                        val radius = size.minDimension * (0.42f + 0.28f * t)
-                        val haloAlpha = (1f - t) * (1f - t) * if (isDark) 0.32f else 0.26f
-                        drawCircle(
-                            color = doneGreen.copy(alpha = haloAlpha),
-                            radius = radius,
-                            style = Stroke(width = (2.2.dp.toPx() * (1f - t * 0.5f)))
-                        )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(62.dp)
+            ) {
+                if (justClearedAll && !reducedMotion) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val t = haloExpand.value.coerceIn(0f, 1f)
+                        if (t in 0.01f..0.99f) {
+                            val radius = size.minDimension * (0.42f + 0.28f * t)
+                            val haloAlpha = (1f - t) * (1f - t) * if (isDark) 0.32f else 0.26f
+                            drawCircle(
+                                color = doneGreen.copy(alpha = haloAlpha),
+                                radius = radius,
+                                style = Stroke(width = (2.2.dp.toPx() * (1f - t * 0.5f)))
+                            )
+                        }
                     }
                 }
-            }
 
-            if (newYearThemeEnabled) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(72.dp)
-                        .graphicsLayer {
-                            val s = badgePop.value
-                            scaleX = s
-                            scaleY = s
-                        }
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_new_year_fireworks),
-                        contentDescription = null,
-                        modifier = Modifier.size(68.dp)
-                    )
-                    if (justClearedAll) {
+                if (justClearedAll) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .graphicsLayer {
+                                val s = badgePop.value
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .background(doneGreen.copy(alpha = if (isDark) 0.20f else 0.13f), CircleShape)
+                    ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(24.dp)
+                                .size(40.dp)
                                 .background(doneGreen, CircleShape)
-                                .border(2.dp, if (isDark) Color(0xFF1C1C1E) else Color.White, CircleShape)
                         ) {
-                            Canvas(modifier = Modifier.size(12.dp)) {
+                            Canvas(modifier = Modifier.size(20.dp)) {
                                 val progress = checkStroke.value.coerceIn(0f, 1f)
                                 if (progress > 0.01f) {
                                     checkFullPath.reset()
-                                    checkFullPath.moveTo(size.width * 0.14f, size.height * 0.54f)
-                                    checkFullPath.lineTo(size.width * 0.40f, size.height * 0.80f)
-                                    checkFullPath.lineTo(size.width * 0.86f, size.height * 0.24f)
+                                    checkFullPath.moveTo(size.width * 0.16f, size.height * 0.54f)
+                                    checkFullPath.lineTo(size.width * 0.41f, size.height * 0.78f)
+                                    checkFullPath.lineTo(size.width * 0.85f, size.height * 0.26f)
                                     checkPathMeasure.setPath(checkFullPath, false)
                                     checkSegmentPath.reset()
                                     checkPathMeasure.getSegment(
@@ -1952,7 +1940,7 @@ private fun EmptyPickupStateCard(
                                         path = checkSegmentPath,
                                         color = Color.White,
                                         style = Stroke(
-                                            width = 2.1.dp.toPx(),
+                                            width = 2.7.dp.toPx(),
                                             cap = StrokeCap.Round,
                                             join = StrokeJoin.Round
                                         )
@@ -1961,148 +1949,79 @@ private fun EmptyPickupStateCard(
                             }
                         }
                     }
-                }
-            } else if (justClearedAll) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .graphicsLayer {
-                            val s = badgePop.value
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .background(doneGreen.copy(alpha = if (isDark) 0.20f else 0.13f), CircleShape)
-                ) {
+                } else {
+                    // 纯净无外框的原研哉原生默认牛皮纸箱矢量（通透融入空状态卡片，浅/深色一致利落）
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .background(doneGreen, CircleShape)
+                        modifier = Modifier.size(58.dp)
                     ) {
-                        Canvas(modifier = Modifier.size(20.dp)) {
-                            val progress = checkStroke.value.coerceIn(0f, 1f)
-                            if (progress > 0.01f) {
-                                checkFullPath.reset()
-                                checkFullPath.moveTo(size.width * 0.16f, size.height * 0.54f)
-                                checkFullPath.lineTo(size.width * 0.41f, size.height * 0.78f)
-                                checkFullPath.lineTo(size.width * 0.85f, size.height * 0.26f)
-                                checkPathMeasure.setPath(checkFullPath, false)
-                                checkSegmentPath.reset()
-                                checkPathMeasure.getSegment(
-                                    0f,
-                                    checkPathMeasure.length * progress,
-                                    checkSegmentPath,
-                                    true
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_launcher_foreground_hara),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = 1.56f,
+                                    scaleY = 1.56f
                                 )
-                                drawPath(
-                                    path = checkSegmentPath,
-                                    color = Color.White,
-                                    style = Stroke(
-                                        width = 2.7.dp.toPx(),
-                                        cap = StrokeCap.Round,
-                                        join = StrokeJoin.Round
-                                    )
-                                )
-                            }
-                        }
+                        )
                     }
                 }
-            } else {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clipAppleIconSquircle()
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Security,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
             }
-        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-        Text(
-            text = if (justClearedAll) "全部包裹已取完" else "暂无待取快递",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            softWrap = false,
-            maxLines = 1
-        )
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = when {
-                justClearedAll -> "可在下方历史包裹中随时查看记录"
-                hasAnyRecognitionPermission -> "打开应用自动扫描最近 7 天取件短信"
-                else -> "按需开启短信或通知权限后可自动识别取件码"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        LiquidGlassCapsuleButton(
-            onClick = if (hasAnyRecognitionPermission) onQuickAddClick else onOpenPermissionsSettings,
-            containerColor = MaterialTheme.colorScheme.primary,
-            borderColor = Color.Transparent,
-            height = 42.dp,
-            horizontalPadding = 20.dp
-        ) {
-            Icon(
-                imageVector = if (hasAnyRecognitionPermission) AppIcons.Add else AppIcons.Security,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = when {
-                    !hasAnyRecognitionPermission -> "去授权"
-                    supportsScreenshotOcr -> "截图 / 手动添加"
-                    else -> "手动添加取件码"
-                },
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                softWrap = false,
-                maxLines = 1
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        LiquidGlassCapsuleButton(
-            onClick = onOpenSmsTroubleshoot,
-            containerColor = secondaryBg,
-            borderColor = Color.Transparent,
-            height = 38.dp,
-            horizontalPadding = 16.dp
-        ) {
-            Icon(
-                imageVector = AppIcons.HelpOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "短信读不到？点此排查",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                text = if (justClearedAll) "全部包裹已取完" else "暂无待取快递",
+                style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 softWrap = false,
                 maxLines = 1
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = when {
+                    justClearedAll -> "可在下方历史包裹中随时查看记录"
+                    hasAnyRecognitionPermission -> "打开应用自动扫描最近 7 天取件短信"
+                    else -> "按需开启短信或通知权限后可自动识别取件码"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            LiquidGlassCapsuleButton(
+                onClick = if (hasAnyRecognitionPermission) onQuickAddClick else onOpenPermissionsSettings,
+                containerColor = MaterialTheme.colorScheme.primary,
+                borderColor = Color.Transparent,
+                height = 42.dp,
+                horizontalPadding = 20.dp
+            ) {
+                Icon(
+                    imageVector = if (hasAnyRecognitionPermission) AppIcons.Add else AppIcons.Security,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = when {
+                        !hasAnyRecognitionPermission -> "去授权"
+                        supportsScreenshotOcr -> "截图 / 手动添加"
+                        else -> "手动添加取件码"
+                    },
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    softWrap = false,
+                    maxLines = 1
+                )
+            }
         }
-    }
     }
 }
 

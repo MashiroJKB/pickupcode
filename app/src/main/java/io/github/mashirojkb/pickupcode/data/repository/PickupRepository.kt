@@ -13,7 +13,6 @@ import io.github.mashirojkb.pickupcode.data.local.ProcessedSourceEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.data.parser.ParsedPickupResult
-import io.github.mashirojkb.pickupcode.data.parser.PickedUpDoneSignal
 import io.github.mashirojkb.pickupcode.data.parser.PickupMessageParser
 import io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
 import io.github.mashirojkb.pickupcode.util.OcrRecognizedLine
@@ -206,12 +205,17 @@ class PickupRepository(
         finalList to stationRules
     }
 
+    class RuleImportRollbackFailedException(
+        message: String,
+        cause: Throwable? = null
+    ) : IllegalStateException(message, cause)
+
     data class IngestMessageReport(
         val recognizedCount: Int = 0,
         val addedOrUpdatedCount: Int = 0,
         val existingPendingCount: Int = 0,
         val skippedPickedUpOrDismissedCount: Int = 0,
-        val autoMarkedDoneCount: Int = 0
+        val effectiveCodes: List<String> = emptyList()
     )
 
     /**
@@ -281,41 +285,40 @@ class PickupRepository(
         val initialStationRules = preloadedStationRules ?: initialSettingsSnapshot.stationRules
         val initialExcludedCodeTokens = preloadedExcludedTokens ?: initialSettingsSnapshot.excludedCodeTokens
 
-        // 1. 锁外仅执行纯 CPU 文本解析（不触发任何 DataStore 写入），若调用方已预解析则直接复用
-        val hasCandidateDoneSignal = initialSettingsSnapshot.autoMarkPickedUpOnDoneNotification &&
-            (source == PickupItemEntity.SOURCE_SMS || source == PickupItemEntity.SOURCE_NOTIFICATION) &&
-            PickupMessageParser.parsePickedUpDoneSignal(
+        fun parseByOriginalEntry(
+            rules: List<StationRule>,
+            excludedTokens: List<String>
+        ): List<ParsedPickupResult> = when {
+            senderOrPackage == "screenshot_ocr" -> PickupMessageParser.parseScreenshot(
                 rawText = rawText,
-                stationRules = initialStationRules,
-                excludedCodeTokens = initialExcludedCodeTokens
-            ) != null
-
-        val preParsed = if (preParsedResults != null) {
-            preParsedResults
-        } else {
-            when {
-                senderOrPackage == "screenshot_ocr" -> PickupMessageParser.parseScreenshot(
+                stationRules = rules,
+                excludedCodeTokens = excludedTokens,
+                ocrLines = ocrLines
+            )
+            source == PickupItemEntity.SOURCE_MANUAL && senderOrPackage in MANUAL_USER_TEXT_SENDERS ->
+                PickupMessageParser.parseManualPaste(
                     rawText = rawText,
-                    stationRules = initialStationRules,
-                    excludedCodeTokens = initialExcludedCodeTokens,
-                    ocrLines = ocrLines
+                    stationRules = rules,
+                    excludedCodeTokens = excludedTokens
                 )
-                source == PickupItemEntity.SOURCE_MANUAL && senderOrPackage in MANUAL_USER_TEXT_SENDERS ->
-                    PickupMessageParser.parseManualPaste(
-                        rawText = rawText,
-                        stationRules = initialStationRules,
-                        excludedCodeTokens = initialExcludedCodeTokens
-                    )
-                else -> PickupMessageParser.parse(
-                    rawText = rawText,
-                    stationRules = initialStationRules,
-                    excludedCodeTokens = initialExcludedCodeTokens
-                )
-            }
+            // 剪贴板（SOURCE_CLIPBOARD）、短信、通知一律走严格规则引擎，绝不走宽松手动粘贴兜底
+            else -> PickupMessageParser.parse(
+                rawText = rawText,
+                stationRules = rules,
+                excludedCodeTokens = excludedTokens
+            )
         }
-        if (preParsed.isEmpty() && !hasCandidateDoneSignal) return@withContext IngestMessageReport()
 
-        // 2. 持入库写锁后再核对最新站点规则、执行自动建站与落库，杜绝并发恢复备份期间站号被重分配导致错分
+        // 1. 锁外仅执行纯 CPU 文本解析（不触发任何 DataStore 写入），若调用方已预解析则直接复用
+        val preParsed = preParsedResults ?: parseByOriginalEntry(
+            rules = initialStationRules,
+            excludedTokens = initialExcludedCodeTokens
+        )
+        if (preParsed.isEmpty()) return@withContext IngestMessageReport()
+
+        // 2. 持入库写锁后再核对最新站点规则与屏蔽词：
+        // - 配置未变化时直接沿用 preParsed，绝不用全文覆盖多站截图/多行粘贴/长通知的分段归属；
+        // - 仅在站点规则或屏蔽词于锁外期间发生变化时，按原入口重新完整解析。
         ingestMutex.withLock {
             ensureWriteAllowed()
             val liveSettings = runCatching { settingsDataStore.settingsFlow.first() }.getOrNull()
@@ -323,59 +326,33 @@ class PickupRepository(
             var stationRules = liveSettings?.stationRules ?: initialStationRules
             val excludedCodeTokens = liveSettings?.excludedCodeTokens ?: initialExcludedCodeTokens
 
-            // 可选：已取 / 已签收通知自动核销（持锁后用最新站点规则校验，防并发恢复竞态）
-            if (lockedSettings.autoMarkPickedUpOnDoneNotification &&
-                (source == PickupItemEntity.SOURCE_SMS || source == PickupItemEntity.SOURCE_NOTIFICATION)
-            ) {
-                val doneSignal = PickupMessageParser.parsePickedUpDoneSignal(
-                    rawText = rawText,
-                    stationRules = stationRules,
-                    excludedCodeTokens = excludedCodeTokens
+            val configChanged = liveSettings != null && (
+                liveSettings.stationRules != initialStationRules ||
+                    liveSettings.excludedCodeTokens != initialExcludedCodeTokens
                 )
-                if (doneSignal != null) {
-                    val autoMarkedCount = applyPickedUpDoneSignalLocked(
-                        rawText = rawText,
-                        signal = doneSignal,
-                        messageTimestamp = messageTimestamp
-                    )
-                    if (autoMarkedCount > 0) {
-                        return@withLock IngestMessageReport(
-                            recognizedCount = autoMarkedCount,
-                            addedOrUpdatedCount = 0,
-                            autoMarkedDoneCount = autoMarkedCount
-                        )
-                    }
-                }
-            }
-
-            if (preParsed.isEmpty()) return@withLock IngestMessageReport()
-
-            // 持锁后按最新站点规则重新核对每一条待入库结果的归属站号，防止锁外快照因备份恢复过期
-            val rematchedList = if (preferredStationNumber == null && liveSettings != null) {
-                preParsed.map { parsed ->
-                    val (matchedNum, matchedRaw) = PickupMessageParser.matchStation(
-                        text = parsed.rawMessage,
-                        stationRules = stationRules
-                    )
-                    parsed.copy(
-                        stationNumber = matchedNum,
-                        stationRawName = matchedRaw
-                    )
-                }
+            val lockedParsedList = if (configChanged) {
+                parseByOriginalEntry(
+                    rules = stationRules,
+                    excludedTokens = excludedCodeTokens
+                )
             } else {
                 preParsed
+            }
+            val effectiveCodes = lockedParsedList.map { it.code }.distinct()
+            if (lockedParsedList.isEmpty()) {
+                return@withLock IngestMessageReport(effectiveCodes = emptyList())
             }
 
             // 可选：自动添加新驿站（持锁内原子查重与落盘；满 100 站时归入待分类）
             val stationResolvedList = if (preferredStationNumber == null && lockedSettings.autoAddNewStation) {
-                val (resolved, updatedRules) = resolveAutoLearnStations(rematchedList, stationRules)
+                val (resolved, updatedRules) = resolveAutoLearnStations(lockedParsedList, stationRules)
                 if (updatedRules !== stationRules) {
                     stationRules = updatedRules
                     onStationRulesUpdated?.invoke(updatedRules)
                 }
                 resolved
             } else {
-                rematchedList
+                lockedParsedList
             }
 
             val effectiveParsedList = if (preferredStationNumber != null) {
@@ -405,7 +382,7 @@ class PickupRepository(
                 messageTimestamp = messageTimestamp,
                 forcePreferredStation = preferredStationNumber != null,
                 allowOverwriteAutoRemark = senderOrPackage == "screenshot_ocr"
-            )
+            ).copy(effectiveCodes = effectiveCodes)
         }
     }
 
@@ -436,7 +413,7 @@ class PickupRepository(
         ocrLines = ocrLines,
         preloadedSettings = preloadedSettings,
         onStationRulesUpdated = onStationRulesUpdated
-    ).let { it.addedOrUpdatedCount + it.autoMarkedDoneCount }
+    ).addedOrUpdatedCount
 
     private suspend fun resolveAutoLearnStations(
         parsedList: List<ParsedPickupResult>,
@@ -447,15 +424,16 @@ class PickupRepository(
             if (parsed.stationNumber > 0) {
                 parsed
             } else {
+                val matchSourceText = parsed.segmentText.ifBlank { parsed.rawMessage }
                 // 先用当前最新规则复检一次（可能已在同批上一条消息中建好站）
-                val freshMatch = PickupMessageParser.matchStation(parsed.rawMessage, currentRules)
+                val freshMatch = PickupMessageParser.matchStation(matchSourceText, currentRules)
                 if (freshMatch.first > 0) {
                     parsed.copy(
                         stationNumber = freshMatch.first,
                         stationRawName = freshMatch.second
                     )
                 } else {
-                    val candidate = PickupMessageParser.extractNewStationCandidate(parsed.rawMessage, currentRules)
+                    val candidate = PickupMessageParser.extractNewStationCandidate(matchSourceText, currentRules)
                     if (candidate != null) {
                         val (rule, latestRules) = settingsDataStore.findOrCreateStationForAutoLearn(
                             candidateName = candidate.displayName,
@@ -520,7 +498,8 @@ class PickupRepository(
                 ProcessedSourceEntity.computeParcelSourceFingerprint(
                     rawMessage = parsed.rawMessage,
                     createdAt = messageTimestamp,
-                    originalCode = normCode
+                    originalCode = normCode,
+                    segmentDiscriminator = parsed.segmentDiscriminator
                 )
             } else {
                 ""
@@ -793,166 +772,6 @@ class PickupRepository(
      *    - 尚未到件或旧签收（不写封存，等待后续新证据）；
      * 3. 核销更新与处理标记在同一 Room 事务中原子提交。
      */
-    internal suspend fun applyPickedUpDoneSignal(
-        rawText: String,
-        signal: PickedUpDoneSignal,
-        messageTimestamp: Long
-    ): Int = ingestMutex.withLock {
-        ensureWriteAllowed()
-        applyPickedUpDoneSignalLocked(
-            rawText = rawText,
-            signal = signal,
-            messageTimestamp = messageTimestamp
-        )
-    }
-
-    private suspend fun applyPickedUpDoneSignalLocked(
-        rawText: String,
-        signal: PickedUpDoneSignal,
-        messageTimestamp: Long
-    ): Int {
-        if (signal.codes.isEmpty()) return 0
-        val now = System.currentTimeMillis()
-        val eventTimestamp = if (messageTimestamp > 0L) minOf(messageTimestamp, now) else now
-
-        // 兼容旧版 v1 整条签收指纹
-        val legacyDoneFp = ProcessedSourceEntity.computeDoneSignalFingerprint(
-            rawMessage = rawText,
-            messageTimestamp = messageTimestamp
-        )
-        if (legacyDoneFp.isNotEmpty()) {
-            val legacyDone = pickupDao.findProcessedSource(legacyDoneFp)
-            if (legacyDone != null &&
-                legacyDone.kind == ProcessedSourceEntity.KIND_DONE_SIGNAL &&
-                legacyDone.expiresAt > now
-            ) {
-                return 0
-            }
-        }
-
-        val uniqueCodes = signal.codes
-            .map { ProcessedSourceEntity.normalizeCode(it) }
-            .filter { it.isNotEmpty() }
-            .distinct()
-        if (uniqueCodes.isEmpty()) return 0
-
-        val eligibleCodes = mutableListOf<String>()
-        for (code in uniqueCodes) {
-            val codeFp = ProcessedSourceEntity.computeDoneSignalCodeFingerprint(
-                rawMessage = rawText,
-                messageTimestamp = messageTimestamp,
-                code = code
-            )
-            if (codeFp.isNotEmpty()) {
-                val existingByCode = pickupDao.findProcessedSource(codeFp)
-                if (existingByCode != null &&
-                    (existingByCode.kind == ProcessedSourceEntity.KIND_DONE_SIGNAL ||
-                        existingByCode.kind == ProcessedSourceEntity.KIND_DONE_SIGNAL_AMBIGUOUS) &&
-                    existingByCode.expiresAt > now
-                ) {
-                    continue
-                }
-            }
-            val channelFp = ProcessedSourceEntity.computeDoneSignalChannelFingerprint(
-                rawMessage = rawText,
-                code = code
-            )
-            if (channelFp.isNotEmpty()) {
-                val existingByChannel = pickupDao.findProcessedSource(channelFp)
-                if (existingByChannel != null &&
-                    (existingByChannel.kind == ProcessedSourceEntity.KIND_DONE_SIGNAL_CHANNEL ||
-                        existingByChannel.kind == ProcessedSourceEntity.KIND_DONE_SIGNAL_AMBIGUOUS) &&
-                    existingByChannel.expiresAt > now &&
-                    abs(eventTimestamp - existingByChannel.createdAt) <= ProcessedSourceEntity.DONE_SIGNAL_CROSS_CHANNEL_WINDOW_MILLIS
-                ) {
-                    continue
-                }
-            }
-            eligibleCodes.add(code)
-        }
-        if (eligibleCodes.isEmpty()) return 0
-
-        val pendingItems = pickupDao.getPendingItemsSnapshot()
-        if (pendingItems.isEmpty()) return 0
-
-        val decision = evaluateAutoMarkPickedUp(
-            pendingItems = pendingItems,
-            signal = signal.copy(codes = eligibleCodes),
-            messageTimestamp = messageTimestamp
-        )
-        if (decision.matchedIdsByCode.isEmpty() && decision.ambiguousCodes.isEmpty()) {
-            return 0
-        }
-
-        val targetIds = decision.matchedIdsByCode.values.distinct()
-        val expiresAt = maxOf(eventTimestamp, now) + ProcessedSourceEntity.DEFAULT_TTL_MILLIS
-        val recordsToInsert = buildList {
-            for (code in decision.matchedIdsByCode.keys) {
-                val codeFp = ProcessedSourceEntity.computeDoneSignalCodeFingerprint(rawText, messageTimestamp, code)
-                if (codeFp.isNotEmpty()) {
-                    add(
-                        ProcessedSourceEntity(
-                            fingerprint = codeFp,
-                            kind = ProcessedSourceEntity.KIND_DONE_SIGNAL,
-                            createdAt = eventTimestamp,
-                            expiresAt = expiresAt
-                        )
-                    )
-                }
-                val channelFp = ProcessedSourceEntity.computeDoneSignalChannelFingerprint(rawText, code)
-                if (channelFp.isNotEmpty()) {
-                    add(
-                        ProcessedSourceEntity(
-                            fingerprint = channelFp,
-                            kind = ProcessedSourceEntity.KIND_DONE_SIGNAL_CHANNEL,
-                            createdAt = eventTimestamp,
-                            expiresAt = expiresAt
-                        )
-                    )
-                }
-            }
-            for (code in decision.ambiguousCodes) {
-                val codeFp = ProcessedSourceEntity.computeDoneSignalCodeFingerprint(rawText, messageTimestamp, code)
-                if (codeFp.isNotEmpty()) {
-                    add(
-                        ProcessedSourceEntity(
-                            fingerprint = codeFp,
-                            kind = ProcessedSourceEntity.KIND_DONE_SIGNAL_AMBIGUOUS,
-                            createdAt = eventTimestamp,
-                            expiresAt = expiresAt
-                        )
-                    )
-                }
-                val channelFp = ProcessedSourceEntity.computeDoneSignalChannelFingerprint(rawText, code)
-                if (channelFp.isNotEmpty()) {
-                    add(
-                        ProcessedSourceEntity(
-                            fingerprint = channelFp,
-                            kind = ProcessedSourceEntity.KIND_DONE_SIGNAL_AMBIGUOUS,
-                            createdAt = eventTimestamp,
-                            expiresAt = expiresAt
-                        )
-                    )
-                }
-            }
-        }
-
-        executeInTransaction {
-            if (targetIds.isNotEmpty()) {
-                pickupDao.updatePickedUpStatusBatch(
-                    ids = targetIds,
-                    isPickedUp = true,
-                    pickedUpAt = eventTimestamp,
-                    updatedAt = now
-                )
-            }
-            if (recordsToInsert.isNotEmpty()) {
-                pickupDao.insertProcessedSources(recordsToInsert)
-            }
-        }
-        return targetIds.size
-    }
-
     private fun mergeExistingWithParsed(
         existing: PickupItemEntity,
         parsedStationNumber: Int,
@@ -1409,31 +1228,6 @@ class PickupRepository(
         val stationRules = settingsSnapshot.stationRules
         val excludedCodeTokens = settingsSnapshot.excludedCodeTokens
 
-        // 仅近 7 天内的短信允许在开启开关时触发已取自动核销；7 天前的旧签收短信绝不干扰现有待取件
-        if (!archiveAsHistory && settingsSnapshot.autoMarkPickedUpOnDoneNotification) {
-            val doneSignal = try {
-                PickupMessageParser.parsePickedUpDoneSignal(
-                    rawText = rawText,
-                    stationRules = stationRules,
-                    excludedCodeTokens = excludedCodeTokens
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                throw HistoryMessageParseException(e)
-            }
-            if (doneSignal != null) {
-                val autoMarkedCount = applyPickedUpDoneSignal(
-                    rawText = rawText,
-                    signal = doneSignal,
-                    messageTimestamp = messageTimestamp
-                )
-                if (autoMarkedCount > 0) {
-                    return HistorySmsIngestOutcome()
-                }
-            }
-        }
-
         // 严禁自动新建快递房：仅按当前已配置的 stationRules 匹配，未匹配的一律保持 stationNumber = 0
         val parsedList = try {
             if (parserOverride != null) {
@@ -1466,7 +1260,8 @@ class PickupRepository(
                 val sourceFingerprint = ProcessedSourceEntity.computeParcelSourceFingerprint(
                     rawMessage = parsed.rawMessage,
                     createdAt = messageTimestamp,
-                    originalCode = normCode
+                    originalCode = normCode,
+                    segmentDiscriminator = parsed.segmentDiscriminator
                 )
 
                 // 1. 来源墓碑检查：默认尊重已删/清空记录；用户勾选「重新导入已删除/清空的记录」时跳过拦截
@@ -1934,12 +1729,20 @@ class PickupRepository(
                 reapplyStationRulesLocked()
                 importedCount
             } catch (err: Throwable) {
+                var rollbackErr: Throwable? = null
                 withContext(kotlinx.coroutines.NonCancellable) {
                     try {
                         settingsDataStore.restoreStationRulesRawJson(previousRawJson)
-                    } catch (rollbackErr: Throwable) {
-                        err.addSuppressed(rollbackErr)
+                    } catch (e: Throwable) {
+                        rollbackErr = e
+                        err.addSuppressed(e)
                     }
+                }
+                if (rollbackErr != null) {
+                    throw RuleImportRollbackFailedException(
+                        "导入识别规则失败且恢复原规则失败：${rollbackErr?.message ?: err.message}",
+                        err
+                    )
                 }
                 throw err
             }
@@ -1952,6 +1755,7 @@ class PickupRepository(
         val pendingItems = pickupDao.getPendingItemsSnapshot()
         val now = System.currentTimeMillis()
         val updates = ArrayList<PickupItemEntity>()
+        val reparsedCache = HashMap<String, List<ParsedPickupResult>>()
         for (item in pendingItems) {
             val isManualStationLocked = item.stationRawName == PickupItemEntity.STATION_MANUAL_LOCK_TAG ||
                 (item.source == PickupItemEntity.SOURCE_MANUAL && item.senderOrPackage == "user")
@@ -1967,10 +1771,57 @@ class PickupRepository(
                 }
                 continue
             }
-            val (matchedNum, matchedRaw) = PickupMessageParser.matchStation(
-                text = item.rawMessage,
-                stationRules = settings.stationRules
-            )
+            if (item.stationNumber == 0 && PickupItemEntity.hasPendingStationConfirmation(item)) {
+                continue
+            }
+            val parsedForRaw = reparsedCache.getOrPut(item.rawMessage) {
+                if (item.rawMessage.isBlank()) {
+                    emptyList()
+                } else {
+                    val primary = PickupMessageParser.parse(
+                        rawText = item.rawMessage,
+                        stationRules = settings.stationRules,
+                        excludedCodeTokens = settings.excludedCodeTokens
+                    )
+                    if (primary.isNotEmpty()) {
+                        primary
+                    } else if (item.source == PickupItemEntity.SOURCE_MANUAL) {
+                        PickupMessageParser.parseManualPaste(
+                            rawText = item.rawMessage,
+                            stationRules = settings.stationRules,
+                            excludedCodeTokens = settings.excludedCodeTokens
+                        )
+                    } else {
+                        emptyList()
+                    }
+                }
+            }
+            val normItemCode = item.originalCode.ifBlank {
+                item.normalizedCode.ifBlank { ProcessedSourceEntity.normalizeCode(item.code) }
+            }
+            val codeMatches = parsedForRaw.filter {
+                ProcessedSourceEntity.normalizeCode(it.code) == normItemCode
+            }
+            val preciseSegmentMatch = when {
+                codeMatches.size == 1 -> codeMatches.first()
+                codeMatches.size > 1 && item.sourceFingerprint.isNotBlank() -> codeMatches.firstOrNull { cand ->
+                    ProcessedSourceEntity.computeParcelSourceFingerprint(
+                        rawMessage = cand.rawMessage,
+                        createdAt = item.createdAt,
+                        originalCode = normItemCode,
+                        segmentDiscriminator = cand.segmentDiscriminator
+                    ) == item.sourceFingerprint
+                }
+                else -> null
+            }
+            val (matchedNum, matchedRaw) = if (preciseSegmentMatch != null) {
+                preciseSegmentMatch.stationNumber to preciseSegmentMatch.stationRawName
+            } else {
+                PickupMessageParser.matchStation(
+                    text = item.rawMessage,
+                    stationRules = settings.stationRules
+                )
+            }
             val newStation = if (matchedNum in activeNumbers) matchedNum else 0
             val newRawName = if (newStation > 0) matchedRaw else ""
             if (newStation != item.stationNumber || newRawName != item.stationRawName) {
@@ -2182,16 +2033,16 @@ class PickupRepository(
     }
 
     /**
-     * 手动新增一条取件码记录（若同一快递房已存在未取同码则原地合并备注与独立二级位置并返回 false）
+     * 手动新增一条取件码记录，返回 (是否新插入, 对应包裹 ID)
      */
-    suspend fun addManualPickupCode(
+    suspend fun addManualPickupCodeWithId(
         code: String,
         stationNumber: Int,
         productName: String,
         subLocation: String = ""
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): Pair<Boolean, Long> = withContext(Dispatchers.IO) {
         val cleanCode = ProcessedSourceEntity.normalizeCode(code)
-        if (cleanCode.isEmpty()) return@withContext false
+        if (cleanCode.isEmpty()) return@withContext false to 0L
         val safeStation = stationNumber.coerceIn(0, 100)
         val cleanProduct = productName.trim()
         val cleanSubLoc = subLocation.trim().replace("]", "").take(24)
@@ -2219,10 +2070,10 @@ class PickupRepository(
                 if (updated != existingPending) {
                     pickupDao.update(updated)
                 }
-                return@withWriteLock false
+                return@withWriteLock false to existingPending.id
             }
 
-            pickupDao.insert(
+            val insertedId = pickupDao.insert(
                 PickupItemEntity(
                     code = cleanCode,
                     normalizedCode = cleanCode,
@@ -2242,9 +2093,19 @@ class PickupRepository(
                     updatedAt = now
                 )
             )
-            true
+            true to insertedId
         }
     }
+
+    /**
+     * 手动新增一条取件码记录（若同一快递房已存在未取同码则原地合并备注与独立二级位置并返回 false）
+     */
+    suspend fun addManualPickupCode(
+        code: String,
+        stationNumber: Int,
+        productName: String,
+        subLocation: String = ""
+    ): Boolean = addManualPickupCodeWithId(code, stationNumber, productName, subLocation).first
 
     suspend fun deleteItem(id: Long) = withContext(Dispatchers.IO) {
         withWriteLock {
@@ -2326,81 +2187,7 @@ class PickupRepository(
         // 待取件连续催取链的最大活跃跨度护栏（14 天），防止长期未取后用户仅编辑备注时误吸收同码新包裹
         private const val MAX_PENDING_REMINDER_CHAIN_MILLIS = 14L * 24L * 60L * 60L * 1000L
         internal const val PICKED_UP_REUSE_GRACE_MILLIS = 60_000L
-        internal const val DONE_SIGNAL_CLOCK_SKEW_MILLIS = 60_000L
         private const val MAX_MMS_TEXT_PART_BYTES = 8 * 1024
-
-        internal data class AutoMarkDecision(
-            val matchedIdsByCode: Map<String, Long>,
-            val ambiguousCodes: Set<String>
-        )
-
-        /**
-         * 保守自动核销匹配器（纯函数，可直接用于 JVM 单测）：
-         * - 无取件码的签收消息一律不自动核销；
-         * - 严格过滤消息时间之前（含 60s 时钟抖动容差）才存在的待取件，防止重放昨日签收核销今天的新包裹；
-         * - 区分「唯一命中」「存在歧义（记录封存禁止重扫误核销）」「暂无候选（尚未到件，不封存）」。
-         */
-        internal fun evaluateAutoMarkPickedUp(
-            pendingItems: List<PickupItemEntity>,
-            signal: PickedUpDoneSignal,
-            messageTimestamp: Long
-        ): AutoMarkDecision {
-            if (signal.codes.isEmpty() || pendingItems.isEmpty()) {
-                return AutoMarkDecision(emptyMap(), emptySet())
-            }
-
-            val eligibleByTime = pendingItems.filter { item ->
-                !item.isPickedUp && item.createdAt <= messageTimestamp + DONE_SIGNAL_CLOCK_SKEW_MILLIS
-            }
-            if (eligibleByTime.isEmpty()) {
-                return AutoMarkDecision(emptyMap(), emptySet())
-            }
-
-            val matchedByCode = linkedMapOf<String, Long>()
-            val ambiguousCodes = linkedSetOf<String>()
-            val uniqueCodes = signal.codes
-                .map { ProcessedSourceEntity.normalizeCode(it) }
-                .filter { it.isNotEmpty() }
-                .distinct()
-
-            for (code in uniqueCodes) {
-                val codeMatches = eligibleByTime.filter { item ->
-                    val itemNorm = item.normalizedCode.ifEmpty { ProcessedSourceEntity.normalizeCode(item.code) }
-                    itemNorm == code
-                }
-                if (codeMatches.isEmpty()) continue
-
-                if (signal.stationNumber > 0) {
-                    val exactStation = codeMatches.filter { it.stationNumber == signal.stationNumber }
-                    when {
-                        exactStation.size == 1 -> matchedByCode[code] = exactStation.first().id
-                        exactStation.size > 1 -> ambiguousCodes.add(code)
-                        else -> {
-                            val unclassified = codeMatches.filter { it.stationNumber == 0 }
-                            when {
-                                unclassified.size == 1 -> matchedByCode[code] = unclassified.first().id
-                                unclassified.size > 1 -> ambiguousCodes.add(code)
-                            }
-                        }
-                    }
-                } else {
-                    when {
-                        codeMatches.size == 1 -> matchedByCode[code] = codeMatches.first().id
-                        codeMatches.size > 1 -> ambiguousCodes.add(code)
-                    }
-                }
-            }
-            return AutoMarkDecision(matchedByCode, ambiguousCodes)
-        }
-
-        internal fun selectAutoMarkPickedUpIds(
-            pendingItems: List<PickupItemEntity>,
-            signal: PickedUpDoneSignal,
-            messageTimestamp: Long
-        ): List<Long> = evaluateAutoMarkPickedUp(pendingItems, signal, messageTimestamp)
-            .matchedIdsByCode
-            .values
-            .distinct()
 
         internal fun mergeExistingRecordWithParsed(
             existing: PickupItemEntity,

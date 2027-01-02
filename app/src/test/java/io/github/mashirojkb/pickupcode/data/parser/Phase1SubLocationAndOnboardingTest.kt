@@ -115,8 +115,8 @@ class Phase1SubLocationAndOnboardingTest {
     @Test
     fun subLocationSettingsBackupRoundTripAndDefaults() {
         val defaultSettings = AppSettings()
-        assertFalse(defaultSettings.showSubLocationGlobal)
-        assertFalse(defaultSettings.isSubLocationEnabledForStation(1))
+        assertTrue(defaultSettings.showSubLocationGlobal)
+        assertTrue(defaultSettings.isSubLocationEnabledForStation(1))
 
         val custom = AppSettings(
             showSubLocationGlobal = false,

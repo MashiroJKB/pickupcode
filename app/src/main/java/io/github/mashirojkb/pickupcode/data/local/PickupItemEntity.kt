@@ -96,7 +96,37 @@ data class PickupItemEntity(
         const val SOURCE_SMS = "SMS"
         const val SOURCE_NOTIFICATION = "NOTIFICATION"
         const val SOURCE_MANUAL = "MANUAL"
+        const val SOURCE_CLIPBOARD = "CLIPBOARD"
         const val STATION_MANUAL_LOCK_TAG = "[MANUAL_STATION]"
+        const val STATION_PENDING_CONFLICT_TAG = "[PENDING_STATION_CONFLICT]"
+        const val STATION_PENDING_MISSING_RULE_TAG = "[PENDING_MISSING_RULE]"
+
+        fun isPendingStationConflict(item: PickupItemEntity): Boolean =
+            item.senderOrPackage.contains(STATION_PENDING_CONFLICT_TAG) ||
+                item.stationRawName.contains(STATION_PENDING_CONFLICT_TAG)
+
+        fun isPendingMissingRule(item: PickupItemEntity): Boolean =
+            item.senderOrPackage.contains(STATION_PENDING_MISSING_RULE_TAG) ||
+                item.stationRawName.contains(STATION_PENDING_MISSING_RULE_TAG)
+
+        fun hasPendingStationConfirmation(item: PickupItemEntity): Boolean =
+            isPendingStationConflict(item) || isPendingMissingRule(item)
+
+        fun hasPendingStationConfirmation(stationRawName: String): Boolean =
+            stationRawName.contains(STATION_PENDING_CONFLICT_TAG) ||
+                stationRawName.contains(STATION_PENDING_MISSING_RULE_TAG)
+
+        fun stripInternalStationTags(text: String): String =
+            text
+                .replace(STATION_MANUAL_LOCK_TAG, "")
+                .replace(STATION_PENDING_CONFLICT_TAG, "")
+                .replace(STATION_PENDING_MISSING_RULE_TAG, "")
+                .trim()
+
+        fun encodePendingStationSender(senderOrPackage: String, tag: String): String {
+            val clean = stripInternalStationTags(senderOrPackage)
+            return if (clean.isEmpty()) tag else "$clean|$tag"
+        }
 
         private sealed interface NaturalSortToken : Comparable<NaturalSortToken> {
             val typeRank: Int

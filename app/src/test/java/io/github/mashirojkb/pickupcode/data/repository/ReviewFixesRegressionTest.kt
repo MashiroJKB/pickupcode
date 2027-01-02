@@ -7,7 +7,6 @@ import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.ProcessedSourceEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.data.local.StationRule
-import io.github.mashirojkb.pickupcode.data.parser.PickedUpDoneSignal
 import io.github.mashirojkb.pickupcode.data.parser.SubLocationExtractor
 import io.github.mashirojkb.pickupcode.util.AppIconStyle
 import io.github.mashirojkb.pickupcode.util.TempCaptureFileGuard
@@ -140,81 +139,7 @@ class ReviewFixesRegressionTest {
     }
 
 
-    // ─── P1 #2: 旧签收消息与同码歧义防误核销 ────────────────────────────────────
-
-    @Test
-    fun autoMarkSkipsYesterdayDoneSignalAndCodeLessSignal() {
-        val today = 1_760_000_000_000L
-        val yesterday = today - 24L * 60 * 60 * 1000L
-        val pendingToday = listOf(
-            PickupItemEntity(
-                id = 1L,
-                code = "3-1-1001",
-                stationNumber = 3,
-                rawMessage = "【3号房】取件码3-1-1001",
-                createdAt = today
-            )
-        )
-
-        // 场景 A：重放昨天的无码签收消息「3号房的包裹已被取走」→ 保持待取
-        val resNoCode = PickupRepository.selectAutoMarkPickedUpIds(
-            pendingItems = pendingToday,
-            signal = PickedUpDoneSignal(codes = emptyList(), stationNumber = 3, matchedDoneKeyword = "已取走"),
-            messageTimestamp = yesterday
-        )
-        assertTrue(resNoCode.isEmpty())
-
-        // 场景 B：今天的无码签收消息同样保守跳过（需有明确唯一取件码）
-        val resTodayNoCode = PickupRepository.selectAutoMarkPickedUpIds(
-            pendingItems = pendingToday,
-            signal = PickedUpDoneSignal(codes = emptyList(), stationNumber = 3, matchedDoneKeyword = "已取走"),
-            messageTimestamp = today + 300_000L
-        )
-        assertTrue(resTodayNoCode.isEmpty())
-
-        // 场景 C：重放昨天的含同码签收消息 → 因早于今天包裹创建时间，保持待取
-        val resYesterdaySameCode = PickupRepository.selectAutoMarkPickedUpIds(
-            pendingItems = pendingToday,
-            signal = PickedUpDoneSignal(codes = listOf("3-1-1001"), stationNumber = 3, matchedDoneKeyword = "已取走"),
-            messageTimestamp = yesterday
-        )
-        assertTrue(resYesterdaySameCode.isEmpty())
-    }
-
-    @Test
-    fun autoMarkSkipsAmbiguousCrossStationSameCodeAndMatchesUniqueCode() {
-        val t0 = 1_760_000_000_000L
-        val tDone = t0 + 30 * 60 * 1000L
-        val pending = listOf(
-            PickupItemEntity(id = 10L, code = "1-2-3045", stationNumber = 1, rawMessage = "1号房", createdAt = t0),
-            PickupItemEntity(id = 20L, code = "1-2-3045", stationNumber = 2, rawMessage = "2号房", createdAt = t0),
-            PickupItemEntity(id = 30L, code = "8-9-0012", stationNumber = 2, rawMessage = "2号房", createdAt = t0)
-        )
-
-        // 1、2 号房都存在 1-2-3045，签收未写驿站 → 两件都保持待取
-        val ambiguous = PickupRepository.selectAutoMarkPickedUpIds(
-            pendingItems = pending,
-            signal = PickedUpDoneSignal(codes = listOf("1-2-3045"), stationNumber = 0, matchedDoneKeyword = "已签收"),
-            messageTimestamp = tDone
-        )
-        assertTrue(ambiguous.isEmpty())
-
-        // 明确指定 1 号房 + 1-2-3045 → 仅精准核销 id=10
-        val exactStation = PickupRepository.selectAutoMarkPickedUpIds(
-            pendingItems = pending,
-            signal = PickedUpDoneSignal(codes = listOf("1-2-3045"), stationNumber = 1, matchedDoneKeyword = "已签收"),
-            messageTimestamp = tDone
-        )
-        assertEquals(listOf(10L), exactStation)
-
-        // 一条签收消息包含多个不同取件码（其中一码唯一，一码跨站歧义）→ 只核销唯一无歧义项
-        val multiCodes = PickupRepository.selectAutoMarkPickedUpIds(
-            pendingItems = pending,
-            signal = PickedUpDoneSignal(codes = listOf("1-2-3045", "8-9-0012"), stationNumber = 0, matchedDoneKeyword = "已签收"),
-            messageTimestamp = tDone
-        )
-        assertEquals(listOf(30L), multiCodes)
-    }
+    // ─── v4.0.17 (6.4): 已彻底移除「收到已取通知自动标为已取」，不再执行自动核销 ───
 
     // ─── P1 #3: 不再存在日常扫描误删真实记录的旧示例清理 SQL ─────────────────────
 
@@ -440,64 +365,6 @@ class ReviewFixesRegressionTest {
     }
 
     @Test
-    fun ambiguousDoneSignalDoesNotReMarkRemainingParcelAndCrossChannelUndoStaysPending() = runBlocking {
-        val dao = InMemoryPickupDao()
-        val t0 = System.currentTimeMillis() - 60_000L
-        val tDone = t0 + 30_000L
-
-        val id1 = dao.insert(
-            PickupItemEntity(
-                code = "1-2-3045",
-                normalizedCode = "1-2-3045",
-                stationNumber = 1,
-                rawMessage = "【1号房】取件码1-2-3045",
-                source = PickupItemEntity.SOURCE_SMS,
-                createdAt = t0
-            )
-        )
-        val id2 = dao.insert(
-            PickupItemEntity(
-                code = "1-2-3045",
-                normalizedCode = "1-2-3045",
-                stationNumber = 2,
-                rawMessage = "【2号房】取件码1-2-3045",
-                source = PickupItemEntity.SOURCE_SMS,
-                createdAt = t0
-            )
-        )
-
-        val ambiguousSms = "【菜鸟】您的取件码1-2-3045包裹已签收"
-        val ambiguousSignal = PickedUpDoneSignal(codes = listOf("1-2-3045"), stationNumber = 0, matchedDoneKeyword = "已签收")
-
-        // 借助 InMemoryPickupDao 验证核心判定与歧义封存：通过真实 PickupRepository 实例（仅需调用 applyPickedUpDoneSignal）
-        val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
-        val alloc = unsafe.javaClass.getMethod("allocateInstance", Class::class.java)
-        val dummySettings = alloc.invoke(unsafe, SettingsDataStore::class.java) as SettingsDataStore
-        val repo = PickupRepository(pickupDao = dao, settingsDataStore = dummySettings)
-
-        // 1. 首次收到无站点歧义签收 -> 两件保持待取，且写入歧义封存标记
-        assertEquals(0, repo.applyPickedUpDoneSignal(ambiguousSms, ambiguousSignal, tDone))
-        assertFalse(dao.findById(id1)!!.isPickedUp)
-        assertFalse(dao.findById(id2)!!.isPickedUp)
-
-        // 2. 用户手动核销 1 号房后，按原文+原时间戳重放同一歧义签收 -> 2 号房仍必须保持待取
-        dao.updatePickedUpStatusBatch(listOf(id1), isPickedUp = true, pickedUpAt = tDone + 5_000L)
-        assertEquals(0, repo.applyPickedUpDoneSignal(ambiguousSms, ambiguousSignal, tDone))
-        assertFalse("重放旧歧义签收绝不能误核销剩下的 2 号房包裹", dao.findById(id2)!!.isPickedUp)
-
-        // 3. 收到带明确站点「2号房」的新签收短信 -> 正常核销 2 号房
-        val clearSms = "【2号房】您的取件码1-2-3045包裹已签收"
-        val clearSignal = PickedUpDoneSignal(codes = listOf("1-2-3045"), stationNumber = 2, matchedDoneKeyword = "已签收")
-        assertEquals(1, repo.applyPickedUpDoneSignal(clearSms, clearSignal, tDone + 10_000L))
-        assertTrue(dao.findById(id2)!!.isPickedUp)
-
-        // 4. 用户撤销 2 号房后，收件箱扫描到相差 1 秒的同正文签收短信 -> 10 分钟跨渠道窗内拦截，保持待取
-        dao.updatePickedUpStatusBatch(listOf(id2), isPickedUp = false, pickedUpAt = null)
-        assertEquals(0, repo.applyPickedUpDoneSignal(clearSms, clearSignal, tDone + 11_000L))
-        assertFalse("撤销后 1 秒重扫同文签收应保持待取", dao.findById(id2)!!.isPickedUp)
-    }
-
-    @Test
     fun mergeExistingRecordPreservesExpressCompanyAndManualMergedDeleteRecordsTombstone() = runBlocking {
         val dao = InMemoryPickupDao()
         val now = System.currentTimeMillis()
@@ -574,8 +441,7 @@ class ReviewFixesRegressionTest {
         val twoDaysAgo = now - 2L * 24L * 60L * 60L * 1000L
         val settings = AppSettings(
             stationRules = listOf(StationRule(1, "1号房", listOf("1号房"))),
-            autoAddNewStation = true,
-            autoMarkPickedUpOnDoneNotification = true
+            autoAddNewStation = true
         )
 
         // 1. 10 天前老驿站短信（未在现有规则中）：不自动建站（stationNumber = 0），直接归入历史且 pickedUpAt == 短信原时间

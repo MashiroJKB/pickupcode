@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mashirojkb.pickupcode.data.local.PendingPurchaseItem
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
@@ -511,13 +512,14 @@ fun HomeBottomFloatingBar(
     selectedCount: Int,
     isShareSelectionMode: Boolean,
     undoEntry: PickupUndoToastEntry? = null,
-    newYearThemeEnabled: Boolean = false,
+    seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
     onQuickAddClick: () -> Unit,
     onConfirmPickedUp: () -> Unit,
     onDeleteSelected: () -> Unit,
     onUndoPickedUp: (List<Long>) -> Unit = {},
+    onUndoPendingPurchase: (PendingPurchaseItem) -> Unit = {},
     onDismissUndo: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -583,7 +585,7 @@ fun HomeBottomFloatingBar(
                     BottomDockMode.NAV_DOCK -> {
                         LiquidGlassNavigationDock(
                             currentTab = currentTab,
-                            newYearThemeEnabled = newYearThemeEnabled,
+                            seasonalThemeType = seasonalThemeType,
                             onSelectTab = onSelectTab,
                             onReselectTab = onReselectTab,
                             onQuickAddClick = onQuickAddClick
@@ -612,6 +614,7 @@ fun HomeBottomFloatingBar(
                             LiquidGlassUndoDock(
                                 entry = targetEntry,
                                 onUndo = onUndoPickedUp,
+                                onUndoPendingPurchase = onUndoPendingPurchase,
                                 onDismiss = onDismissUndo
                             )
                         } else {
@@ -637,7 +640,7 @@ fun HomeBottomFloatingBar(
 @Composable
 private fun LiquidGlassNavigationDock(
     currentTab: AppTab,
-    newYearThemeEnabled: Boolean = false,
+    seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE,
     onSelectTab: (AppTab) -> Unit,
     onReselectTab: (AppTab) -> Unit,
     onQuickAddClick: () -> Unit
@@ -728,8 +731,9 @@ private fun LiquidGlassNavigationDock(
         label = "dock_gear_rotation"
     )
 
-    val primaryColor = if (newYearThemeEnabled) {
-        if (isDark) NewYearThemeColors.DarkNavAccent else NewYearThemeColors.LightNavAccent
+    val seasonalPalette = SeasonalThemeRegistry.paletteOf(seasonalThemeType)
+    val primaryColor = if (seasonalPalette != null) {
+        if (isDark) seasonalPalette.darkNavAccent else seasonalPalette.lightNavAccent
     } else {
         MaterialTheme.colorScheme.primary
     }
@@ -1342,7 +1346,7 @@ private fun LiquidGlassNavigationDock(
                 CenterAddCircleButton(
                     isDark = isDark,
                     reducedMotion = reducedMotion,
-                    newYearThemeEnabled = newYearThemeEnabled,
+                    seasonalThemeType = seasonalThemeType,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onQuickAddClick()
@@ -1495,7 +1499,7 @@ private fun DockTabItemsRow(
 private fun CenterAddCircleButton(
     isDark: Boolean,
     reducedMotion: Boolean,
-    newYearThemeEnabled: Boolean = false,
+    seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE,
     onClick: () -> Unit
 ) {
     val density = LocalDensity.current
@@ -1539,24 +1543,25 @@ private fun CenterAddCircleButton(
         }
     }
 
+    val seasonalPalette = SeasonalThemeRegistry.paletteOf(seasonalThemeType)
     val topColor = when {
-        newYearThemeEnabled && isDark -> NewYearThemeColors.DarkAddTop
-        newYearThemeEnabled -> NewYearThemeColors.LightAddTop
+        seasonalPalette != null && isDark -> seasonalPalette.darkAddTop
+        seasonalPalette != null -> seasonalPalette.lightAddTop
         isDark -> AppleBlueDark
         else -> AppleBlueLight
     }
     val bottomColor = when {
-        newYearThemeEnabled && isDark -> NewYearThemeColors.DarkAddBottom
-        newYearThemeEnabled -> NewYearThemeColors.LightAddBottom
-        isDark -> Color(0xFF0064E0)
-        else -> Color(0xFF005ED1)
+        seasonalPalette != null && isDark -> seasonalPalette.darkAddBottom
+        seasonalPalette != null -> seasonalPalette.lightAddBottom
+        isDark -> AppleBlueDark.copy(alpha = 0.86f)
+        else -> AppleBlueLight.copy(alpha = 0.86f)
     }
-    val plusTint = if (newYearThemeEnabled && isDark) {
-        NewYearThemeColors.DarkAddPlusTint
+    val plusTint = if (seasonalPalette != null && isDark) {
+        seasonalPalette.darkAddPlusTint
     } else {
         Color.White
     }
-    val buttonBrush = remember(isDark, newYearThemeEnabled) {
+    val buttonBrush = remember(isDark, seasonalThemeType) {
         Brush.verticalGradient(listOf(topColor, bottomColor))
     }
     val rimBrush = remember {
@@ -1696,26 +1701,26 @@ private fun CenterAddCircleButton(
             }
         }
 
-        // 元旦跨年星芒挂件：锚定 + 按钮右上角外沿（不遮挡中央 + 号，clip=false 防裁切），点击时联动弹簧缩放与微晃
-        if (newYearThemeEnabled) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_new_year_sparkles),
-                contentDescription = null,
+        // 三季限时主题挂件（春节倒福 / 冬日雪晶 / 春日樱花）：锚定 + 按钮右上角外沿，点击联动弹性微晃
+        if (seasonalThemeType != SeasonalThemeType.NONE) {
+            SeasonalAddButtonBadge(
+                themeType = seasonalThemeType,
+                isDark = isDark,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = 7.dp, y = (-7).dp)
-                    .size(24.dp)
+                    .size(22.dp)
                     .graphicsLayer {
                         @Suppress("UNUSED_VARIABLE")
                         val ignored = buttonTick
                         val lift = if (reducedMotion) 0f else liftSpring.value.coerceIn(-0.2f, 1.25f)
-                        val sparkleScale = 1f + 0.18f * lift
-                        scaleX = sparkleScale
-                        scaleY = sparkleScale
+                        val badgeScale = 1f + 0.16f * lift
+                        scaleX = badgeScale
+                        scaleY = badgeScale
                         rotationZ = if (reducedMotion) {
                             0f
                         } else {
-                            12f * lift + 7f * sin(lift * PI.toFloat())
+                            10f * lift + 6f * sin(lift * PI.toFloat())
                         }
                         transformOrigin = TransformOrigin(0.35f, 0.65f)
                     }

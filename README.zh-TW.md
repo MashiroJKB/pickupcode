@@ -34,7 +34,6 @@
     <a href="#為什麼選擇取件碼">方案對比</a> ·
     <a href="#核心功能">核心功能</a> ·
     <a href="#安裝與更新">安裝與更新</a> ·
-    <a href="#常見問題">常見問題</a> ·
     <a href="#開發與貢獻">開發與貢獻</a> ·
     <a href="#致謝">致謝</a> ·
     <a href="#star-history">Star History</a>
@@ -180,28 +179,7 @@
 - **系統需求**：Android 10（API 29）及以上。
 
 > [!TIP]
-> **Android 15+ 側載授權提示**：首次授予簡訊或通知權限時，系統可能會提示「受限制的設定」。前往系統「應用程式資訊」右上角點擊「**允許受限制的設定**」即可，App 內建了分步引導。
-
-## 常見問題
-
-### 標準版和 `lite` 輕量版怎麼選？可以互相覆蓋安裝嗎？
-
-- 日常只靠簡訊/App 通知收碼、在意安裝包體積，選 **約 4.7 MB `lite` 輕量版**即可。經常需要辨識物流截圖取件碼，選 **標準版**。
-- 兩版本均採用統一正式簽章與包名，**支援直接互相覆蓋安裝**，本機已保存的取件碼、歷史紀錄與快遞房規則資料不會遺失。
-
-### 給了簡訊權限還是讀不到簡訊怎麼辦？
-
-- **小米 / 澎湃 OS**：需額外前往系統「應用程式資訊 → 權限管理 → 其他權限 → 通知類簡訊」設為「始終允許」。
-- **5G 訊息 / 服務訊息（網路簡訊）**：部分無發件人號碼的網路簡訊不走傳統簡訊庫，可在系統簡訊設定中關閉「5G 訊息 / 服務訊息」，或在 App「設定 → 權限」開啟「通知讀取權限」與「監聽系統簡訊通知」作為補盲。
-
-### 有快遞簡訊沒辨識出來，或誤辨識驗證碼怎麼辦？
-
-- 可先在「設定 → 辨識與規則」自訂關鍵字或新增屏蔽詞，並用內建「模擬測試」驗證。
-- 若為常見驛站/快遞的新模板，歡迎去識別化後至 [Issues](https://github.com/MashiroJKB/pickupcode/issues) 提交範例，後續版本將內建適配。
-
-### 鎖定畫面或背景收到新簡訊時，小工具/即時通知沒有自動更新？
-
-- 部分客製系統預設會限制背景自啟與背景耗電。請於 App「設定 → 權限」依序開啟「**允許背景高耗電**」與「**允許自啟動**」，並在多工介面鎖定本應用。
+> **Android 15+ 側載授權提示**：首次授予簡訊或通知權限時，系統可能會提示「受限制的設定」。前往系統「應用程式資訊」右上角點擊「**允許受限制的設定**」即可，App 內建了分步引導。更多常見排查指南請直接在 App 內前往「**設定 → 常見問題**」搜尋查看。
 
 ## 開發與貢獻
 
@@ -231,6 +209,8 @@
 - [compose-wheel-picker](https://github.com/zj565061763/compose-wheel-picker)（MIT）提供滾輪選擇器元件
 - [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji)（MIT）提供元旦跨年主題星芒與煙花扁平向量素材來源
 - [miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）為同視窗彈窗與下拉互動動效提供設計參考
+- [android-snowfall](https://github.com/JetradarMobile/android-snowfall)（Apache-2.0）為冬日飄雪與春日花瓣景深飄落及漸隱動效提供實現思路參考
+- [Konfetti](https://github.com/DanielMartinus/Konfetti)（ISC）為春節遠景煙火阻尼擴散與粒子消散物理提供實現思路參考
 - [取件快碼 · takegai-fastcode](https://github.com/ranhou2/takegai-fastcode)（MIT）為多平台 DeepLink 路由整理與部分互動思路提供啟發
 - [Obtainium](https://github.com/ImranR98/Obtainium) 提供便利的開源應用自動更新支援
 - [@beibianyang886](https://github.com/beibianyang886) 開發開源 iOS 版 [取件通 · PickupCodes](https://github.com/beibianyang886/pickup-codes)

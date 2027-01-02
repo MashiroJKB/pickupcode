@@ -16,9 +16,12 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.github.mashirojkb.pickupcode.R
+import androidx.compose.ui.graphics.toArgb
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.PickupSortMode
 import io.github.mashirojkb.pickupcode.data.local.StationRule
+import io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeRegistry
+import io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeType
 import io.github.mashirojkb.pickupcode.ui.theme.buildAndroidAppleContinuousRectPath
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
 import kotlinx.coroutines.Dispatchers
@@ -56,37 +59,49 @@ object PickupShareHelper {
 
     internal fun resolveSharePalette(
         isDark: Boolean,
-        newYearThemeEnabled: Boolean = false
-    ): ShareImagePalette =
-        if (isDark) {
+        seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE
+    ): ShareImagePalette {
+        val seasonal = SeasonalThemeRegistry.paletteOf(seasonalThemeType)
+        return if (isDark) {
             ShareImagePalette(
-                backgroundColor = if (newYearThemeEnabled) 0xFF0D1322.toInt() else 0xFF000000.toInt(),
+                backgroundColor = seasonal?.darkBackground?.toArgb() ?: 0xFF000000.toInt(),
                 cardFillColor = 0xFF1C1C1E.toInt(),
                 cardBorderColor = 0x16FFFFFF,
                 titleColor = 0xFFFFFFFF.toInt(),
                 stationTitleColor = 0xFFFFFFFF.toInt(),
                 codeColor = 0xFFFFFFFF.toInt(),
                 remarkColor = 0xFF98989F.toInt(),
-                headerPillBgColor = if (newYearThemeEnabled) 0xFF2B2416.toInt() else 0xFF173054.toInt(),
-                headerPillTextColor = if (newYearThemeEnabled) 0xFFF0CA72.toInt() else 0xFFD6E8FF.toInt(),
+                headerPillBgColor = when (seasonalThemeType) {
+                    SeasonalThemeType.SPRING_FESTIVAL -> 0xFF331B1A.toInt()
+                    SeasonalThemeType.WINTER -> 0xFF152942.toInt()
+                    SeasonalThemeType.SPRING -> 0xFF2D1921.toInt()
+                    SeasonalThemeType.NONE -> 0xFF173054.toInt()
+                },
+                headerPillTextColor = seasonal?.darkNavAccent?.toArgb() ?: 0xFFD6E8FF.toInt(),
                 countPillBgColor = 0xFF2C2C2E.toInt(),
                 countPillTextColor = 0xFFD1D1D6.toInt()
             )
         } else {
             ShareImagePalette(
-                backgroundColor = if (newYearThemeEnabled) 0xFFF7F4EE.toInt() else 0xFFF2F2F7.toInt(),
+                backgroundColor = seasonal?.lightBackground?.toArgb() ?: 0xFFF2F2F7.toInt(),
                 cardFillColor = 0xFFFFFFFF.toInt(),
                 cardBorderColor = 0x0E1C1C1E,
                 titleColor = 0xFF1C1C1E.toInt(),
                 stationTitleColor = 0xFF1C1C1E.toInt(),
                 codeColor = 0xFF1C1C1E.toInt(),
                 remarkColor = 0xFF636366.toInt(),
-                headerPillBgColor = if (newYearThemeEnabled) 0xFFF5ECDA.toInt() else 0xFFE5F1FF.toInt(),
-                headerPillTextColor = if (newYearThemeEnabled) 0xFFA6761E.toInt() else 0xFF007AFF.toInt(),
+                headerPillBgColor = when (seasonalThemeType) {
+                    SeasonalThemeType.SPRING_FESTIVAL -> 0xFFFCE9E6.toInt()
+                    SeasonalThemeType.WINTER -> 0xFFE3EFFD.toInt()
+                    SeasonalThemeType.SPRING -> 0xFFFCE8EE.toInt()
+                    SeasonalThemeType.NONE -> 0xFFE5F1FF.toInt()
+                },
+                headerPillTextColor = seasonal?.lightNavAccent?.toArgb() ?: 0xFF007AFF.toInt(),
                 countPillBgColor = 0xFFF2F2F7.toInt(),
                 countPillTextColor = 0xFF48484A.toInt()
             )
         }
+    }
 
     fun groupItemsForShare(
         items: List<PickupItemEntity>,
@@ -94,7 +109,7 @@ object PickupShareHelper {
         sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
         isSubLocationEnabledForStation: (Int) -> Boolean = { false },
         customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList(),
-        prioritizeSubLocationSort: Boolean? = null
+        prioritizeSubLocationSort: Boolean = true
     ): List<ShareStationGroup> {
         val rulesByNum = stationRules.associateBy { it.stationNumber }
         val orderMap = stationRules.mapIndexed { index, rule -> rule.stationNumber to index }.toMap()
@@ -123,7 +138,7 @@ object PickupShareHelper {
                     stationDisplayName = displayName,
                     stationKeywords = keywords,
                     customRules = customSubLocationRules,
-                    prioritizeSubLocation = prioritizeSubLocationSort ?: showSubLoc
+                    prioritizeSubLocation = prioritizeSubLocationSort
                 )
                 val subLocMap = if (showSubLoc) {
                     sortedItems.associate { item ->
@@ -164,10 +179,10 @@ object PickupShareHelper {
         stationRules: List<StationRule>,
         includeRemarks: Boolean,
         sortMode: PickupSortMode = PickupSortMode.NAME_ASC,
-        newYearThemeEnabled: Boolean = false,
+        seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE,
         isSubLocationEnabledForStation: (Int) -> Boolean = { false },
         customSubLocationRules: List<io.github.mashirojkb.pickupcode.data.parser.CustomSubLocationRule> = emptyList(),
-        prioritizeSubLocationSort: Boolean = false
+        prioritizeSubLocationSort: Boolean = true
     ): Boolean = withContext(Dispatchers.IO) {
         val groups = groupItemsForShare(
             items = items,
@@ -188,11 +203,6 @@ object PickupShareHelper {
         val uiModeNight = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val isDark = uiModeNight == Configuration.UI_MODE_NIGHT_YES
         val appLanguage = AppLocalizer.getCachedLanguage(context)
-        val sparklesDrawable = if (newYearThemeEnabled) {
-            ContextCompat.getDrawable(context, R.drawable.ic_new_year_sparkles)
-        } else {
-            null
-        }
 
         val uri = try {
             val bitmap = renderShareBitmap(
@@ -200,8 +210,7 @@ object PickupShareHelper {
                 includeRemarks = includeRemarks,
                 screenWidthDp = screenWidthDp,
                 isDark = isDark,
-                newYearThemeEnabled = newYearThemeEnabled,
-                sparklesDrawable = sparklesDrawable,
+                seasonalThemeType = seasonalThemeType,
                 appLanguage = appLanguage
             )
             try {
@@ -255,20 +264,14 @@ object PickupShareHelper {
         includeRemarks: Boolean,
         screenWidthDp: Float = 360f,
         isDark: Boolean = false,
-        newYearThemeEnabled: Boolean = false,
-        sparklesDrawable: Drawable? = null,
+        seasonalThemeType: SeasonalThemeType = SeasonalThemeType.NONE,
         appLanguage: AppLanguage = AppLanguage.ZH_CN
     ): Bitmap {
-        // 严格对齐主界面 Apple iOS 26 Inset Grouped 视觉语言（浅/深色自动跟随系统）：
-        // - 纯净系统分组背景（#F2F2F7 / #000000；元旦跨年主题下为香槟暖白 #F7F4EE / 午夜星蓝 #0D1322）；
-        // - 纯净分组外卡（#FFFFFF / #1C1C1E，22dp 连续超椭圆圆角 + 0.6dp 发丝描边）；
-        // - 左侧 4dp×18dp 快递房识别色标 + 粗体站名 + 右侧中性件数胶囊；
-        // - 卡片内无双层套盒、无灰色分隔条，直接以舒适留白排布特粗等宽取件码与备注。
-        val palette = resolveSharePalette(isDark = isDark, newYearThemeEnabled = newYearThemeEnabled)
+        val palette = resolveSharePalette(isDark = isDark, seasonalThemeType = seasonalThemeType)
         val width = 1080
         val dp = resolveShareDpScale(width, screenWidthDp)
         val outerPad = 16f * dp
-        val topExtraPad = if (newYearThemeEnabled && sparklesDrawable != null) 6f * dp else 0f
+        val topExtraPad = 0f
         val cardWidth = width - outerPad * 2f
         val headerHeight = 40f * dp
         val headerGap = 14f * dp
@@ -320,24 +323,6 @@ object PickupShareHelper {
         val titleBaseY = titleCenterY - (titlePaint.descent() + titlePaint.ascent()) / 2f
         val titleText = AppLocalizer.translate("待取快递清单", appLanguage)
         canvas.drawText(titleText, headerLeft, titleBaseY, titlePaint)
-
-        // 元旦跨年主题彩蛋：在顶部标题文字左上角点缀同款迷你金色星芒（克制不遮挡文字主体，兼容浅/深色长图）
-        if (newYearThemeEnabled && sparklesDrawable != null) {
-            val sparkleSizePx = (19f * dp).toInt().coerceAtLeast(14)
-            val titleTopY = titleBaseY + titlePaint.ascent()
-            val sparkleLeft = (headerLeft - 7f * dp).toInt()
-            val sparkleTop = (titleTopY - 8f * dp).toInt()
-            canvas.save()
-            canvas.rotate(-10f, sparkleLeft + sparkleSizePx * 0.5f, sparkleTop + sparkleSizePx * 0.5f)
-            sparklesDrawable.setBounds(
-                sparkleLeft,
-                sparkleTop,
-                sparkleLeft + sparkleSizePx,
-                sparkleTop + sparkleSizePx
-            )
-            sparklesDrawable.draw(canvas)
-            canvas.restore()
-        }
 
         val countLabel = AppLocalizer.translate("共 $totalCount 件", appLanguage)
         val countTextW = pillTextPaint.measureText(countLabel)

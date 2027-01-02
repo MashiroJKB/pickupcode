@@ -64,19 +64,18 @@ import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.NotificationHistoryRecord
 import io.github.mashirojkb.pickupcode.data.local.NotificationHistoryStore
 import io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
+import io.github.mashirojkb.pickupcode.ui.components.AppleSearchBar
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSegmentedControl
 import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.settingsRowClick
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleContinuousCornerShape
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
-import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
+import io.github.mashirojkb.pickupcode.ui.theme.SettingsBadgePalette
+import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
+import io.github.mashirojkb.pickupcode.ui.theme.groupedVirtualCardRow
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import kotlinx.coroutines.Dispatchers
@@ -103,141 +102,46 @@ private object NotificationAppIconCache {
 }
 
 /**
- * 轻量分组虚拟化列表行背景：与 `liquidGlass(AppleCorners.SettingsCard)` 同源配色，
- * 供 `LazyColumn.itemsIndexed` 逐行拼接连续首/中/末圆角卡片，零离屏重组且无阴影动画开销。
- */
-@Composable
-internal fun Modifier.groupedVirtualCardRow(
-    isFirst: Boolean,
-    isLast: Boolean,
-    cornerRadius: Dp = AppleCorners.SettingsCard
-): Modifier {
-    val isDark = isSystemInDarkTheme()
-    val fill = if (isDark) Color(0xFF1C1C1E) else Color.White
-    val borderColor = if (isDark) {
-        Color.White.copy(alpha = 0.085f)
-    } else {
-        Color(0xFF1C1C1E).copy(alpha = 0.055f)
-    }
-    return this.drawBehind {
-        val w = size.width
-        val h = size.height
-        val r = cornerRadius.toPx().coerceAtMost(minOf(w, h) * 0.5f)
-        val topR = if (isFirst) r else 0f
-        val botR = if (isLast) r else 0f
-        val strokePx = 0.6.dp.toPx()
-        val half = strokePx * 0.5f
-
-        val fillPath = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    left = 0f,
-                    top = 0f,
-                    right = w,
-                    bottom = h,
-                    topLeftCornerRadius = CornerRadius(topR, topR),
-                    topRightCornerRadius = CornerRadius(topR, topR),
-                    bottomRightCornerRadius = CornerRadius(botR, botR),
-                    bottomLeftCornerRadius = CornerRadius(botR, botR)
-                )
-            )
-        }
-        drawPath(fillPath, color = fill)
-
-        // 仅在必要边界绘制发丝边线，保持拼接卡片浑然一体
-        if (isFirst && isLast) {
-            val borderPath = Path().apply {
-                addRoundRect(
-                    RoundRect(
-                        left = half,
-                        top = half,
-                        right = w - half,
-                        bottom = h - half,
-                        topLeftCornerRadius = CornerRadius((topR - half).coerceAtLeast(0f)),
-                        topRightCornerRadius = CornerRadius((topR - half).coerceAtLeast(0f)),
-                        bottomRightCornerRadius = CornerRadius((botR - half).coerceAtLeast(0f)),
-                        bottomLeftCornerRadius = CornerRadius((botR - half).coerceAtLeast(0f))
-                    )
-                )
-            }
-            drawPath(borderPath, color = borderColor, style = Stroke(width = strokePx))
-        } else {
-            drawLine(
-                color = borderColor,
-                start = Offset(half, if (isFirst) topR else 0f),
-                end = Offset(half, if (isLast) h - botR else h),
-                strokeWidth = strokePx
-            )
-            drawLine(
-                color = borderColor,
-                start = Offset(w - half, if (isFirst) topR else 0f),
-                end = Offset(w - half, if (isLast) h - botR else h),
-                strokeWidth = strokePx
-            )
-            if (isFirst) {
-                drawLine(
-                    color = borderColor,
-                    start = Offset(topR, half),
-                    end = Offset(w - topR, half),
-                    strokeWidth = strokePx
-                )
-            }
-            if (isLast) {
-                drawLine(
-                    color = borderColor,
-                    start = Offset(botR, h - half),
-                    end = Offset(w - botR, h - half),
-                    strokeWidth = strokePx
-                )
-            }
-        }
-    }
-}
-
-/**
- * 监听应用管理页：
+ * 监听应用页：
  * - 真正使用 LazyColumn.itemsIndexed 虚拟化渲染，滚动 200+ 应用零掉帧；
  * - 首屏仅拉取应用名称与包名秒开，图标按可视项异步懒加载并缓存于固定容量 LruCache(80)；
- * - 合并展示无桌面图标的通知来源以及残留于排除/白名单中的已卸载包名（支持一键移除）；
- * - 零敏感权限：仅通过标准 LAUNCHER <queries> + 已配置/历史包名按包查询，不声明 QUERY_ALL_PACKAGES。
+ * - 全部系统短信 App（含 5G 消息）与常见快递/电商 App 统一纳入常见置顶分组；
+ * - 合并展示无桌面图标的通知来源以及残留于排除/白名单中的已卸载包名（跨模式一键彻底移除）。
  */
 @Composable
 fun NotificationAppsSettingsScreen(
     settings: AppSettings,
     onSelectListenAllApps: (Boolean) -> Unit,
     onTogglePackageEnabled: (packageName: String, enabled: Boolean) -> Unit,
+    onRemoveResidualPackage: (packageName: String) -> Unit = { pkg ->
+        onTogglePackageEnabled(pkg, settings.notificationListenAllApps)
+    },
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-    val searchBg = if (isDark) Color(0xFF1C1C1E) else Color.White
-    val searchBorder = if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
+    val blueAccent = SettingsBadgePalette.blue(isDark)
+    val commonPackages = remember(context) {
+        PickupNotificationListenerService.resolveCommonPackages(context)
+    }
 
     val historyRecords by NotificationHistoryStore.recordsFlow.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
     var appEntries by remember { mutableStateOf<List<MonitoredAppEntry>>(emptyList()) }
 
-    val extraReferencedPackages = remember(
+    LaunchedEffect(
         settings.excludedNotificationPackages,
         settings.includedNotificationPackages,
         historyRecords
     ) {
-        buildSet {
-            addAll(settings.excludedNotificationPackages)
-            addAll(settings.includedNotificationPackages)
-            historyRecords.forEach { add(it.packageName) }
-        }
-    }
-
-    LaunchedEffect(extraReferencedPackages) {
         if (appEntries.isEmpty()) isLoading = true
         appEntries = withContext(Dispatchers.IO) {
             loadMonitoredAppEntries(
                 context = context,
+                commonPackages = commonPackages,
                 excludedPackages = settings.excludedNotificationPackages,
                 includedPackages = settings.includedNotificationPackages,
                 historyRecords = historyRecords
@@ -260,18 +164,19 @@ fun NotificationAppsSettingsScreen(
     val modeSelectedIndex = remember(
         settings.notificationListenAllApps,
         settings.excludedNotificationPackages,
-        settings.includedNotificationPackages
+        settings.includedNotificationPackages,
+        commonPackages
     ) {
         when {
             settings.notificationListenAllApps && settings.excludedNotificationPackages.isEmpty() -> 0
             !settings.notificationListenAllApps &&
-                settings.includedNotificationPackages == PickupNotificationListenerService.ALLOWED_PACKAGES -> 1
+                settings.includedNotificationPackages == commonPackages -> 1
             else -> -1
         }
     }
 
     SettingsSubPageScaffold(
-        title = "监听应用管理",
+        title = "监听应用",
         onBack = onBack,
         modifier = modifier
     ) { contentPadding ->
@@ -286,7 +191,7 @@ fun NotificationAppsSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(AppleCorners.SettingsRowPadding)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AppleSettingsIconBadge(
@@ -303,7 +208,7 @@ fun NotificationAppsSettingsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    val scopeOptions = remember { listOf("全部应用", "仅常见快递电商") }
+                    val scopeOptions = remember { listOf("全部应用", "仅常见") }
                     LiquidSegmentedControl(
                         options = scopeOptions,
                         selectedIndex = modeSelectedIndex,
@@ -317,57 +222,14 @@ fun NotificationAppsSettingsScreen(
                 }
             }
 
-            // 2. 搜索栏
+            // 2. 公共搜索栏
             item(key = "notif_apps_search") {
                 Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(searchBg, AppleCorners.InnerCardShape)
-                        .border(width = 0.6.dp, color = searchBorder, shape = AppleCorners.InnerCardShape)
-                        .clip(AppleCorners.InnerCardShape)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = "搜索应用名称",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                maxLines = 1
-                            )
-                        }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            cursorBrush = SolidColor(blueAccent),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (searchQuery.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = AppIcons.Close,
-                            contentDescription = "清空搜索",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .appleBounceClick(pressedScale = 0.88f) { searchQuery = "" }
-                        )
-                    }
-                }
+                AppleSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "搜索应用名称或包名"
+                )
             }
 
             if (isLoading) {
@@ -464,8 +326,7 @@ fun NotificationAppsSettingsScreen(
                             isLast = idx == uninstalledApps.lastIndex,
                             onRemove = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                // 传回默认态以从 excluded/included 集合中移除该残留包名
-                                onTogglePackageEnabled(app.packageName, settings.notificationListenAllApps)
+                                onRemoveResidualPackage(app.packageName)
                             }
                         )
                     }
@@ -485,9 +346,9 @@ private fun NotificationAppSwitchRow(
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
-    val fallbackBg = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA)
-    val iconShape = remember { AppleContinuousCornerShape(30.dp * 0.2237f) }
-    val iconBorder = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
+    val fallbackBg = SettingsBadgePalette.neutralSurface(isDark)
+    val iconShape = AppleCorners.SettingsIconShape
+    val iconBorder = SettingsBadgePalette.subtleBorder(isDark)
 
     // 仅对当前可视项异步解码应用图标，并命中固定容量 LruCache(80)
     val loadedIcon by produceState<ImageBitmap?>(
@@ -516,7 +377,7 @@ private fun NotificationAppSwitchRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .settingsRowClick { onCheckedChange(!checked) }
-                .padding(horizontal = 16.dp, vertical = 11.dp)
+                .padding(AppleCorners.SettingsRowPadding)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -526,7 +387,7 @@ private fun NotificationAppSwitchRow(
                 if (iconBitmap != null) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(AppleCorners.SettingsIconSize)
                             .border(width = 0.5.dp, color = iconBorder, shape = iconShape)
                     ) {
                         Image(
@@ -535,15 +396,15 @@ private fun NotificationAppSwitchRow(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clipAppleIconSquircle()
+                                .clipAppleContinuous(AppleCorners.SettingsIconCorner)
                         )
                     }
                 } else {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(30.dp)
-                            .clipAppleIconSquircle()
+                            .size(AppleCorners.SettingsIconSize)
+                            .clipAppleContinuous(AppleCorners.SettingsIconCorner)
                             .background(fallbackBg)
                     ) {
                         Icon(
@@ -571,7 +432,10 @@ private fun NotificationAppSwitchRow(
             )
         }
         if (!isLast) {
-            AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+            AppleInsetDivider(
+                startIndent = AppleCorners.SettingsDividerIndent,
+                endIndent = AppleCorners.SettingsRowPadding
+            )
         }
     }
 }
@@ -584,9 +448,9 @@ private fun UninstalledAppRow(
     onRemove: () -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val fallbackBg = if (isDark) Color(0xFF3A3A3C) else Color(0xFFE5E5EA)
-    val redAccent = if (isDark) AppleRedDark else AppleRedLight
-    val tagBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF1C1C1E).copy(alpha = 0.06f)
+    val fallbackBg = SettingsBadgePalette.neutralSurface(isDark)
+    val redAccent = SettingsBadgePalette.red(isDark)
+    val tagBg = SettingsBadgePalette.pillSurface(isDark)
 
     Column(
         modifier = Modifier
@@ -598,7 +462,7 @@ private fun UninstalledAppRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 11.dp)
+                .padding(AppleCorners.SettingsRowPadding)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -607,8 +471,8 @@ private fun UninstalledAppRow(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(30.dp)
-                        .clipAppleIconSquircle()
+                        .size(AppleCorners.SettingsIconSize)
+                        .clipAppleContinuous(AppleCorners.SettingsIconCorner)
                         .background(fallbackBg)
                 ) {
                     Icon(
@@ -674,13 +538,17 @@ private fun UninstalledAppRow(
             }
         }
         if (!isLast) {
-            AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+            AppleInsetDivider(
+                startIndent = AppleCorners.SettingsDividerIndent,
+                endIndent = AppleCorners.SettingsRowPadding
+            )
         }
     }
 }
 
 private fun loadMonitoredAppEntries(
     context: Context,
+    commonPackages: Set<String>,
     excludedPackages: Set<String>,
     includedPackages: Set<String>,
     historyRecords: List<NotificationHistoryRecord>
@@ -694,11 +562,10 @@ private fun loadMonitoredAppEntries(
     val seen = linkedMapOf<String, MonitoredAppEntry>()
     val collator = Collator.getInstance(Locale.CHINA)
 
-    // 1. 桌面可启动应用（仅加载包名与标签，零图标位图解码，确保列表秒开）
+    // 1. 桌面可启动应用（含全部系统短信 App 与 5G 消息通道，首屏零图标解码）
     for (info in resolveList) {
         val pkg = info.activityInfo?.packageName?.trim().orEmpty()
         if (pkg.isEmpty() || pkg == selfPkg) continue
-        if (pkg in PickupNotificationListenerService.SMS_APP_PACKAGES) continue
         if (pkg in seen) continue
         val label = runCatching { info.loadLabel(pm)?.toString()?.trim().orEmpty() }
             .getOrDefault("")
@@ -706,15 +573,16 @@ private fun loadMonitoredAppEntries(
         seen[pkg] = MonitoredAppEntry(
             packageName = pkg,
             label = label,
-            isCommonExpress = pkg in PickupNotificationListenerService.ALLOWED_PACKAGES,
+            isCommonExpress = pkg in commonPackages,
             isUninstalled = false
         )
     }
 
-    // 2. 合并无桌面图标的通知来源（历史记录中出现过的系统/后台应用）以及已配置但未在桌面显示的包名（含已卸载残留）
+    // 2. 合并无桌面图标的通知来源（含系统短信/历史来源）以及已配置但未在桌面显示的包名（含已卸载残留）
     val historyLabels = historyRecords.associate { it.packageName to it.appLabel }
-    val customIncludedExtras = includedPackages - PickupNotificationListenerService.ALLOWED_PACKAGES
+    val customIncludedExtras = includedPackages - commonPackages
     val candidateExtras = linkedSetOf<String>().apply {
+        addAll(commonPackages)
         addAll(excludedPackages)
         addAll(customIncludedExtras)
         historyRecords.forEach { add(it.packageName) }
@@ -722,7 +590,6 @@ private fun loadMonitoredAppEntries(
     for (rawPkg in candidateExtras) {
         val pkg = rawPkg.trim()
         if (pkg.isEmpty() || pkg == selfPkg || pkg in seen) continue
-        if (pkg in PickupNotificationListenerService.SMS_APP_PACKAGES) continue
         val appInfo = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
         if (appInfo != null) {
             val label = runCatching { pm.getApplicationLabel(appInfo)?.toString()?.trim().orEmpty() }
@@ -731,11 +598,11 @@ private fun loadMonitoredAppEntries(
             seen[pkg] = MonitoredAppEntry(
                 packageName = pkg,
                 label = label,
-                isCommonExpress = pkg in PickupNotificationListenerService.ALLOWED_PACKAGES,
+                isCommonExpress = pkg in commonPackages,
                 isUninstalled = false
             )
         } else if (pkg in excludedPackages || pkg in customIncludedExtras) {
-            // 仅把实际留在排除/自定义白名单里的已卸载包名展示出来，支持用户一键移除
+            // 仅把实际留在排除/自定义白名单里的已卸载包名展示出来，支持跨模式一键彻底移除
             val fallbackLabel = historyLabels[pkg].orEmpty().ifBlank { pkg }
             seen[pkg] = MonitoredAppEntry(
                 packageName = pkg,

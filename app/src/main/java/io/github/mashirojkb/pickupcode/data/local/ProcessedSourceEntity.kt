@@ -62,12 +62,17 @@ data class ProcessedSourceEntity(
         fun computeParcelSourceFingerprint(
             rawMessage: String,
             createdAt: Long,
-            originalCode: String
+            originalCode: String,
+            segmentDiscriminator: String = ""
         ): String {
             val cleanRaw = SubLocationExtractor.stripManualSubLocationTag(rawMessage).trim()
             val normCode = normalizeCode(originalCode)
             if (cleanRaw.isEmpty() || normCode.isEmpty() || createdAt <= 0L) return ""
-            return sha256Hex32("parcel|v1|$createdAt|$normCode|$cleanRaw")
+            val cleanDisc = segmentDiscriminator.trim()
+            if (cleanDisc.isEmpty()) {
+                return sha256Hex32("parcel|v1|$createdAt|$normCode|$cleanRaw")
+            }
+            return sha256Hex32("parcel|v2|$createdAt|$normCode|$cleanDisc|$cleanRaw")
         }
 
         fun computeDoneSignalFingerprint(

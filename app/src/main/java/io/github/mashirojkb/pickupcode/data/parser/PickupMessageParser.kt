@@ -13,16 +13,9 @@ data class ParsedPickupResult(
     val productName: String,
     val rawMessage: String,
     val isOverdueReminder: Boolean = false,
-    val courierName: String = ""
-)
-
-/**
- * 已取 / 已签收通知核销信号（供可选「收到已取通知自动核销」使用）
- */
-data class PickedUpDoneSignal(
-    val codes: List<String>,
-    val stationNumber: Int,
-    val matchedDoneKeyword: String
+    val courierName: String = "",
+    val segmentText: String = "",
+    val segmentDiscriminator: String = ""
 )
 
 /**
@@ -476,47 +469,23 @@ object PickupMessageParser {
             val explicitProduct = extractProductName(line)
 
             for (code in lineCodes) {
+                val key = "${code.uppercase()}|$finalStation"
                 results.putIfAbsent(
-                    code,
+                    key,
                     ParsedPickupResult(
                         code = code,
                         stationNumber = finalStation,
                         stationRawName = finalStationRaw,
                         productName = explicitProduct,
-                        rawMessage = text
+                        rawMessage = text,
+                        segmentText = line
                     )
                 )
             }
         }
-        return results.values.toList()
+        return attachSameCodeSegmentDiscriminators(results.values.toList())
     }
 
-    /**
-     * 检测「已取 / 已签收 / 取件成功」通知信号（供可选「收到已取通知自动核销」开关使用）
-     */
-    fun parsePickedUpDoneSignal(
-        rawText: String,
-        stationRules: List<StationRule>,
-        excludedCodeTokens: List<String> = emptyList()
-    ): PickedUpDoneSignal? {
-        val text = rawText.trim()
-        if (text.length < 6) return null
-        val doneHit = EXCLUDE_DONE_KEYWORDS.firstOrNull { text.contains(it, ignoreCase = true) }
-            ?: return null
-        // 必须包含快递/包裹/取件/驿站语境，避免无关“已签收合同”误核销
-        if (STRONG_PICKUP_KEYWORDS.none { text.contains(it, ignoreCase = true) } && !text.contains("包裹") && !text.contains("快件")) {
-            return null
-        }
-        val combinedExclusions = buildEffectiveExclusions(stationRules, excludedCodeTokens)
-        val codes = extractPickupCodes(text, combinedExclusions)
-        val (stationNum, _) = matchStation(text, stationRules)
-        if (codes.isEmpty() && stationNum <= 0) return null
-        return PickedUpDoneSignal(
-            codes = codes,
-            stationNumber = stationNum,
-            matchedDoneKeyword = doneHit
-        )
-    }
 
     /**
      * 面向 App 物流截图的专用多包裹解析器（支持可选归一化 Y 坐标行列表）：
@@ -703,34 +672,49 @@ object PickupMessageParser {
                 if (stationNum == 0 && isAnonymousTailParcel && windowCourierName.isNotBlank()) windowCourierName else ""
             }
 
+            val windowSegmentText = windowLines.joinToString("\n").ifBlank { activeLines[lineIdx] }
             for (code in lineCodes[lineIdx]) {
                 val codeKey = code.uppercase()
-                val existing = resultsByCode[codeKey]
+                val existingSameCode = resultsByCode[codeKey]
+                val effectiveKey = if (
+                    existingSameCode != null &&
+                    existingSameCode.stationNumber > 0 &&
+                    stationNum > 0 &&
+                    existingSameCode.stationNumber != stationNum
+                ) {
+                    "$codeKey|$stationNum"
+                } else {
+                    codeKey
+                }
+                val existing = resultsByCode[effectiveKey]
                 if (existing == null) {
-                    resultsByCode[codeKey] = ParsedPickupResult(
+                    resultsByCode[effectiveKey] = ParsedPickupResult(
                         code = code,
                         stationNumber = stationNum,
                         stationRawName = stationRaw,
                         productName = packageProduct,
                         rawMessage = cleanedFullText,
-                        courierName = windowCourierName
+                        courierName = windowCourierName,
+                        segmentText = windowSegmentText
                     )
                 } else {
                     val bestStationNum = if (existing.stationNumber > 0) existing.stationNumber else stationNum
                     val bestStationRaw = if (existing.stationNumber > 0) existing.stationRawName else stationRaw
                     val bestProduct = existing.productName.ifBlank { packageProduct }
                     val bestCourier = existing.courierName.ifBlank { windowCourierName }
-                    resultsByCode[codeKey] = existing.copy(
+                    val bestSegment = existing.segmentText.ifBlank { windowSegmentText }
+                    resultsByCode[effectiveKey] = existing.copy(
                         stationNumber = bestStationNum,
                         stationRawName = bestStationRaw,
                         productName = bestProduct,
-                        courierName = bestCourier
+                        courierName = bestCourier,
+                        segmentText = bestSegment
                     )
                 }
             }
         }
 
-        return resultsByCode.values.toList()
+        return attachSameCodeSegmentDiscriminators(resultsByCode.values.toList())
     }
 
     /**
@@ -1494,13 +1478,42 @@ object PickupMessageParser {
                             stationRawName = finalStRaw,
                             productName = segProd,
                             rawMessage = fullText,
-                            isOverdueReminder = isOverdueReminder
+                            isOverdueReminder = isOverdueReminder,
+                            segmentText = seg
                         )
                     )
                 }
             }
         }
-        return out.takeIf { it.isNotEmpty() }
+        return attachSameCodeSegmentDiscriminators(out).takeIf { it.isNotEmpty() }
+    }
+
+    private val SEGMENT_WS_REGEX = Regex("""\s+""")
+
+    private fun attachSameCodeSegmentDiscriminators(
+        items: List<ParsedPickupResult>
+    ): List<ParsedPickupResult> {
+        if (items.size < 2) return items
+        val codeCounts = items.groupingBy { it.code.trim().uppercase() }.eachCount()
+        if (codeCounts.values.none { it > 1 }) return items
+        val seenNormSegCounts = HashMap<String, Int>()
+        return items.map { item ->
+            val normCode = item.code.trim().uppercase()
+            if ((codeCounts[normCode] ?: 0) <= 1) {
+                item
+            } else {
+                val normSeg = normalizeFullWidthCodeChars(item.segmentText.ifBlank { item.stationRawName })
+                    .trim()
+                    .replace(SEGMENT_WS_REGEX, " ")
+                    .lowercase()
+                val baseDisc = normSeg.ifEmpty { "seg" }
+                val dupKey = "$normCode|$baseDisc"
+                val occurrence = seenNormSegCounts.getOrDefault(dupKey, 0)
+                seenNormSegCounts[dupKey] = occurrence + 1
+                val disc = if (occurrence == 0) baseDisc else "$baseDisc#$occurrence"
+                item.copy(segmentDiscriminator = disc)
+            }
+        }
     }
 
     private fun buildEffectiveExclusions(
@@ -1709,8 +1722,12 @@ object PickupMessageParser {
     private val MANUAL_PASTE_LANDLINE_REGEX = Regex("""(?<!\d)(?:0\d{2,3}-?\d{7,8}|[48]00-?\d{3}-?\d{4})(?!\d)""")
     private val MANUAL_PASTE_HYPHEN_ADDRESS_REGEX = Regex("""(?<![A-Za-z0-9-])\d{1,4}(?:-\d{1,4}){1,2}\s*(?:室|号室|号房|户|单元|栋|幢|号楼|楼|层|号门|号铺|号院)""")
     private val MANUAL_PASTE_ENGLISH_WORD_REGEX = Regex("""\b[A-Za-z]{2,}\b""")
+    private val MANUAL_PASTE_CJK_REGEX = Regex("""[\u4E00-\u9FFF]""")
 
     private fun canRunLooseTokenFallback(sanitizedLine: String): Boolean {
+        if (MANUAL_PASTE_CJK_REGEX.containsMatchIn(sanitizedLine)) {
+            return false
+        }
         val englishWords = MANUAL_PASTE_ENGLISH_WORD_REGEX.findAll(sanitizedLine)
             .map { it.value }
             .filterNot { token ->
@@ -1721,7 +1738,11 @@ object PickupMessageParser {
         if (englishWords.size >= 2) {
             return false
         }
-        return true
+        val tokens = sanitizedLine.split(MULTI_CODE_SPLIT_REGEX)
+            .map { cleanCodeToken(it) }
+            .filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return false
+        return tokens.all { isValidManualLooseToken(it) }
     }
 
     private fun sanitizeNoiseForManualPaste(

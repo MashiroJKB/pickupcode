@@ -103,16 +103,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager
+import io.github.mashirojkb.pickupcode.data.local.PendingPurchaseItem
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.SettingsDataStore
 import io.github.mashirojkb.pickupcode.service.PickupLiveUpdateManager
 import io.github.mashirojkb.pickupcode.service.PickupNotificationListenerService
 import io.github.mashirojkb.pickupcode.service.StationClosingReminderManager
 import io.github.mashirojkb.pickupcode.ui.PickupViewModel
+import io.github.mashirojkb.pickupcode.ui.components.AddOrEditPendingPurchaseDialog
 import io.github.mashirojkb.pickupcode.ui.components.AppTab
 import io.github.mashirojkb.pickupcode.ui.components.HomeBottomFloatingBar
 import io.github.mashirojkb.pickupcode.ui.components.IdentityCodeType
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
+import io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeRegistry
 import io.github.mashirojkb.pickupcode.ui.components.TaobaoDeepLinkLauncher
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHost
 import io.github.mashirojkb.pickupcode.ui.home.DialogOverlayHostState
@@ -129,7 +132,6 @@ import io.github.mashirojkb.pickupcode.ui.home.dialogs.RawMessageDetailDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.ScreenshotStationAssignDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.SharePickupMethodDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsOnboardingPermissionDialog
-import io.github.mashirojkb.pickupcode.ui.home.dialogs.SmsTroubleshootDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.StationCountSetupDialog
 import io.github.mashirojkb.pickupcode.ui.home.dialogs.WidgetOnboardingGuideDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.AddDesktopWidgetDialog
@@ -138,10 +140,13 @@ import io.github.mashirojkb.pickupcode.ui.settings.AboutUpdateScreen
 import io.github.mashirojkb.pickupcode.ui.settings.AppIconPickerScreen
 import io.github.mashirojkb.pickupcode.ui.settings.AppearanceSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.DataBackupScreen
+import io.github.mashirojkb.pickupcode.ui.settings.FaqActionType
+import io.github.mashirojkb.pickupcode.ui.settings.FaqSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.NotificationAppsSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.NotificationHistoryScreen
 import io.github.mashirojkb.pickupcode.ui.settings.NotificationsSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.PermissionsSettingsScreen
+import io.github.mashirojkb.pickupcode.ui.settings.RecognitionSourcesSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.RulesSettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsScreen
 import io.github.mashirojkb.pickupcode.ui.settings.SettingsSubPage
@@ -191,6 +196,7 @@ class MainActivity : ComponentActivity() {
     private var shortcutActionPending by mutableStateOf<String?>(null)
     private var shortcutPlatformPending by mutableStateOf<String?>(null)
     private var shortcutSignal by mutableIntStateOf(0)
+    private var windowFocusSignal by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -239,6 +245,7 @@ class MainActivity : ComponentActivity() {
                     shortcutAction = shortcutActionPending,
                     shortcutPlatformType = shortcutPlatformPending,
                     shortcutSignal = shortcutSignal,
+                    windowFocusSignal = windowFocusSignal,
                     onConsumeShortcut = {
                         shortcutActionPending = null
                         shortcutPlatformPending = null
@@ -339,6 +346,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             enableHighRefreshRate()
+            windowFocusSignal++
         }
     }
 
@@ -403,6 +411,7 @@ fun PickupMainApp(
     shortcutAction: String? = null,
     shortcutPlatformType: String? = null,
     shortcutSignal: Int = 0,
+    windowFocusSignal: Int = 0,
     onConsumeShortcut: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -527,7 +536,34 @@ fun PickupMainApp(
     if (activeSettingsSubPage != null) {
         lastRenderedSettingsSubPage = activeSettingsSubPage
     }
-    var showSmsTroubleshootDialog by remember { mutableStateOf(false) }
+    var pendingRuleSimulatorOpen by remember { mutableStateOf(false) }
+    var pendingRuleQrExportOpen by remember { mutableStateOf(false) }
+    var pendingExcludedTokensOpen by remember { mutableStateOf(false) }
+    var pendingHistorySmsScanOpen by remember { mutableStateOf(false) }
+    var showAddPendingPurchaseDialog by remember { mutableStateOf(false) }
+    var editingPendingPurchase by remember { mutableStateOf<PendingPurchaseItem?>(null) }
+
+    val activeSeasonalTheme = remember(settings.seasonalThemePreference, windowFocusSignal) {
+        SeasonalThemeRegistry.resolveEffectiveTheme(settings.seasonalThemePreference)
+    }
+
+    // 6.2 打开/切回应用获焦时自动读取剪贴板（仅走严格识别引擎，非快递文本彻底静默，同内容 SHA-256 防重）
+    LaunchedEffect(windowFocusSignal, settings.autoReadClipboardOnLaunch, isSettingsLoaded) {
+        if (!isSettingsLoaded || !settings.autoReadClipboardOnLaunch || windowFocusSignal <= 0) {
+            return@LaunchedEffect
+        }
+        val clipboardManager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            as? android.content.ClipboardManager ?: return@LaunchedEffect
+        val clip = runCatching { clipboardManager.primaryClip }.getOrNull() ?: return@LaunchedEffect
+        if (clip.itemCount <= 0) return@LaunchedEffect
+        val clipText = runCatching { clip.getItemAt(0)?.coerceToText(context)?.toString() }
+            .getOrNull()
+            ?.trim()
+            .orEmpty()
+        if (clipText.isNotEmpty()) {
+            viewModel.tryAutoIngestClipboardText(clipText)
+        }
+    }
 
     val appVersionName = remember(context) {
         runCatching {
@@ -540,8 +576,8 @@ fun PickupMainApp(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName.orEmpty().ifBlank { "4.0.16" }
-        }.getOrDefault("4.0.16")
+            info.versionName.orEmpty().ifBlank { "4.1.0" }
+        }.getOrDefault("4.1.0")
     }
 
     LaunchedEffect(openHomeSignal) {
@@ -606,10 +642,20 @@ fun PickupMainApp(
         }
     }
     LaunchedEffect(activeSettingsSubPage, activeDetailPage) {
-        if (activeSettingsSubPage == SettingsSubPage.PERMISSIONS ||
+        if (activeSettingsSubPage == SettingsSubPage.RECOGNITION_SOURCES ||
             activeDetailPage == SettingsDetailPage.NOTIFICATION_HISTORY
         ) {
             viewModel.ensureNotificationHistoryLoaded(context)
+        }
+        if (activeSettingsSubPage != SettingsSubPage.STATION_MANAGEMENT) {
+            pendingRuleSimulatorOpen = false
+            pendingRuleQrExportOpen = false
+        }
+        if (activeSettingsSubPage != SettingsSubPage.RECOGNITION_SOURCES) {
+            pendingExcludedTokensOpen = false
+        }
+        if (activeSettingsSubPage != SettingsSubPage.DATA_BACKUP) {
+            pendingHistorySmsScanOpen = false
         }
     }
     var batchExitingItemIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -983,7 +1029,7 @@ fun PickupMainApp(
         if (openCustomRules) {
             viewModel.markWidgetOnboardingPrompted()
             navigateToTab(AppTab.SETTINGS)
-            activeSettingsSubPageName = SettingsSubPage.RULES.name
+            activeSettingsSubPageName = SettingsSubPage.STATION_MANAGEMENT.name
         } else if (!latestSettings.widgetOnboardingPrompted) {
             showWidgetOnboardingGuideDialog = true
         }
@@ -1543,7 +1589,7 @@ fun PickupMainApp(
                     drawLayer(backdropLayer)
                 }
         ) {
-            LiquidGlassBackdrop(newYearThemeEnabled = settings.newYearThemeEnabled) {
+            LiquidGlassBackdrop(seasonalThemeType = activeSeasonalTheme) {
                 val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val reducedMotion = rememberReducedMotionEnabled()
@@ -1667,7 +1713,9 @@ fun PickupMainApp(
                                                 useOriginalBrandIcons = settings.useOriginalBrandIcons,
                                                 identityCodeOrder = settings.identityCodeOrder,
                                                 isTabActive = currentTab == AppTab.HOME,
-                                                newYearThemeEnabled = settings.newYearThemeEnabled,
+                                                seasonalThemeType = activeSeasonalTheme,
+                                                showPendingPurchasesOnHome = settings.showPendingPurchasesOnHome,
+                                                pendingPurchases = settings.activePendingPurchases,
                                                 hasSmsPermission = hasSmsPermission,
                                                 supportsScreenshotOcr = ScreenshotOcrHelper.isSupported,
                                                 onEnterShareMode = {
@@ -1728,19 +1776,37 @@ fun PickupMainApp(
                                                 consumeRestoredEntrance = undoToaster::consumeRestoredEntrance,
                                                 onMarkStationAllPickedUp = triggerStationMarkAllWithUndo,
                                                 onMoveUnclassifiedItems = { activeMoveUnclassifiedItems = it },
+                                                onAddPendingPurchase = {
+                                                    editingPendingPurchase = null
+                                                    showAddPendingPurchaseDialog = true
+                                                },
+                                                onEditPendingPurchase = { purchase ->
+                                                    editingPendingPurchase = purchase
+                                                    showAddPendingPurchaseDialog = true
+                                                },
+                                                onDeletePendingPurchase = { purchase ->
+                                                    viewModel.deletePendingPurchaseSilent(purchase.id) { removed ->
+                                                        undoToaster.showPendingPurchaseUndo(removed)
+                                                    }
+                                                },
                                                 onOpenHistoryPackages = { showPickedUpHistoryDialog = true },
-                                                onOpenSmsTroubleshoot = { showSmsTroubleshootDialog = true },
                                                 onFeedbackMessage = viewModel::showToast,
                                                 listState = homeListState
                                             )
                                         }
 
                                         AppTab.SETTINGS -> {
+                                            val isKeepAliveReady = isIgnoringBatteryOptimizations &&
+                                                (!PickupLiveUpdateManager.needsOemAutoStartStep() || settings.autoStartConfirmed)
+                                            val isPermissionsReady = hasSmsPermission ||
+                                                (hasNotificationAccess && isKeepAliveReady)
                                             SettingsScreen(
                                                 appVersionName = appVersionName,
+                                                isPermissionsReady = isPermissionsReady,
                                                 onOpenSubPage = { subPage ->
                                                     activeSettingsSubPageName = subPage.name
                                                 },
+                                                onFeedbackMessage = viewModel::showToast,
                                                 listState = settingsListState
                                             )
                                         }
@@ -1759,7 +1825,7 @@ fun PickupMainApp(
                     selectedCount = activeSelectedCount,
                     isShareSelectionMode = isShareSelectionMode,
                     undoEntry = undoToaster.activeEntry,
-                    newYearThemeEnabled = settings.newYearThemeEnabled,
+                    seasonalThemeType = activeSeasonalTheme,
                     onSelectTab = navigateToTab,
                     onReselectTab = { tab ->
                         scrollToTopJob?.cancel()
@@ -1777,6 +1843,7 @@ fun PickupMainApp(
                     onConfirmPickedUp = triggerBatchConfirmWithUndo,
                     onDeleteSelected = viewModel::deleteSelectedItems,
                     onUndoPickedUp = triggerUndoRestore,
+                    onUndoPendingPurchase = viewModel::restorePendingPurchase,
                     onDismissUndo = undoToaster::dismiss,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1847,13 +1914,18 @@ fun PickupMainApp(
                         },
                         onToggleSwipeToMarkPickedUp = viewModel::setSwipeToMarkPickedUpEnabled,
                         onSelectProductRemarkDisplayMode = viewModel::setProductRemarkDisplayMode,
+                        onAddRemarkPreset = viewModel::addRemarkPreset,
+                        onRemoveRemarkPreset = viewModel::removeRemarkPreset,
+                        onResetRemarkPresets = viewModel::resetRemarkPresets,
                         onSelectAppLanguage = { lang ->
                             viewModel.setAppLanguage(context, lang)
                         },
                         onSelectPickupSortMode = viewModel::setPickupSortMode,
                         onToggleStationCollapse = viewModel::setEnableStationCollapse,
                         onToggleStationMarkAll = viewModel::setEnableStationMarkAll,
-                        onToggleNewYearTheme = viewModel::setNewYearThemeEnabled,
+                        onToggleShowPendingPurchasesOnHome = viewModel::setShowPendingPurchasesOnHome,
+                        onToggleSeasonalTheme = viewModel::setSeasonalThemeEnabled,
+                        onSelectSeasonalThemePreference = viewModel::setSeasonalThemePreference,
                         onReorderHomeSections = viewModel::reorderHomeSections,
                         onBack = { activeSettingsSubPageName = null }
                     )
@@ -1873,10 +1945,32 @@ fun PickupMainApp(
                         onBack = { activeSettingsSubPageName = null }
                     )
                 }
-                SettingsSubPage.RULES -> {
+                SettingsSubPage.RECOGNITION_SOURCES -> {
+                    RecognitionSourcesSettingsScreen(
+                        settings = settings,
+                        notificationHistoryCount = notificationHistory.size,
+                        initialOpenExcludedTokens = pendingExcludedTokensOpen,
+                        onOpenNotificationApps = {
+                            activeDetailPageName = SettingsDetailPage.NOTIFICATION_APPS.name
+                        },
+                        onOpenNotificationHistory = {
+                            viewModel.ensureNotificationHistoryLoaded(context)
+                            activeDetailPageName = SettingsDetailPage.NOTIFICATION_HISTORY.name
+                        },
+                        onToggleAutoReadClipboardOnLaunch = viewModel::setAutoReadClipboardOnLaunch,
+                        onToggleAutoAddNewStation = viewModel::setAutoAddNewStation,
+                        onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
+                        onAddExcludedCodeToken = viewModel::addExcludedCodeToken,
+                        onRemoveExcludedCodeToken = viewModel::removeExcludedCodeToken,
+                        onBack = { activeSettingsSubPageName = null }
+                    )
+                }
+                SettingsSubPage.STATION_MANAGEMENT -> {
                     RulesSettingsScreen(
                         settings = settings,
                         items = items,
+                        initialOpenRuleTest = pendingRuleSimulatorOpen,
+                        initialOpenRuleQrExport = pendingRuleQrExportOpen,
                         onAddStation = viewModel::addStationRule,
                         onDeleteStation = viewModel::deleteStationRule,
                         onReorderStations = viewModel::reorderStationRules,
@@ -1884,9 +1978,6 @@ fun PickupMainApp(
                         onRemoveStationKeyword = viewModel::removeStationKeyword,
                         onUpdateStationRuleInfo = viewModel::updateStationRuleInfo,
                         onSplitStationRule = viewModel::splitStationRule,
-                        onToggleAutoAddNewStation = viewModel::setAutoAddNewStation,
-                        onToggleAutoMarkPickedUpOnDoneNotification = viewModel::setAutoMarkPickedUpOnDoneNotification,
-                        onToggleAutoDeleteScreenshotAfterOcr = viewModel::setAutoDeleteScreenshotAfterOcr,
                         onSetSubLocationGlobal = viewModel::setSubLocationGlobal,
                         onTogglePrioritizeSubLocationSort = viewModel::setPrioritizeSubLocationSort,
                         onSetSubLocationForStation = viewModel::setSubLocationForStation,
@@ -1897,7 +1988,6 @@ fun PickupMainApp(
                         },
                         onResetStationRules = viewModel::resetStationRules,
                         onAddExcludedCodeToken = viewModel::addExcludedCodeToken,
-                        onRemoveExcludedCodeToken = viewModel::removeExcludedCodeToken,
                         onExportStationRules = { viewModel.exportStationRulesToClipboard(context) },
                         onImportStationRules = viewModel::importStationRulesFromText,
                         onExportStationRulesTokenText = viewModel::exportStationRulesTokenText,
@@ -1964,21 +2054,37 @@ fun PickupMainApp(
                         settings = settings,
                         hasSmsPermission = hasSmsPermission,
                         hasNotificationAccess = hasNotificationAccess,
-                        notificationHistoryCount = notificationHistory.size,
                         hasPostNotificationsPermission = hasPostNotificationsPermission,
                         isLockscreenDetailsAlwaysShown = isLockscreenDetailsAlwaysShown,
                         canScheduleExactAlarms = canScheduleExactAlarms,
                         isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
-                        onRequestSmsPermission = requestSmsPermissions,
-                        onRequestNotificationAccess = requestNotificationAccess,
-                        onOpenNotificationApps = {
-                            activeDetailPageName = SettingsDetailPage.NOTIFICATION_APPS.name
+                        onRequestSmsPermission = {
+                            if (hasSmsPermission) {
+                                if (!RestrictedSettingsHelper.openAppDetailsSettings(context)) {
+                                    viewModel.showToast("无法打开系统应用信息页面")
+                                }
+                            } else {
+                                val restrictedState = RestrictedSettingsHelper.checkRestrictedSettingsState(context)
+                                val permanentlyDenied = RestrictedSettingsHelper.isSmsPermissionPermanentlyDenied(
+                                    context = context,
+                                    hasRequestedBefore = hasRequestedSmsInSession
+                                )
+                                if ((restrictedState == RestrictedSettingsState.RESTRICTED && !hasCompletedRestrictedStepInSession) ||
+                                    permanentlyDenied
+                                ) {
+                                    if (!RestrictedSettingsHelper.openAppDetailsSettings(context)) {
+                                        viewModel.showToast("无法打开系统应用信息页面")
+                                    }
+                                } else {
+                                    launchRuntimeSmsRequest()
+                                }
+                            }
                         },
-                        onOpenNotificationHistory = {
-                            viewModel.ensureNotificationHistoryLoaded(context)
-                            activeDetailPageName = SettingsDetailPage.NOTIFICATION_HISTORY.name
+                        onRequestNotificationAccess = {
+                            if (!PickupNotificationListenerService.openNotificationAccessSettings(context)) {
+                                viewModel.showToast("无法打开系统通知使用权页面")
+                            }
                         },
-                        onToggleIncludeSmsAppNotifications = viewModel::setIncludeSmsAppNotifications,
                         onRequestPostNotificationsPermission = requestPostNotificationsPermission,
                         onOpenLockscreenDetailSettings = {
                             PickupLiveUpdateManager.openLockscreenNotificationDetailSettings(context)
@@ -2008,6 +2114,7 @@ fun PickupMainApp(
                         pickedUpCount = items.count { it.isPickedUp },
                         hasSmsPermission = hasSmsPermission,
                         allTimeSmsScanState = allTimeSmsScanState,
+                        initialOpenAllTimeScan = pendingHistorySmsScanOpen,
                         onExportBackup = {
                             exportBackupLauncher.launch(LocalBackupManager.defaultBackupFileName())
                         },
@@ -2025,6 +2132,78 @@ fun PickupMainApp(
                         onCancelAllTimeSmsScan = viewModel::cancelAllTimeSmsScan,
                         onDismissAllTimeSmsScanResult = viewModel::dismissAllTimeSmsScanResult,
                         onClearPickedUpHistory = viewModel::clearAllPickedUpHistory,
+                        onBack = { activeSettingsSubPageName = null }
+                    )
+                }
+                SettingsSubPage.FAQ -> {
+                    FaqSettingsScreen(
+                        onAction = { action ->
+                            when (action) {
+                                FaqActionType.OPEN_PERMISSIONS -> {
+                                    activeSettingsSubPageName = SettingsSubPage.PERMISSIONS.name
+                                }
+                                FaqActionType.OPEN_APP_INFO -> {
+                                    if (!RestrictedSettingsHelper.openAppDetailsSettings(context)) {
+                                        viewModel.showToast("无法打开应用权限页面")
+                                    }
+                                }
+                                FaqActionType.OPEN_SCAN_HISTORY_SMS -> {
+                                    pendingHistorySmsScanOpen = true
+                                    activeSettingsSubPageName = SettingsSubPage.DATA_BACKUP.name
+                                }
+                                FaqActionType.OPEN_RULE_SIMULATOR -> {
+                                    pendingRuleSimulatorOpen = true
+                                    activeSettingsSubPageName = SettingsSubPage.STATION_MANAGEMENT.name
+                                }
+                                FaqActionType.OPEN_NOTIFICATION_APPS -> {
+                                    activeSettingsSubPageName = SettingsSubPage.RECOGNITION_SOURCES.name
+                                    activeDetailPageName = SettingsDetailPage.NOTIFICATION_APPS.name
+                                }
+                                FaqActionType.OPEN_NOTIFICATION_HISTORY -> {
+                                    viewModel.ensureNotificationHistoryLoaded(context)
+                                    activeSettingsSubPageName = SettingsSubPage.RECOGNITION_SOURCES.name
+                                    activeDetailPageName = SettingsDetailPage.NOTIFICATION_HISTORY.name
+                                }
+                                FaqActionType.OPEN_BATTERY_OPTIMIZATION -> {
+                                    PickupLiveUpdateManager.requestIgnoreBatteryOptimizations(context)
+                                }
+                                FaqActionType.OPEN_AUTO_START -> {
+                                    PickupLiveUpdateManager.openBackgroundAutoStartSettings(context)
+                                }
+                                FaqActionType.OPEN_NOTIFICATIONS_SETTINGS -> {
+                                    activeSettingsSubPageName = SettingsSubPage.NOTIFICATIONS.name
+                                }
+                                FaqActionType.OPEN_STATION_MANAGEMENT -> {
+                                    activeSettingsSubPageName = SettingsSubPage.STATION_MANAGEMENT.name
+                                }
+                                FaqActionType.OPEN_EXCLUDED_TOKENS -> {
+                                    pendingExcludedTokensOpen = true
+                                    activeSettingsSubPageName = SettingsSubPage.RECOGNITION_SOURCES.name
+                                }
+                                FaqActionType.OPEN_RECOGNITION_SOURCES -> {
+                                    activeSettingsSubPageName = SettingsSubPage.RECOGNITION_SOURCES.name
+                                }
+                                FaqActionType.OPEN_MANUAL_PASTE -> {
+                                    activeSettingsSubPageName = null
+                                    navigateToTab(AppTab.HOME)
+                                    quickAddTargetStation = null
+                                    addDialogInitialTab = 1
+                                    addDialogInitialPasteText = ""
+                                    showAddOrPasteDialog = true
+                                }
+                                FaqActionType.OPEN_SHORTCUTS_WIDGETS -> {
+                                    activeSettingsSubPageName = SettingsSubPage.SHORTCUTS_WIDGETS.name
+                                }
+                                FaqActionType.OPEN_DATA_BACKUP -> {
+                                    activeSettingsSubPageName = SettingsSubPage.DATA_BACKUP.name
+                                }
+                                FaqActionType.OPEN_EXPORT_RULES_QR -> {
+                                    pendingRuleQrExportOpen = true
+                                    activeSettingsSubPageName = SettingsSubPage.STATION_MANAGEMENT.name
+                                }
+                            }
+                        },
+                        onFeedbackMessage = viewModel::showToast,
                         onBack = { activeSettingsSubPageName = null }
                     )
                 }
@@ -2110,8 +2289,11 @@ fun PickupMainApp(
                 SettingsDetailPage.NOTIFICATION_APPS -> {
                     NotificationAppsSettingsScreen(
                         settings = settings,
-                        onSelectListenAllApps = viewModel::setNotificationListenAllApps,
+                        onSelectListenAllApps = { allApps ->
+                            viewModel.setNotificationListenAllApps(context, allApps)
+                        },
                         onTogglePackageEnabled = viewModel::setNotificationPackageEnabled,
+                        onRemoveResidualPackage = viewModel::removeResidualNotificationPackage,
                         onBack = { activeDetailPageName = null }
                     )
                 }
@@ -2170,19 +2352,24 @@ fun PickupMainApp(
         DialogOverlayHost(hostState = dialogOverlayHost)
     }
 
-    // 1. 取件码详情与编辑弹窗（支持查看原始短信、编辑取件码、归属快递房、编辑商品备注与删除）
-    if (showSmsTroubleshootDialog) {
-        SmsTroubleshootDialog(
-            hasSmsPermission = hasSmsPermission,
-            hasNotificationAccess = hasNotificationAccess,
-            onRequestSmsPermission = requestSmsPermissions,
-            onOpenAppInfo = {
-                if (!RestrictedSettingsHelper.openAppDetailsSettings(context)) {
-                    viewModel.showToast("无法打开应用权限页面")
-                }
+    val activePendingParcelIds = remember(pendingItems) {
+        pendingItems.asSequence().map { it.id }.toSet()
+    }
+
+    if (showAddPendingPurchaseDialog) {
+        AddOrEditPendingPurchaseDialog(
+            editingItem = editingPendingPurchase,
+            remarkPresets = settings.remarkPresets,
+            onDismiss = {
+                showAddPendingPurchaseDialog = false
+                editingPendingPurchase = null
             },
-            onOpenNotificationAccess = requestNotificationAccess,
-            onDismiss = { showSmsTroubleshootDialog = false }
+            onAddItem = { title, keepOpen ->
+                viewModel.addPendingPurchase(title, silent = keepOpen)
+            },
+            onUpdateItem = { id, newTitle ->
+                viewModel.updatePendingPurchaseTitle(id, newTitle)
+            }
         )
     }
 
@@ -2193,9 +2380,11 @@ fun PickupMainApp(
             stationRules = settings.stationRules,
             isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
             remarkPresets = settings.remarkPresets,
+            pendingPurchases = settings.activePendingPurchases,
+            activePendingParcelIds = activePendingParcelIds,
             onRemoveRemarkPreset = viewModel::removeRemarkPreset,
             onDismiss = { activeDetailItem = null },
-            onSaveChanges = { newCode, codeChanged, newStation, stationChanged, newRemark, remarkChanged, newSubLoc, subLocChanged ->
+            onSaveChanges = { newCode, codeChanged, newStation, stationChanged, newRemark, remarkChanged, newSubLoc, subLocChanged, linkedPendingId ->
                 viewModel.saveItemDetailChanges(
                     itemId = latestItem.id,
                     code = newCode,
@@ -2205,7 +2394,8 @@ fun PickupMainApp(
                     productRemark = newRemark,
                     remarkChanged = remarkChanged,
                     subLocation = newSubLoc,
-                    subLocationChanged = subLocChanged
+                    subLocationChanged = subLocChanged,
+                    linkedPendingPurchaseId = linkedPendingId
                 )
             },
             onCopyCode = { item ->
@@ -2223,10 +2413,12 @@ fun PickupMainApp(
         EditProductRemarkDialog(
             item = latestItem,
             remarkPresets = settings.remarkPresets,
+            pendingPurchases = settings.activePendingPurchases,
+            activePendingParcelIds = activePendingParcelIds,
             onRemoveRemarkPreset = viewModel::removeRemarkPreset,
             onDismiss = { activeEditProductItem = null },
-            onConfirm = { newRemark ->
-                viewModel.updateProductRemark(latestItem.id, newRemark)
+            onConfirm = { newRemark, linkedPendingId ->
+                viewModel.updateProductRemark(latestItem.id, newRemark, linkedPendingId)
             }
         )
     }
@@ -2269,6 +2461,8 @@ fun PickupMainApp(
             initialPasteText = addDialogInitialPasteText,
             isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
             remarkPresets = settings.remarkPresets,
+            pendingPurchases = settings.activePendingPurchases,
+            activePendingParcelIds = activePendingParcelIds,
             onRemoveRemarkPreset = viewModel::removeRemarkPreset,
             supportsScreenshotOcr = ScreenshotOcrHelper.isSupported,
             isRecognizingScreenshot = isRecognizingScreenshot,
@@ -2294,8 +2488,8 @@ fun PickupMainApp(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
             },
-            onManualAdd = { code, stationNumber, productName, subLocation ->
-                viewModel.addManualPickupCode(code, stationNumber, productName, subLocation)
+            onManualAdd = { code, stationNumber, productName, subLocation, linkedPendingId ->
+                viewModel.addManualPickupCode(code, stationNumber, productName, subLocation, linkedPendingId)
                 if (currentTab != AppTab.HOME) navigateToTab(AppTab.HOME)
             }
         )
@@ -2522,7 +2716,7 @@ fun PickupMainApp(
                         stationRules = settings.stationRules,
                         includeRemarks = includeRemarks,
                         sortMode = settings.pickupSortMode,
-                        newYearThemeEnabled = settings.newYearThemeEnabled,
+                        seasonalThemeType = activeSeasonalTheme,
                         isSubLocationEnabledForStation = settings::isSubLocationEnabledForStation,
                         customSubLocationRules = settings.customSubLocationRules,
                         prioritizeSubLocationSort = settings.prioritizeSubLocationSort

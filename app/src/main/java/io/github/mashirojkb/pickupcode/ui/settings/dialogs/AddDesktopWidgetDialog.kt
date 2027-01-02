@@ -334,7 +334,7 @@ fun AddDesktopWidgetDialog(
                     .background(groupedSurface)
                     .appleBounceClick(pressedScale = 0.97f) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onDismiss()
+                        dismiss()
                     }
                     .padding(vertical = 11.dp)
             ) {

@@ -151,6 +151,8 @@ object ScreenshotOcrHelper {
                 val caCenterX = (caLeft + caRight) * 0.5
 
                 var matchIndex = -1
+                var bestOverlapScore = -1.0
+                var bestPrefixBonus = -1
                 var minDy = Double.POSITIVE_INFINITY
                 for (i in merged.indices) {
                     val existing = merged[i]
@@ -161,11 +163,31 @@ object ScreenshotOcrHelper {
                     val exLeft = min(existing.left, existing.right)
                     val exRight = max(existing.left, existing.right)
                     val exWidth = (exRight - exLeft).coerceAtLeast(1.0)
-                    val exCenterX = (exLeft + exRight) * 0.5
                     val overlapX = (min(exRight, caRight) - max(exLeft, caLeft)).coerceAtLeast(0.0)
-                    val horizontallyAligned = overlapX >= min(exWidth, caWidth) * 0.25 ||
-                        abs(exCenterX - caCenterX) <= max(exWidth, caWidth) * 0.60
-                    if (horizontallyAligned && dy < minDy) {
+                    // 严格要求存在实际水平交集，禁止水平完全不重叠的宽站名块仅因单侧较宽而被右侧补扫码覆写
+                    if (overlapX <= 0.0) continue
+                    val unionX = (max(exRight, caRight) - min(exLeft, caLeft)).coerceAtLeast(1.0)
+                    val overlapRatioMin = overlapX / min(exWidth, caWidth)
+                    val iouX = overlapX / unionX
+                    if (overlapRatioMin < 0.25 && iouX < 0.15) continue
+
+                    val existingTrim = existing.text.trim()
+                    val candidateTrim = candidate.text.trim()
+                    val prefixBonus = if (
+                        existingTrim.isNotEmpty() &&
+                        (candidateTrim.contains(existingTrim, ignoreCase = true) ||
+                            existingTrim.any { it.isDigit() })
+                    ) 1 else 0
+
+                    val betterCandidate = when {
+                        overlapRatioMin > bestOverlapScore + 0.05 -> true
+                        abs(overlapRatioMin - bestOverlapScore) <= 0.05 && prefixBonus > bestPrefixBonus -> true
+                        abs(overlapRatioMin - bestOverlapScore) <= 0.05 && prefixBonus == bestPrefixBonus && dy < minDy -> true
+                        else -> false
+                    }
+                    if (betterCandidate) {
+                        bestOverlapScore = overlapRatioMin
+                        bestPrefixBonus = prefixBonus
                         minDy = dy
                         matchIndex = i
                     }

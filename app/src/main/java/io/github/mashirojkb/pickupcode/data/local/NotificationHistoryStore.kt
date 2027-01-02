@@ -177,14 +177,6 @@ object NotificationHistoryStore {
         return false
     }
 
-    internal fun isReliableDoneSignal(text: String): Boolean {
-        val cleaned = text.trim()
-        if (cleaned.length < 4 || isSensitiveNonParcelNotification(cleaned)) return false
-        val hasDoneHint = DONE_HINTS.any { cleaned.contains(it, ignoreCase = true) }
-        if (!hasDoneHint) return false
-        return RELIABLE_DONE_CONTEXT_KEYWORDS.any { cleaned.contains(it, ignoreCase = true) }
-    }
-
     internal fun hasExplicitArrivalActionAndLocation(text: String): Boolean {
         val cleaned = text.trim()
         if (cleaned.length < 4 || isSensitiveNonParcelNotification(cleaned)) return false
@@ -198,8 +190,8 @@ object NotificationHistoryStore {
     /**
      * 判断通知文本是否允许写入本机历史通知缓存：
      * 1. 最优先拦截登录/支付认证与金融交易/社交私信等敏感非快递语义（区分快递柜开柜验证码）；
-     * 2. 仅允许三类真实快递相关通知：已提取有效取件码、可靠签收信号、明确到件动作+明确取件地点；
-     * 3. 品牌名、数字、“尾号”或常见应用包名单独出现时一律不保存。
+     * 2. 仅允许两类真实到件通知：已提取有效取件码、或明确到件动作+明确取件地点；
+     * 3. 品牌名、数字、“尾号”、纯已签收/已取件通知或常见应用包名单独出现时一律不保存。
      */
     internal fun shouldCacheNotification(
         packageName: String,
@@ -211,7 +203,6 @@ object NotificationHistoryStore {
         if (cleaned.length < 4) return false
         if (isSensitiveNonParcelNotification(cleaned)) return false
         if (extractedCodes.isNotEmpty()) return true
-        if (isReliableDoneSignal(cleaned)) return true
         return hasExplicitArrivalActionAndLocation(cleaned)
     }
 

@@ -35,17 +35,10 @@ import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.settingsRowClick
 import io.github.mashirojkb.pickupcode.ui.home.SpringGlassDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
+import io.github.mashirojkb.pickupcode.ui.theme.SettingsBadgePalette
+import io.github.mashirojkb.pickupcode.ui.theme.groupedVirtualCardRow
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
 import java.text.SimpleDateFormat
@@ -72,18 +65,18 @@ fun NotificationHistoryScreen(
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
-    val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-    val greenAccent = if (isDark) AppleGreenDark else AppleGreenLight
-    val greenText = if (isDark) AppleGreenDark else AppleGreenTextLight
-    val orangeAccent = if (isDark) AppleOrangeDark else AppleOrangeLight
-    val redAccent = if (isDark) AppleRedDark else AppleRedLight
-    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val blueAccent = SettingsBadgePalette.blue(isDark)
+    val greenAccent = SettingsBadgePalette.green(isDark)
+    val greenText = SettingsBadgePalette.statusGreenText(isDark)
+    val orangeAccent = SettingsBadgePalette.orange(isDark)
+    val redAccent = SettingsBadgePalette.red(isDark)
+    val groupedSurface = SettingsBadgePalette.neutralSurface(isDark)
 
     var showClearConfirm by remember { mutableStateOf(false) }
     val timeFormatter = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
 
     SettingsSubPageScaffold(
-        title = "历史通知记录",
+        title = "历史通知",
         onBack = onBack,
         trailing = if (records.isNotEmpty()) {
             {
@@ -134,7 +127,10 @@ fun NotificationHistoryScreen(
                             }
                         }
                     )
-                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                    AppleInsetDivider(
+                        startIndent = AppleCorners.SettingsDividerIndent,
+                        endIndent = AppleCorners.SettingsRowPadding
+                    )
                     SettingsStandardActionRow(
                         icon = AppIcons.History,
                         badgeColor = blueAccent,
@@ -192,7 +188,7 @@ fun NotificationHistoryScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onRescanSingleRecord(record)
                                 }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .padding(AppleCorners.SettingsRowPadding)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -268,7 +264,10 @@ fun NotificationHistoryScreen(
                             )
                         }
                         if (!isLast) {
-                            AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
+                            AppleInsetDivider(
+                                startIndent = AppleCorners.SettingsRowPadding,
+                                endIndent = AppleCorners.SettingsRowPadding
+                            )
                         }
                     }
                 }

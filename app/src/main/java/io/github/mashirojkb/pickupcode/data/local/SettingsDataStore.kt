@@ -128,13 +128,18 @@ enum class HomeSectionType(
 ) {
     IDENTITY_CODES(
         key = "identity_codes",
-        displayName = "快捷跳转",
+        displayName = "首页平台入口",
         subtitle = "快捷直达菜鸟/淘宝/拼多多/京东/抖音"
     ),
     PICKUP_LIST(
         key = "pickup_list",
         displayName = "取件码区域",
         subtitle = "按快递房分组的待取包裹列表"
+    ),
+    PENDING_PURCHASES(
+        key = "pending_purchases",
+        displayName = "待到货清单",
+        subtitle = "记录最近网购待到货商品，到件后一键填入备注"
     ),
     HISTORY_PACKAGES(
         key = "history_packages",
@@ -145,6 +150,7 @@ enum class HomeSectionType(
     companion object {
         val DEFAULT_ORDER: List<HomeSectionType> = listOf(
             IDENTITY_CODES,
+            PENDING_PURCHASES,
             PICKUP_LIST,
             HISTORY_PACKAGES
         )
@@ -155,8 +161,21 @@ enum class HomeSectionType(
             val parsed = raw.split(",")
                 .mapNotNull { byKey[it.trim()] }
                 .distinct()
+                .toMutableList()
             val missing = DEFAULT_ORDER.filterNot { it in parsed }
-            return parsed + missing
+            for (section in missing) {
+                if (section == PENDING_PURCHASES) {
+                    val pickupIdx = parsed.indexOf(PICKUP_LIST)
+                    if (pickupIdx >= 0) {
+                        parsed.add(pickupIdx, section)
+                    } else {
+                        parsed.add(section)
+                    }
+                } else {
+                    parsed.add(section)
+                }
+            }
+            return parsed
         }
 
         fun serializeOrder(order: List<HomeSectionType>): String {
@@ -217,9 +236,12 @@ data class AppSettings(
     },
     val showWidgetProductRemark: Boolean = true,
     val useOriginalBrandIcons: Boolean = false,
-    val autoDeleteScreenshotAfterOcr: Boolean = false,
-    val newYearThemeEnabled: Boolean = true,
-    val dailyRandomAppIcon: Boolean = false,
+    val autoDeleteScreenshotAfterOcr: Boolean = true,
+    val seasonalThemeEnabled: Boolean = true,
+    val seasonalThemePreference: io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference =
+        if (seasonalThemeEnabled) io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.AUTO
+        else io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF,
+    val dailyRandomAppIcon: Boolean = true,
     val lastDailyIconRotateDate: String = "",
     val dailyIconShuffleQueue: List<String> = emptyList(),
     val liveUpdateEnabled: Boolean = true,
@@ -234,13 +256,12 @@ data class AppSettings(
     val overdueAlertEnabled: Boolean = true,
     val overdueAlertDays: Int = 3,
     val autoAddNewStation: Boolean = true,
-    val autoMarkPickedUpOnDoneNotification: Boolean = false,
-    val includeSmsAppNotifications: Boolean = false,
+    val autoReadClipboardOnLaunch: Boolean = true,
     val notificationListenAllApps: Boolean = true,
     val excludedNotificationPackages: Set<String> = emptySet(),
     val includedNotificationPackages: Set<String> = emptySet(),
-    val showSubLocationGlobal: Boolean = false,
-    val prioritizeSubLocationSort: Boolean = false,
+    val showSubLocationGlobal: Boolean = true,
+    val prioritizeSubLocationSort: Boolean = true,
     val subLocationStationOverrides: Map<Int, Boolean> = emptyMap(),
     val customSubLocationRules: List<CustomSubLocationRule> = emptyList(),
     val closingReminderEnabled: Boolean = false,
@@ -255,8 +276,12 @@ data class AppSettings(
     val homeSectionOrder: List<HomeSectionType> = HomeSectionType.DEFAULT_ORDER,
     val stationRules: List<StationRule> = SettingsDataStore.defaultStationRules(),
     val excludedCodeTokens: List<String> = emptyList(),
-    val remarkPresets: List<String> = SettingsDataStore.DEFAULT_REMARK_PRESETS
+    val remarkPresets: List<String> = SettingsDataStore.DEFAULT_REMARK_PRESETS,
+    val showPendingPurchasesOnHome: Boolean = true,
+    val pendingPurchases: List<PendingPurchaseItem> = emptyList()
 ) {
+    val activePendingPurchases: List<PendingPurchaseItem>
+        get() = pendingPurchases.filter { it.isActive }
     fun isIdentityCodeEnabled(type: IdentityCodeType): Boolean = when (type) {
         IdentityCodeType.CAINIAO_APP -> showCainiaoAppIdentityBanner
         IdentityCodeType.CAINIAO -> showCainiaoIdentityBanner
@@ -343,9 +368,16 @@ class SettingsDataStore(private val context: Context) {
         val showProductRemark = productRemarkDisplayMode != ProductRemarkDisplayMode.HIDDEN
         val showWidgetProductRemark = prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] ?: true
         val useOriginalBrandIcons = prefs[KEY_USE_ORIGINAL_BRAND_ICONS] ?: false
-        val autoDeleteScreenshotAfterOcr = prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] ?: false
-        val newYearThemeEnabled = prefs[KEY_NEW_YEAR_THEME_ENABLED] ?: true
-        val dailyRandomAppIcon = prefs[KEY_DAILY_RANDOM_APP_ICON] ?: false
+        val autoDeleteScreenshotAfterOcr = prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] ?: true
+        val legacySeasonalEnabled = prefs[KEY_SEASONAL_THEME_ENABLED]
+            ?: prefs[KEY_NEW_YEAR_THEME_ENABLED]
+            ?: true
+        val seasonalThemePreference = io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.fromKey(
+            raw = prefs[KEY_SEASONAL_THEME_MODE],
+            fallbackLegacyEnabled = legacySeasonalEnabled
+        )
+        val seasonalThemeEnabled = seasonalThemePreference != io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF
+        val dailyRandomAppIcon = prefs[KEY_DAILY_RANDOM_APP_ICON] ?: true
         val lastDailyIconRotateDate = prefs[KEY_LAST_DAILY_ICON_ROTATE_DATE].orEmpty()
         val dailyIconShuffleQueue = prefs[KEY_DAILY_ICON_SHUFFLE_QUEUE]
             .orEmpty()
@@ -364,13 +396,12 @@ class SettingsDataStore(private val context: Context) {
         val overdueAlertEnabled = prefs[KEY_OVERDUE_ALERT_ENABLED] ?: true
         val overdueAlertDays = (prefs[KEY_OVERDUE_ALERT_DAYS] ?: DEFAULT_OVERDUE_ALERT_DAYS).coerceIn(1, 7)
         val autoAddNewStation = prefs[KEY_AUTO_ADD_NEW_STATION] ?: true
-        val autoMarkPickedUpOnDoneNotification = prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] ?: false
-        val includeSmsAppNotifications = prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] ?: false
+        val autoReadClipboardOnLaunch = prefs[KEY_AUTO_READ_CLIPBOARD_ON_LAUNCH] ?: true
         val notificationListenAllApps = prefs[KEY_NOTIFICATION_LISTEN_ALL_APPS] ?: true
         val excludedNotificationPackages = parsePackageSet(prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES])
         val includedNotificationPackages = parsePackageSet(prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES])
-        val showSubLocationGlobal = prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] ?: false
-        val prioritizeSubLocationSort = prefs[KEY_PRIORITIZE_SUB_LOCATION_SORT] ?: false
+        val showSubLocationGlobal = prefs[KEY_SHOW_SUB_LOCATION_GLOBAL] ?: true
+        val prioritizeSubLocationSort = prefs[KEY_PRIORITIZE_SUB_LOCATION_SORT] ?: true
         val subLocationStationOverrides = parseSubLocationOverrides(prefs[KEY_SUB_LOCATION_OVERRIDES])
         val customSubLocationRules = parseCustomSubLocationRulesJson(prefs[KEY_CUSTOM_SUB_LOCATION_RULES_JSON])
         val closingReminderEnabled = prefs[KEY_CLOSING_REMINDER_ENABLED] ?: false
@@ -391,6 +422,8 @@ class SettingsDataStore(private val context: Context) {
         }
         val excludedCodeTokens = parseExcludedCodeTokensJson(prefs[KEY_EXCLUDED_CODE_TOKENS_JSON])
         val remarkPresets = parseRemarkPresetsJson(prefs[KEY_REMARK_PRESETS_JSON])
+        val showPendingPurchasesOnHome = prefs[KEY_SHOW_PENDING_PURCHASES_ON_HOME] ?: true
+        val pendingPurchases = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON])
 
         AppSettings(
             stationCountPrompted = stationCountPrompted,
@@ -425,7 +458,8 @@ class SettingsDataStore(private val context: Context) {
             showWidgetProductRemark = showWidgetProductRemark,
             useOriginalBrandIcons = useOriginalBrandIcons,
             autoDeleteScreenshotAfterOcr = autoDeleteScreenshotAfterOcr,
-            newYearThemeEnabled = newYearThemeEnabled,
+            seasonalThemeEnabled = seasonalThemeEnabled,
+            seasonalThemePreference = seasonalThemePreference,
             dailyRandomAppIcon = dailyRandomAppIcon,
             lastDailyIconRotateDate = lastDailyIconRotateDate,
             dailyIconShuffleQueue = dailyIconShuffleQueue,
@@ -441,8 +475,7 @@ class SettingsDataStore(private val context: Context) {
             overdueAlertEnabled = overdueAlertEnabled,
             overdueAlertDays = overdueAlertDays,
             autoAddNewStation = autoAddNewStation,
-            autoMarkPickedUpOnDoneNotification = autoMarkPickedUpOnDoneNotification,
-            includeSmsAppNotifications = includeSmsAppNotifications,
+            autoReadClipboardOnLaunch = autoReadClipboardOnLaunch,
             notificationListenAllApps = notificationListenAllApps,
             excludedNotificationPackages = excludedNotificationPackages,
             includedNotificationPackages = includedNotificationPackages,
@@ -462,7 +495,9 @@ class SettingsDataStore(private val context: Context) {
             homeSectionOrder = homeSectionOrder,
             stationRules = stationRules,
             excludedCodeTokens = excludedCodeTokens,
-            remarkPresets = remarkPresets
+            remarkPresets = remarkPresets,
+            showPendingPurchasesOnHome = showPendingPurchasesOnHome,
+            pendingPurchases = pendingPurchases
         )
     }
 
@@ -693,15 +728,221 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun setAutoMarkPickedUpOnDoneNotification(enabled: Boolean) {
+    suspend fun setAutoReadClipboardOnLaunch(enabled: Boolean) {
         context.dataStore.edit { prefs ->
-            prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] = enabled
+            prefs[KEY_AUTO_READ_CLIPBOARD_ON_LAUNCH] = enabled
         }
     }
 
-    suspend fun setIncludeSmsAppNotifications(enabled: Boolean) {
+    suspend fun setShowPendingPurchasesOnHome(enabled: Boolean) {
         context.dataStore.edit { prefs ->
-            prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] = enabled
+            prefs[KEY_SHOW_PENDING_PURCHASES_ON_HOME] = enabled
+        }
+    }
+
+    suspend fun addPendingPurchase(
+        rawTitle: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PendingPurchaseItem? {
+        val cleanTitle = PendingPurchaseItem.normalizeTitle(rawTitle) ?: return null
+        var result: PendingPurchaseItem? = null
+        context.dataStore.edit { prefs ->
+            val current = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON], nowMillis)
+            val existingActive = current.firstOrNull { it.isActive && it.title.equals(cleanTitle, ignoreCase = true) }
+            val updated = if (existingActive != null) {
+                val bumped = existingActive.copy(createdAt = nowMillis)
+                result = bumped
+                listOf(bumped) + current.filterNot { it.id == existingActive.id }
+            } else {
+                val created = PendingPurchaseItem(
+                    id = PendingPurchaseItem.newId(),
+                    title = cleanTitle,
+                    createdAt = nowMillis
+                )
+                result = created
+                listOf(created) + current
+            }
+            prefs[KEY_PENDING_PURCHASES_JSON] = PendingPurchaseItem.serializeJson(updated, nowMillis)
+        }
+        return result
+    }
+
+    suspend fun updatePendingPurchaseTitle(
+        id: String,
+        rawTitle: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val cleanTitle = PendingPurchaseItem.normalizeTitle(rawTitle) ?: return false
+        var updatedAny = false
+        context.dataStore.edit { prefs ->
+            val current = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON], nowMillis)
+            val next = current.map { item ->
+                if (item.id == id) {
+                    updatedAny = true
+                    item.copy(title = cleanTitle)
+                } else {
+                    item
+                }
+            }
+            if (updatedAny) {
+                prefs[KEY_PENDING_PURCHASES_JSON] = PendingPurchaseItem.serializeJson(next, nowMillis)
+            }
+        }
+        return updatedAny
+    }
+
+    suspend fun deletePendingPurchase(
+        id: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PendingPurchaseItem? {
+        var removed: PendingPurchaseItem? = null
+        context.dataStore.edit { prefs ->
+            val current = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON], nowMillis)
+            removed = current.firstOrNull { it.id == id }
+            if (removed != null) {
+                prefs[KEY_PENDING_PURCHASES_JSON] = PendingPurchaseItem.serializeJson(
+                    current.filterNot { it.id == id },
+                    nowMillis
+                )
+            }
+        }
+        return removed
+    }
+
+    suspend fun restorePendingPurchase(
+        item: PendingPurchaseItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        context.dataStore.edit { prefs ->
+            val current = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON], nowMillis)
+            val restored = item.copy(completedAt = null)
+            val next = listOf(restored) + current.filterNot { it.id == item.id }
+            prefs[KEY_PENDING_PURCHASES_JSON] = PendingPurchaseItem.serializeJson(next, nowMillis)
+        }
+    }
+
+    suspend fun linkParcelToPendingPurchase(
+        purchaseId: String,
+        parcelId: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        if (purchaseId.isBlank() || parcelId <= 0L) return
+        context.dataStore.edit { prefs ->
+            val current = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON], nowMillis)
+            var changed = false
+            val next = current.map { item ->
+                if (item.id == purchaseId) {
+                    changed = true
+                    item.copy(
+                        linkedParcelIds = (item.linkedParcelIds + parcelId).distinct(),
+                        completedAt = null
+                    )
+                } else {
+                    item
+                }
+            }
+            if (changed) {
+                prefs[KEY_PENDING_PURCHASES_JSON] = PendingPurchaseItem.serializeJson(next, nowMillis)
+            }
+        }
+    }
+
+    suspend fun completePendingPurchasesForParcels(
+        pickedUpParcels: List<PickupItemEntity>,
+        remainingPendingParcelIds: Set<Long>,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        if (pickedUpParcels.isEmpty()) return
+        val pickedIds = pickedUpParcels.map { it.id }.filter { it > 0L }.toSet()
+        val pickedByRemarkLower = linkedMapOf<String, MutableList<Long>>()
+        for (parcel in pickedUpParcels) {
+            val cleanRemark = parcel.productName.trim().lowercase()
+            if (cleanRemark.isNotEmpty() && parcel.id > 0L) {
+                pickedByRemarkLower.getOrPut(cleanRemark) { mutableListOf() }.add(parcel.id)
+            }
+        }
+        context.dataStore.edit { prefs ->
+            val current = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON], nowMillis)
+            var changed = false
+            val next = current.map { item ->
+                if (!item.isActive) return@map item
+                val hitLinked = item.linkedParcelIds.any { it in pickedIds }
+                if (hitLinked) {
+                    val allLinkedDone = item.linkedParcelIds.none { it in remainingPendingParcelIds }
+                    if (allLinkedDone) {
+                        changed = true
+                        item.copy(completedAt = nowMillis)
+                    } else {
+                        item
+                    }
+                } else if (item.linkedParcelIds.isEmpty()) {
+                    val matchedIds = pickedByRemarkLower[item.title.trim().lowercase()].orEmpty()
+                    if (matchedIds.isNotEmpty()) {
+                        changed = true
+                        item.copy(
+                            linkedParcelIds = matchedIds.distinct(),
+                            completedAt = nowMillis
+                        )
+                    } else {
+                        item
+                    }
+                } else {
+                    item
+                }
+            }
+            if (changed) {
+                prefs[KEY_PENDING_PURCHASES_JSON] = PendingPurchaseItem.serializeJson(next, nowMillis)
+            }
+        }
+    }
+
+    suspend fun restorePendingPurchasesForParcels(
+        restoredParcelIds: List<Long>,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val targetIds = restoredParcelIds.filter { it > 0L }.toSet()
+        if (targetIds.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON], nowMillis)
+            var changed = false
+            val next = current.map { item ->
+                if (item.completedAt != null && item.linkedParcelIds.any { it in targetIds }) {
+                    changed = true
+                    item.copy(completedAt = null)
+                } else {
+                    item
+                }
+            }
+            if (changed) {
+                prefs[KEY_PENDING_PURCHASES_JSON] = PendingPurchaseItem.serializeJson(next, nowMillis)
+            }
+        }
+    }
+
+    suspend fun mergePendingPurchasesFromBackup(
+        backupItems: List<PendingPurchaseItem>,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        if (backupItems.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON], nowMillis)
+            val merged = PendingPurchaseItem.mergeLists(current, backupItems, nowMillis)
+            prefs[KEY_PENDING_PURCHASES_JSON] = PendingPurchaseItem.serializeJson(merged, nowMillis)
+        }
+    }
+
+    suspend fun removeResidualNotificationPackage(packageName: String) {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val excluded = parsePackageSet(prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES]).toMutableSet()
+            val included = parsePackageSet(prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES]).toMutableSet()
+            if (excluded.remove(pkg)) {
+                prefs[KEY_EXCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(excluded)
+            }
+            if (included.remove(pkg)) {
+                prefs[KEY_INCLUDED_NOTIFICATION_PACKAGES] = serializePackageSet(included)
+            }
         }
     }
 
@@ -854,7 +1095,11 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_SHOW_WIDGET_PRODUCT_REMARK] = p.showWidgetProductRemark
             prefs[KEY_USE_ORIGINAL_BRAND_ICONS] = p.useOriginalBrandIcons
             prefs[KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR] = p.autoDeleteScreenshotAfterOcr
-            prefs[KEY_NEW_YEAR_THEME_ENABLED] = p.newYearThemeEnabled
+            prefs[KEY_SEASONAL_THEME_MODE] = p.seasonalThemePreference.key
+            prefs[KEY_SEASONAL_THEME_ENABLED] =
+                p.seasonalThemePreference != io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF
+            prefs[KEY_NEW_YEAR_THEME_ENABLED] =
+                p.seasonalThemePreference != io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF
             prefs[KEY_LIVE_UPDATE_ENABLED] = p.liveUpdateEnabled
             prefs[KEY_LIVE_UPDATE_MODE] = p.liveUpdateMode.key
             prefs[KEY_LIVE_UPDATE_START_MINUTE] = p.liveUpdateStartMinute.coerceIn(0, 1439)
@@ -864,8 +1109,9 @@ class SettingsDataStore(private val context: Context) {
             prefs[KEY_OVERDUE_ALERT_ENABLED] = p.overdueAlertEnabled
             prefs[KEY_OVERDUE_ALERT_DAYS] = p.overdueAlertDays.coerceIn(1, 7)
             prefs[KEY_AUTO_ADD_NEW_STATION] = p.autoAddNewStation
-            prefs[KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION] = p.autoMarkPickedUpOnDoneNotification
-            prefs[KEY_INCLUDE_SMS_APP_NOTIFICATIONS] = p.includeSmsAppNotifications
+            if (p.hasExplicitAutoReadClipboardOnLaunch) {
+                prefs[KEY_AUTO_READ_CLIPBOARD_ON_LAUNCH] = p.autoReadClipboardOnLaunch
+            }
             // 旧备份缺失通知监听范围字段时，保留本机当前配置，不静默重置为「全部应用」或清空排除列表
             if (p.hasExplicitNotificationScope) {
                 prefs[KEY_NOTIFICATION_LISTEN_ALL_APPS] = p.notificationListenAllApps
@@ -895,6 +1141,18 @@ class SettingsDataStore(private val context: Context) {
             }
             if (p.hasExplicitRemarkPresets) {
                 prefs[KEY_REMARK_PRESETS_JSON] = serializeRemarkPresetsJson(p.remarkPresets)
+            }
+            if (p.hasExplicitShowPendingPurchasesOnHome) {
+                prefs[KEY_SHOW_PENDING_PURCHASES_ON_HOME] = p.showPendingPurchasesOnHome
+            }
+            if (p.hasExplicitPendingPurchases) {
+                val mergedPurchases = if (overrideStationRules != null) {
+                    val currentPurchases = PendingPurchaseItem.parseJson(prefs[KEY_PENDING_PURCHASES_JSON])
+                    PendingPurchaseItem.mergeLists(currentPurchases, p.pendingPurchases)
+                } else {
+                    p.pendingPurchases
+                }
+                prefs[KEY_PENDING_PURCHASES_JSON] = PendingPurchaseItem.serializeJson(mergedPurchases)
             }
         }
         return effectiveRuleCount
@@ -953,7 +1211,34 @@ class SettingsDataStore(private val context: Context) {
     }
 
     /**
-     * 长按移除单条常用商品备注预设（支持清空，不会回弹默认值）。
+     * 手动添加单条常用快捷填入词（1..10 字，最多保留 14 项，去重不重复追加）。
+     */
+    suspend fun addRemarkPreset(rawRemark: String): Boolean {
+        val cleaned = normalizeRemarkPreset(rawRemark) ?: return false
+        var added = false
+        context.dataStore.edit { prefs ->
+            val current = parseRemarkPresetsJson(prefs[KEY_REMARK_PRESETS_JSON])
+            if (current.any { it.equals(cleaned, ignoreCase = true) } || current.size >= MAX_REMARK_PRESETS) {
+                return@edit
+            }
+            val updated = current + cleaned
+            prefs[KEY_REMARK_PRESETS_JSON] = serializeRemarkPresetsJson(updated)
+            added = true
+        }
+        return added
+    }
+
+    /**
+     * 恢复默认快捷填入词列表（生鲜/水果/零食/日用品/药品/衣服/书籍/文件）。
+     */
+    suspend fun resetRemarkPresets() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_REMARK_PRESETS_JSON] = serializeRemarkPresetsJson(DEFAULT_REMARK_PRESETS)
+        }
+    }
+
+    /**
+     * 移除单条常用商品备注预设（支持清空，不会回弹默认值）。
      */
     suspend fun removeRemarkPreset(preset: String) {
         val target = preset.trim()
@@ -1100,8 +1385,26 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun setNewYearThemeEnabled(enabled: Boolean) {
+    suspend fun setSeasonalThemeEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
+            val targetMode = if (enabled) {
+                io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.AUTO
+            } else {
+                io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF
+            }
+            prefs[KEY_SEASONAL_THEME_MODE] = targetMode.key
+            prefs[KEY_SEASONAL_THEME_ENABLED] = enabled
+            prefs[KEY_NEW_YEAR_THEME_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSeasonalThemePreference(
+        preference: io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference
+    ) {
+        context.dataStore.edit { prefs ->
+            val enabled = preference != io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.OFF
+            prefs[KEY_SEASONAL_THEME_MODE] = preference.key
+            prefs[KEY_SEASONAL_THEME_ENABLED] = enabled
             prefs[KEY_NEW_YEAR_THEME_ENABLED] = enabled
         }
     }
@@ -1471,6 +1774,8 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_USE_ORIGINAL_BRAND_ICONS = booleanPreferencesKey("use_original_brand_icons")
         private val KEY_AUTO_DELETE_SCREENSHOT_AFTER_OCR = booleanPreferencesKey("auto_delete_screenshot_after_ocr_v1")
         private val KEY_NEW_YEAR_THEME_ENABLED = booleanPreferencesKey("new_year_theme_enabled_v1")
+        private val KEY_SEASONAL_THEME_ENABLED = booleanPreferencesKey("seasonal_theme_enabled_v1")
+        private val KEY_SEASONAL_THEME_MODE = stringPreferencesKey("seasonal_theme_mode_v1")
         private val KEY_DAILY_RANDOM_APP_ICON = booleanPreferencesKey("daily_random_app_icon_v1")
         private val KEY_LAST_DAILY_ICON_ROTATE_DATE = stringPreferencesKey("last_daily_icon_rotate_date_v1")
         private val KEY_DAILY_ICON_SHUFFLE_QUEUE = stringPreferencesKey("daily_icon_shuffle_queue_v1")
@@ -1487,13 +1792,14 @@ class SettingsDataStore(private val context: Context) {
         private val KEY_OVERDUE_ALERT_ENABLED = booleanPreferencesKey("overdue_alert_enabled_v1")
         private val KEY_OVERDUE_ALERT_DAYS = intPreferencesKey("overdue_alert_days_v1")
         private val KEY_AUTO_ADD_NEW_STATION = booleanPreferencesKey("auto_add_new_station_v1")
-        private val KEY_AUTO_MARK_PICKED_UP_ON_DONE_NOTIFICATION = booleanPreferencesKey("auto_mark_picked_up_on_done_notif_v1")
-        private val KEY_INCLUDE_SMS_APP_NOTIFICATIONS = booleanPreferencesKey("include_sms_app_notifications_v1")
+        private val KEY_AUTO_READ_CLIPBOARD_ON_LAUNCH = booleanPreferencesKey("auto_read_clipboard_on_launch_v1")
         private val KEY_NOTIFICATION_LISTEN_ALL_APPS = booleanPreferencesKey("notification_listen_all_apps_v1")
         private val KEY_EXCLUDED_NOTIFICATION_PACKAGES = stringPreferencesKey("excluded_notification_packages_v1")
         private val KEY_INCLUDED_NOTIFICATION_PACKAGES = stringPreferencesKey("included_notification_packages_v1")
         private val KEY_SHOW_SUB_LOCATION_GLOBAL = booleanPreferencesKey("show_sub_location_global_v1")
         private val KEY_PRIORITIZE_SUB_LOCATION_SORT = booleanPreferencesKey("prioritize_sub_location_sort_v1")
+        private val KEY_SHOW_PENDING_PURCHASES_ON_HOME = booleanPreferencesKey("show_pending_purchases_on_home_v1")
+        private val KEY_PENDING_PURCHASES_JSON = stringPreferencesKey("pending_purchases_json_v1")
 
         internal fun parsePackageSet(raw: String?): Set<String> {
             if (raw.isNullOrBlank()) return emptySet()

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.mashirojkb.pickupcode.R
 import io.github.mashirojkb.pickupcode.ui.theme.buildAndroidAppleContinuousRectPath
+import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.rememberReducedMotionEnabled
 
@@ -178,7 +179,13 @@ fun AppBrandIcon(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .clipAppleIconSquircle()
+                .then(
+                    if (size <= 32.dp) {
+                        Modifier.clipAppleContinuous(io.github.mashirojkb.pickupcode.ui.theme.AppleCorners.SettingsIconCorner)
+                    } else {
+                        Modifier.clipAppleIconSquircle()
+                    }
+                )
         )
         val badgeResId = badgeDrawableRes(lastVisibleBadge)
         if (badgeResId != null && effectiveProgress > 0.005f) {

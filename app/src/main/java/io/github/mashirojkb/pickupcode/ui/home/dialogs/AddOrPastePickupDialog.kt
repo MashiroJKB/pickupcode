@@ -117,6 +117,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
+import io.github.mashirojkb.pickupcode.data.local.PendingPurchaseItem
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationRule
 import io.github.mashirojkb.pickupcode.ui.components.LiquidGlassCapsuleButton
@@ -136,10 +137,12 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
+import io.github.mashirojkb.pickupcode.ui.theme.AppleInkLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
 import io.github.mashirojkb.pickupcode.ui.theme.accessibleOnAccentColor
+import io.github.mashirojkb.pickupcode.ui.theme.appleGroupedSurface
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
 import io.github.mashirojkb.pickupcode.ui.theme.horizontalScrollEdgeFade
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlassDialog
@@ -164,6 +167,8 @@ fun AddOrPastePickupDialog(
     initialPasteText: String = "",
     isSubLocationEnabledForStation: (Int) -> Boolean = { false },
     remarkPresets: List<String> = emptyList(),
+    pendingPurchases: List<PendingPurchaseItem> = emptyList(),
+    activePendingParcelIds: Set<Long> = emptySet(),
     onRemoveRemarkPreset: (String) -> Unit = {},
     supportsScreenshotOcr: Boolean = true,
     isRecognizingScreenshot: Boolean = false,
@@ -171,13 +176,19 @@ fun AddOrPastePickupDialog(
     onPasteParse: (String, Int?) -> Unit,
     onEnterScreenshotTab: () -> Unit = {},
     onPickScreenshot: (Int?) -> Unit = {},
-    onManualAdd: (code: String, stationNumber: Int, productName: String, subLocation: String) -> Unit
+    onManualAdd: (
+        code: String,
+        stationNumber: Int,
+        productName: String,
+        subLocation: String,
+        linkedPendingPurchaseId: String?
+    ) -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val primaryColor = MaterialTheme.colorScheme.primary
-    val groupedSurface = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val groupedSurface = appleGroupedSurface(isDark)
     val maxTabIndex = if (supportsScreenshotOcr) 2 else 1
     // 动态记录「手动输入」自然紧凑高度，供「粘贴短信」「截图识别」精确对齐，既无多余留白又零跳动
     var measuredManualHeightPx by remember { mutableIntStateOf(0) }
@@ -191,6 +202,7 @@ fun AddOrPastePickupDialog(
     }
     var manualSubLocation by remember { mutableStateOf("") }
     var manualProduct by remember { mutableStateOf("") }
+    var selectedPendingPurchaseId by remember { mutableStateOf<String?>(null) }
     var rawSmsInput by remember(initialPasteText) { mutableStateOf(initialPasteText) }
 
     LaunchedEffect(tabIndex) {
@@ -395,7 +407,16 @@ fun AddOrPastePickupDialog(
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
                                 value = manualProduct,
-                                onValueChange = { manualProduct = it.take(24) },
+                                onValueChange = {
+                                    val cleaned = it.take(40)
+                                    manualProduct = cleaned
+                                    if (selectedPendingPurchaseId != null) {
+                                        val selectedItem = pendingPurchases.firstOrNull { p -> p.id == selectedPendingPurchaseId }
+                                        if (selectedItem == null || !selectedItem.title.equals(cleaned.trim(), ignoreCase = true)) {
+                                            selectedPendingPurchaseId = null
+                                        }
+                                    }
+                                },
                                 label = { Text("商品备注（选填）") },
                                 singleLine = true,
                                 shape = AppleCorners.InnerCardShape,
@@ -404,8 +425,18 @@ fun AddOrPastePickupDialog(
                             ProductRemarkPresetStrip(
                                 presets = remarkPresets,
                                 currentText = manualProduct,
-                                onSelectPreset = { preset -> manualProduct = preset },
+                                onSelectPreset = { preset ->
+                                    manualProduct = preset
+                                    selectedPendingPurchaseId = null
+                                },
                                 onRemovePreset = onRemoveRemarkPreset,
+                                pendingPurchases = pendingPurchases,
+                                selectedPendingPurchaseId = selectedPendingPurchaseId,
+                                activePendingParcelIds = activePendingParcelIds,
+                                onSelectPendingPurchase = { purchase ->
+                                    manualProduct = purchase.title
+                                    selectedPendingPurchaseId = purchase.id
+                                },
                                 modifier = Modifier.padding(top = 8.dp)
                             )
                         }
@@ -449,7 +480,15 @@ fun AddOrPastePickupDialog(
                                     } else {
                                         ""
                                     }
-                                    dismiss { onManualAdd(manualCode, manualStation, manualProduct, effectiveSubLoc) }
+                                    dismiss {
+                                        onManualAdd(
+                                            manualCode,
+                                            manualStation,
+                                            manualProduct,
+                                            effectiveSubLoc,
+                                            selectedPendingPurchaseId
+                                        )
+                                    }
                                 },
                                 enabled = canSaveManual,
                                 containerColor = saveManualBg,
@@ -590,7 +629,7 @@ fun AddOrPastePickupDialog(
                                 AppleLinearProgressBar(
                                     progress = null,
                                     accentColor = primaryColor,
-                                    trackColor = if (isDark) Color.White.copy(alpha = 0.12f) else Color(0xFF1C1C1E).copy(alpha = 0.08f),
+                                    trackColor = if (isDark) Color.White.copy(alpha = 0.12f) else AppleInkLight.copy(alpha = 0.08f),
                                     height = 5.dp,
                                     modifier = Modifier.width(180.dp)
                                 )

@@ -33,17 +33,17 @@ class NotificationAccessAndHistoryTest {
             )
         )
 
-        // 系统短信应用由独立开关 includeSmsAppNotifications 控制
-        assertFalse(
+        // 6.5 系统短信应用（含 5G 消息）已统一纳入监听应用，默认允许，可通过排除列表关闭
+        assertTrue(
             PickupNotificationListenerService.isPackageAllowedForSettings(
                 pkg = "com.android.mms",
                 settings = defaultSettings
             )
         )
-        assertTrue(
+        assertFalse(
             PickupNotificationListenerService.isPackageAllowedForSettings(
                 pkg = "com.android.mms",
-                settings = defaultSettings.copy(includeSmsAppNotifications = true)
+                settings = defaultSettings.copy(excludedNotificationPackages = setOf("com.android.mms"))
             )
         )
 

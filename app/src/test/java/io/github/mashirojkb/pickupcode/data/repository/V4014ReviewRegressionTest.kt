@@ -470,12 +470,11 @@ class V4014ReviewRegressionTest {
     // ─── P2-6 & P2-7 & P2-10: 首次重扫升序一次核销、遵守排除名单、300条单次写盘 ───
 
     @Test
-    fun p2_6_rescanHistoryCompletesAutoDoneOnFirstPassInChronologicalOrder() = runBlocking {
+    fun p2_6_rescanHistoryIngestsArrivalAndDoesNotDuplicateOnSecondPass() = runBlocking {
         val ctx = fakeContext()
         val dao = InMemoryPickupDao()
         val settings = AppSettings(
             stationRules = listOf(StationRule(1, "东门驿站", listOf("东门驿站"))),
-            autoMarkPickedUpOnDoneNotification = true,
             notificationListenAllApps = true
         )
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -483,7 +482,6 @@ class V4014ReviewRegressionTest {
             val (vm, _) = createViewModelWithSettings(dao, settings, scope)
             val recentNow = System.currentTimeMillis()
             val arrivalTime = recentNow - 5 * 60_000L
-            val doneTime = recentNow - 3 * 60_000L
             NotificationHistoryStore.record(
                 context = ctx,
                 packageName = "com.cainiao.wireless",
@@ -492,31 +490,19 @@ class V4014ReviewRegressionTest {
                 postTime = arrivalTime,
                 extractedCodes = listOf("1-2-3045")
             )
-            NotificationHistoryStore.record(
-                context = ctx,
-                packageName = "com.cainiao.wireless",
-                appLabel = "菜鸟",
-                text = "【东门驿站】您的包裹取件码 1-2-3045 已取件成功",
-                postTime = doneTime,
-                extractedCodes = emptyList()
-            )
-            // 界面列表保持倒序（签收在前、到件在后）
-            val displayed = NotificationHistoryStore.ensureLoaded(ctx, nowMillis = recentNow)
-            assertEquals(doneTime, displayed.first().postTime)
 
             vm.rescanNotificationHistory(ctx)
-            waitUntil { dao.getAllItemsSnapshot().any { it.isPickedUp } }
+            waitUntil { dao.getAllItemsSnapshot().any { it.code == "1-2-3045" } }
 
             val afterFirst = dao.getAllItemsSnapshot()
             assertEquals("首次重扫后应有 1 条记录", 1, afterFirst.size)
-            assertTrue("首次重扫结束后包裹即应为已签收状态", afterFirst.first().isPickedUp)
+            assertFalse("已移除自动核销，到件包裹应保持待取状态", afterFirst.first().isPickedUp)
 
-            // 二次重扫不应改变状态或重复建单
+            // 二次重扫不应重复建单
             vm.rescanNotificationHistory(ctx)
             delay(100)
             val afterSecond = dao.getAllItemsSnapshot()
             assertEquals(1, afterSecond.size)
-            assertTrue(afterSecond.first().isPickedUp)
         } finally {
             scope.cancel()
         }

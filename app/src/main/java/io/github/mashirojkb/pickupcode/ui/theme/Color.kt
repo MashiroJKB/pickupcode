@@ -23,6 +23,15 @@ val AppleOrangeButtonDark = Color(0xFFC46200)
 val AppleRedLight = Color(0xFFFF3B30)
 val AppleRedDark = Color(0xFFFF453A)
 
+// 分组卡片与二级表面语义色（避免 UI 页面硬编码裸十六进制色）
+val AppleGroupedSurfaceLight = Color(0xFFF2F2F7)
+val AppleGroupedSurfaceDark = Color(0xFF2C2C2E)
+val AppleElevatedSurfaceDark = Color(0xFF3A3A3C)
+val AppleInkLight = Color(0xFF1C1C1E)
+
+fun appleGroupedSurface(isDark: Boolean): Color =
+    if (isDark) AppleGroupedSurfaceDark else AppleGroupedSurfaceLight
+
 /**
  * 依据 sRGB 相对亮度自动返回高对比度前景色：
  * 保持浅色模式 8 组鲜活胶囊的纯净白字质感，同时让暗黑模式下高亮度荧光色

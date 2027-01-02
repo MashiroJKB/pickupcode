@@ -970,21 +970,54 @@ object PickupLiveUpdateManager {
     }
 
     /**
-     * 申请忽略电池优化（允许后台高耗电）：优先拉起系统原生一键弹窗，不可达时依次回退电池列表与应用信息页
+     * 申请忽略电池优化（允许后台高耗电）：
+     * - 未开启时优先拉起系统原生一键授权弹窗，不可达时直接跳本应用「应用信息」详情页；
+     * - 已开启时直接跳转「取件码」本应用的系统应用详情页（不再打开全系统应用总列表）。
      */
     @SuppressLint("BatteryLife")
     fun requestIgnoreBatteryOptimizations(context: Context): Boolean {
+        if (isIgnoringBatteryOptimizations(context)) {
+            return openBatteryOptimizationSettings(context)
+        }
         val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = Uri.parse("package:${context.packageName}")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (runCatching { context.startActivity(directIntent) }.isSuccess) return true
 
-        val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { context.startActivity(listIntent) }.isSuccess) return true
+        return openBatteryOptimizationSettings(context)
+    }
 
+    /**
+     * 直接跳转到「取件码」本应用的系统应用/电池详情项（避免落入全系统应用总列表）
+     */
+    fun openBatteryOptimizationSettings(context: Context): Boolean {
+        val pkg = context.packageName
+        val signature = "${Build.MANUFACTURER.orEmpty()} ${Build.BRAND.orEmpty()}".lowercase(Locale.ROOT)
+        val oemBatteryDirectCandidates = buildList {
+            if ("xiaomi" in signature || "redmi" in signature || "poco" in signature) {
+                add(
+                    Intent().apply {
+                        component = ComponentName(
+                            "com.miui.powerkeeper",
+                            "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"
+                        )
+                        putExtra("package_name", pkg)
+                        putExtra("package_label", "取件码")
+                    }
+                )
+            }
+        }
+        val pm = context.packageManager
+        for (intent in oemBatteryDirectCandidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val exported = runCatching {
+                pm.resolveActivity(intent, 0)?.activityInfo?.exported == true
+            }.getOrDefault(false)
+            if (exported && runCatching { context.startActivity(intent) }.isSuccess) {
+                return true
+            }
+        }
         return RestrictedSettingsHelper.openAppDetailsSettings(context)
     }
 

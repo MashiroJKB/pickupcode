@@ -260,14 +260,6 @@ class Phase0RecognitionUpgradeTest {
         assertEquals("", bucketRes[0].productName)
         assertEquals("高钙纯牛奶整箱装", bucketRes[1].productName)
 
-        // 4. 已取/已签收自动核销信号解析
-        val doneSignal = PickupMessageParser.parsePickedUpDoneSignal(
-            "【菜鸟驿站】您的包裹（取件码 12-3-4008）已取走，感谢使用。",
-            defaultRules
-        )
-        assertNotNull(doneSignal)
-        assertEquals(listOf("12-3-4008"), doneSignal!!.codes)
-
         // 5. 自动添加新驿站候选识别（具体新站识别成功，纯泛化名拒绝）
         val newStation = PickupMessageParser.extractNewStationCandidate(
             "【星光苑菜鸟驿站】您的包裹已到达星光苑菜鸟驿站，取件码 5-2-1099。",
@@ -295,11 +287,11 @@ class Phase0RecognitionUpgradeTest {
         assertTrue(splitCandidates.any { it.contains("西区北门") })
         assertFalse(splitCandidates.any { it == "菜鸟驿站" })
 
-        // 7. 通知白名单与 5G 系统短信补盲校验
+        // 7. 通知白名单与 5G 系统短信补盲校验（6.5 已合并入监听应用默认放行）
         assertTrue(PickupNotificationListenerService.isPackageAllowed("com.xingin.xhs", false))
         assertTrue(PickupNotificationListenerService.isPackageAllowed("com.shizhuang.duapp", false))
         assertTrue(PickupNotificationListenerService.isPackageAllowed("com.sankuai.meituan", false))
-        assertFalse(PickupNotificationListenerService.isPackageAllowed("com.android.mms", false))
+        assertTrue(PickupNotificationListenerService.isPackageAllowed("com.android.mms", false))
         assertTrue(PickupNotificationListenerService.isPackageAllowed("com.android.mms", true))
     }
 

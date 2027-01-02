@@ -234,14 +234,17 @@ class IdentityCodeConfigTest {
         assertEquals(
             listOf(
                 io.github.mashirojkb.pickupcode.data.local.HomeSectionType.IDENTITY_CODES,
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.PENDING_PURCHASES,
                 io.github.mashirojkb.pickupcode.data.local.HomeSectionType.PICKUP_LIST,
                 io.github.mashirojkb.pickupcode.data.local.HomeSectionType.HISTORY_PACKAGES
             ),
             defaultOrder
         )
+        // 老用户 3 项顺序自动将 PENDING_PURCHASES 插入 PICKUP_LIST 之前
         assertEquals(
             listOf(
                 io.github.mashirojkb.pickupcode.data.local.HomeSectionType.HISTORY_PACKAGES,
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.PENDING_PURCHASES,
                 io.github.mashirojkb.pickupcode.data.local.HomeSectionType.PICKUP_LIST,
                 io.github.mashirojkb.pickupcode.data.local.HomeSectionType.IDENTITY_CODES
             ),
@@ -250,6 +253,7 @@ class IdentityCodeConfigTest {
         // 残缺或重复键自动补齐且去重
         assertEquals(
             listOf(
+                io.github.mashirojkb.pickupcode.data.local.HomeSectionType.PENDING_PURCHASES,
                 io.github.mashirojkb.pickupcode.data.local.HomeSectionType.PICKUP_LIST,
                 io.github.mashirojkb.pickupcode.data.local.HomeSectionType.IDENTITY_CODES,
                 io.github.mashirojkb.pickupcode.data.local.HomeSectionType.HISTORY_PACKAGES
@@ -991,53 +995,74 @@ class IdentityCodeConfigTest {
     }
 
     @Test
-    fun `validates new year theme defaults, backup round-trip, legacy christmas json compat, starfield and share palette`() {
+    fun `validates seasonal theme defaults, backup round-trip, legacy json compat, date rules and share palette`() {
         val defaults = io.github.mashirojkb.pickupcode.data.local.AppSettings()
-        assertTrue(defaults.newYearThemeEnabled)
+        assertTrue(defaults.seasonalThemeEnabled)
         assertTrue(defaults.showProductRemark)
 
         val jsonOff = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.serialize(
-            settings = defaults.copy(newYearThemeEnabled = false, showProductRemark = false),
+            settings = defaults.copy(seasonalThemeEnabled = false, showProductRemark = false),
             items = emptyList()
         )
         val restoredOff = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.parse(jsonOff)
         org.junit.Assert.assertNotNull(restoredOff)
-        assertFalse(restoredOff!!.preferences.newYearThemeEnabled)
+        assertFalse(restoredOff!!.preferences.seasonalThemeEnabled)
         assertFalse(restoredOff.preferences.showProductRemark)
 
-        // 向后兼容：反序列化含历史 christmasThemeEnabled 字段的旧备份 JSON 平滑忽略不崩溃，且默认启用元旦跨年主题
-        val legacyJson = jsonOff.replace("\"newYearThemeEnabled\":false", "\"christmasThemeEnabled\":false")
+        // 向后兼容：反序列化含历史 christmasThemeEnabled 字段（且无新 seasonalThemeMode/seasonalThemeEnabled）的旧备份 JSON 平滑兼容不崩溃
+        val legacyJson = jsonOff
+            .replace("\"seasonalThemeMode\":\"off\",", "")
+            .replace(",\"seasonalThemeMode\":\"off\"", "")
+            .replace("\"seasonalThemeEnabled\":false", "\"christmasThemeEnabled\":false")
         val restoredLegacy = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.parse(legacyJson)
         org.junit.Assert.assertNotNull(restoredLegacy)
-        assertTrue(restoredLegacy!!.preferences.newYearThemeEnabled)
+        assertTrue(restoredLegacy!!.preferences.seasonalThemeEnabled)
+        assertEquals(
+            io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.AUTO,
+            restoredLegacy.preferences.seasonalThemePreference
+        )
 
-        val particles = io.github.mashirojkb.pickupcode.ui.components.createNewYearStarParticles(count = 30)
-        assertEquals(30, particles.size)
-        val starCount = particles.count { it.isFourPointStar }
-        assertTrue(starCount in 4..6)
+        // 手动指定三季主题备份往返一致
+        val jsonWinter = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.serialize(
+            settings = defaults.copy(
+                seasonalThemePreference = io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.WINTER
+            ),
+            items = emptyList()
+        )
+        val restoredWinter = io.github.mashirojkb.pickupcode.data.backup.LocalBackupManager.parse(jsonWinter)
+        org.junit.Assert.assertNotNull(restoredWinter)
+        assertEquals(
+            io.github.mashirojkb.pickupcode.ui.components.SeasonalThemePreference.WINTER,
+            restoredWinter!!.preferences.seasonalThemePreference
+        )
 
-        val confetti = io.github.mashirojkb.pickupcode.ui.components.createNewYearConfettiPieces(count = 26)
-        assertEquals(26, confetti.size)
+        val normalLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(
+            isDark = false,
+            seasonalThemeType = io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeType.NONE
+        )
+        val winterLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(
+            isDark = false,
+            seasonalThemeType = io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeType.WINTER
+        )
+        assertNotEquals(normalLight.backgroundColor, winterLight.backgroundColor)
 
-        val normalLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = false, newYearThemeEnabled = false)
-        val nyLight = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = false, newYearThemeEnabled = true)
-        assertNotEquals(normalLight.backgroundColor, nyLight.backgroundColor)
-        assertEquals(0xFFF7F4EE.toInt(), nyLight.backgroundColor)
-
-        val nyDark = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(isDark = true, newYearThemeEnabled = true)
-        assertEquals(0xFF0D1322.toInt(), nyDark.backgroundColor)
+        val springFestivalDark = io.github.mashirojkb.pickupcode.util.PickupShareHelper.resolveSharePalette(
+            isDark = true,
+            seasonalThemeType = io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeType.SPRING_FESTIVAL
+        )
+        assertEquals(0xFF1A0D0E.toInt(), springFestivalDark.backgroundColor)
 
         assertEquals(
-            "元旦跨年主題",
+            "冬日主題",
             io.github.mashirojkb.pickupcode.util.AppLocalizer.translate(
-                "元旦跨年主题",
+                "冬日主题",
                 io.github.mashirojkb.pickupcode.util.AppLanguage.ZH_TW
             )
         )
         assertEquals(
-            "New Year Theme",
+            "Winter Theme",
             io.github.mashirojkb.pickupcode.util.AppLocalizer.translate(
-                "元旦跨年主题",
+                "冬日主题",
                 io.github.mashirojkb.pickupcode.util.AppLanguage.EN
             )
         )

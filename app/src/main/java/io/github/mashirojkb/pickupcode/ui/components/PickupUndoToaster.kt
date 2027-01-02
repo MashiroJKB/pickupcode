@@ -51,8 +51,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mashirojkb.pickupcode.data.local.PendingPurchaseItem
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenButtonDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
@@ -66,16 +68,18 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 /**
- * 承载单条或连续批量「标为已取」的底栏变形撤销上下文（不显示具体取件码）。
+ * 承载单条或连续批量「标为已取」以及「待到货移除」的底栏变形撤销上下文。
  */
 data class PickupUndoToastEntry(
     val id: Long,
     val count: Int,
     val itemIds: List<Long>,
+    val customMessage: String? = null,
+    val pendingPurchaseToRestore: PendingPurchaseItem? = null,
     val durationMs: Long = DEFAULT_UNDO_DURATION_MS
 ) {
     val message: String
-        get() = "已标为已取 $count 件"
+        get() = customMessage ?: "已标为已取 $count 件"
 
     companion object {
         const val DEFAULT_UNDO_DURATION_MS = 3500L
@@ -101,7 +105,7 @@ class PickupUndoToasterState {
         durationMs: Long = PickupUndoToastEntry.DEFAULT_UNDO_DURATION_MS
     ) {
         if (itemIds.isEmpty()) return
-        val current = activeEntry
+        val current = activeEntry?.takeIf { it.pendingPurchaseToRestore == null }
         val mergedIds = if (current != null) {
             (current.itemIds + itemIds).distinct()
         } else {
@@ -111,6 +115,20 @@ class PickupUndoToasterState {
             id = undoToastIdSeed.getAndIncrement(),
             count = mergedIds.size,
             itemIds = mergedIds,
+            durationMs = durationMs
+        )
+    }
+
+    fun showPendingPurchaseUndo(
+        item: PendingPurchaseItem,
+        durationMs: Long = PickupUndoToastEntry.DEFAULT_UNDO_DURATION_MS
+    ) {
+        activeEntry = PickupUndoToastEntry(
+            id = undoToastIdSeed.getAndIncrement(),
+            count = 1,
+            itemIds = emptyList(),
+            customMessage = "已移除「${item.title.take(10)}」",
+            pendingPurchaseToRestore = item,
             durationMs = durationMs
         )
     }
@@ -159,6 +177,7 @@ fun rememberPickupUndoToasterState(): PickupUndoToasterState = remember { Pickup
 fun LiquidGlassUndoDock(
     entry: PickupUndoToastEntry,
     onUndo: (List<Long>) -> Unit,
+    onUndoPendingPurchase: (PendingPurchaseItem) -> Unit = {},
     onDismiss: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -315,16 +334,29 @@ fun LiquidGlassUndoDock(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                RollingCounterText(
-                    count = entry.count,
-                    prefix = "已标为已取 ",
-                    suffix = " 件",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.5.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                if (entry.customMessage != null) {
+                    Text(
+                        text = entry.customMessage,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    RollingCounterText(
+                        count = entry.count,
+                        prefix = "已标为已取 ",
+                        suffix = " 件",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(4.dp))
@@ -352,9 +384,14 @@ fun LiquidGlassUndoDock(
                         } else {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
+                        val pendingPurchase = entry.pendingPurchaseToRestore
                         val idsToRestore = entry.itemIds
                         finishDismiss()
-                        onUndo(idsToRestore)
+                        if (pendingPurchase != null) {
+                            onUndoPendingPurchase(pendingPurchase)
+                        } else {
+                            onUndo(idsToRestore)
+                        }
                     }
                     .padding(horizontal = 20.dp)
             ) {

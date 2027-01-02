@@ -215,7 +215,7 @@ fun WidgetOnboardingGuideDialog(
                                     modifier = Modifier
                                         .width(84.dp)
                                         .height(52.dp)
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .clip(AppleCorners.SmallElementShape)
                                         .background(previewCanvasBg)
                                         .padding(4.dp)
                                 ) {

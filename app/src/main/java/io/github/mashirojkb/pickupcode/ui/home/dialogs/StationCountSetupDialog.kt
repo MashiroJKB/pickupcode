@@ -100,7 +100,7 @@ fun StationCountSetupDialog(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 isError = countText.isNotEmpty() && !isValidCount,
-                shape = RoundedCornerShape(AppleCorners.InnerCard),
+                shape = AppleCorners.InnerCardShape,
                 modifier = Modifier.fillMaxWidth()
             )
 

@@ -561,12 +561,11 @@ class V4015ReviewRegressionTest {
     // ─── #14: 重复推送到件通知不得覆盖首次到件时间导致自动核销失效 ───────────────
 
     @Test
-    fun repeatedArrivalDoesNotMoveTheFirstArrivalPastPickup() = runBlocking {
+    fun repeatedArrivalPreservesOriginalFirstPostTime() = runBlocking {
         val ctx = fakeContext()
         val dao = InMemoryPickupDao()
         val settings = AppSettings(
             stationRules = listOf(StationRule(1, "东门驿站", listOf("东门驿站"))),
-            autoMarkPickedUpOnDoneNotification = true,
             notificationListenAllApps = true
         )
         val (store, _) = allocateSettingsDataStoreWithFlow(settings)
@@ -576,15 +575,11 @@ class V4015ReviewRegressionTest {
             val vm = PickupViewModel(repository = repo, settingsDataStore = store, workScopeOverride = scope)
             val now = System.currentTimeMillis()
             val t1200 = now - 6 * 60_000L
-            val t1202 = now - 4 * 60_000L
             val t1204 = now - 2 * 60_000L
 
             val arrivalText = "【东门驿站】您的包裹已到东门驿站，取件码 6-1-4096"
-            val doneText = "【东门驿站】您的包裹取件码 6-1-4096 已取件成功"
 
-            // 12:00 到件 → 12:02 签收 → 12:04 同正文重复推送到件
             NotificationHistoryStore.record(ctx, "com.cainiao.wireless", "菜鸟", arrivalText, t1200, listOf("6-1-4096"))
-            NotificationHistoryStore.record(ctx, "com.cainiao.wireless", "菜鸟", doneText, t1202, emptyList())
             NotificationHistoryStore.record(ctx, "com.cainiao.wireless", "菜鸟", arrivalText, t1204, listOf("6-1-4096"))
 
             val records = NotificationHistoryStore.ensureLoaded(ctx, nowMillis = now)
@@ -592,13 +587,9 @@ class V4015ReviewRegressionTest {
             assertEquals("列表最近时间应更新为 12:04", t1204, arrivalRec.postTime)
             assertEquals("首次事件时间 firstPostTime 必须保持 12:00 不被覆盖", t1200, arrivalRec.firstPostTime)
 
-            // 首次重扫应按 firstPostTime（12:00 < 12:02）升序回放，一次完成核销！
             vm.rescanNotificationHistory(ctx)
-            waitUntil { dao.getAllItemsSnapshot().any { it.isPickedUp } }
-
-            val all = dao.getAllItemsSnapshot()
-            assertEquals(1, all.size)
-            assertTrue("重复推送到件提醒后，重扫仍应一次自动核销为已取", all.first().isPickedUp)
+            waitUntil { dao.getAllItemsSnapshot().any { it.code == "6-1-4096" } }
+            assertEquals(1, dao.getAllItemsSnapshot().size)
         } finally {
             scope.cancel()
         }
@@ -610,7 +601,7 @@ class V4015ReviewRegressionTest {
     fun subLocationSortDecoupledByDefaultAndRemarkModesRoundTrip() {
         val defaultSettings = AppSettings()
         assertEquals(ProductRemarkDisplayMode.ALWAYS, defaultSettings.productRemarkDisplayMode)
-        assertFalse("默认不强行按二级位置打乱取件码排序", defaultSettings.prioritizeSubLocationSort)
+        assertTrue("v4.0.17 新装默认优先按二级位置排序", defaultSettings.prioritizeSubLocationSort)
 
         val list = listOf(
             PickupItemEntity(id = 1, code = "1-1-1001", rawMessage = "【菜鸟驿站】取件码1-1-1001"),

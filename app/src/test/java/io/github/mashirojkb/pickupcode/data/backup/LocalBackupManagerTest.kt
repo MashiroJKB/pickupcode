@@ -673,10 +673,10 @@ class LocalBackupManagerTest {
         assertTrue(parsed.pickupItems[1].isAutoArchived)
         assertFalse(parsed.pickupItems[2].isAutoArchived)
 
-        // 3. DISMISSED_PARCEL 自动延长为长期有效，DONE_SIGNAL 保留原短期过期
+        // 3. DISMISSED_PARCEL 自动延长为长期有效，已下线的 DONE_SIGNAL 导入时静默丢弃
         val srcMap = parsed.processedSources.associateBy { it.fingerprint }
         assertEquals(ProcessedSourceEntity.DISMISSED_PARCEL_PERMANENT_EXPIRES_AT, srcMap[dismissedFp]!!.expiresAt)
-        assertEquals(shortExpiresAt, srcMap[doneFp]!!.expiresAt)
+        assertFalse(srcMap.containsKey(doneFp))
     }
 
     @Test

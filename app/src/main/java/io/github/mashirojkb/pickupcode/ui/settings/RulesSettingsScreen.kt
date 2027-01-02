@@ -3,6 +3,7 @@ package io.github.mashirojkb.pickupcode.ui.settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -38,14 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.mashirojkb.pickupcode.data.local.AppSettings
 import io.github.mashirojkb.pickupcode.data.local.PickupItemEntity
 import io.github.mashirojkb.pickupcode.data.local.StationBusinessHours
@@ -59,7 +58,6 @@ import io.github.mashirojkb.pickupcode.ui.settings.dialogs.AddNewStationDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.BusinessHoursDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.CustomSubLocationRulesDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.EditStationRuleDialog
-import io.github.mashirojkb.pickupcode.ui.settings.dialogs.ExcludedCodeTokensDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.ImportStationRulesDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.ResetStationRulesConfirmDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.RuleMatchTestDialog
@@ -67,21 +65,13 @@ import io.github.mashirojkb.pickupcode.ui.settings.dialogs.SmsTokenRuleBuilderDi
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.SplitStationRuleDialog
 import io.github.mashirojkb.pickupcode.ui.settings.dialogs.StationRuleQrDialog
 import io.github.mashirojkb.pickupcode.ui.theme.AppIcons
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleInsetDivider
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
+import io.github.mashirojkb.pickupcode.ui.theme.SettingsBadgePalette
+import io.github.mashirojkb.pickupcode.ui.theme.drawReorderHairlineDivider
 import io.github.mashirojkb.pickupcode.ui.theme.groupedReorderCardRow
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
-import io.github.mashirojkb.pickupcode.util.ScreenshotOcrHelper
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -91,6 +81,8 @@ private const val STATION_RULE_KEY_PREFIX = "station_rule_"
 fun RulesSettingsScreen(
     settings: AppSettings,
     items: List<PickupItemEntity> = emptyList(),
+    initialOpenRuleTest: Boolean = false,
+    initialOpenRuleQrExport: Boolean = false,
     onAddStation: (displayName: String, badgeNumber: Int?, keywords: List<String>) -> Unit,
     onDeleteStation: (stationNumber: Int) -> Unit,
     onReorderStations: (List<StationRule>) -> Unit,
@@ -98,9 +90,6 @@ fun RulesSettingsScreen(
     onRemoveStationKeyword: (stationNumber: Int, keyword: String) -> Unit,
     onUpdateStationRuleInfo: (stationNumber: Int, newName: String, badgeNumber: Int?, keywords: List<String>, pendingNewKeyword: String) -> Unit,
     onSplitStationRule: (sourceStationNumber: Int, sourceRemainingKeywords: List<String>, newStationName: String, newStationKeywords: List<String>) -> Unit = { _, _, _, _ -> },
-    onToggleAutoAddNewStation: (Boolean) -> Unit = {},
-    onToggleAutoMarkPickedUpOnDoneNotification: (Boolean) -> Unit = {},
-    onToggleAutoDeleteScreenshotAfterOcr: (Boolean) -> Unit = {},
     onSetSubLocationGlobal: (Boolean) -> Unit = {},
     onTogglePrioritizeSubLocationSort: (Boolean) -> Unit = {},
     onSetSubLocationForStation: (stationNumber: Int, enabled: Boolean) -> Unit = { _, _ -> },
@@ -109,7 +98,6 @@ fun RulesSettingsScreen(
     onUpdateStationCustomBusinessHours: (stationNumber: Int, hours: StationBusinessHours?) -> Unit = { _, _ -> },
     onResetStationRules: () -> Unit,
     onAddExcludedCodeToken: (String) -> Unit,
-    onRemoveExcludedCodeToken: (String) -> Unit,
     onExportStationRules: () -> Unit,
     onImportStationRules: (String) -> Unit,
     onExportStationRulesTokenText: () -> String = { "" },
@@ -120,21 +108,19 @@ fun RulesSettingsScreen(
 ) {
     val haptic = LocalHapticFeedback.current
     val isDark = isSystemInDarkTheme()
-    val statusAmber = if (isDark) AppleOrangeDark else AppleOrangeLight
-    val deleteRed = if (isDark) AppleRedDark else AppleRedLight
+    val deleteRed = SettingsBadgePalette.red(isDark)
     val listState = rememberLazyListState()
 
     var editingStationNumber by remember { mutableStateOf<Int?>(null) }
     var splittingStationNumber by remember { mutableStateOf<Int?>(null) }
     var showAddStationDialog by remember { mutableStateOf(false) }
     var showImportRulesDialog by remember { mutableStateOf(false) }
-    var showRuleTestDialog by remember { mutableStateOf(false) }
+    var showRuleTestDialog by remember { mutableStateOf(initialOpenRuleTest) }
     var showSmsTokenBuilderDialog by remember { mutableStateOf(false) }
     var smsTokenBuilderTargetStation by remember { mutableStateOf<Int?>(null) }
     var smsTokenBuilderInitialText by remember { mutableStateOf("") }
-    var showExcludedTokensDialog by remember { mutableStateOf(false) }
     var showResetRulesConfirmDialog by remember { mutableStateOf(false) }
-    var showRuleQrExportDialog by remember { mutableStateOf(false) }
+    var showRuleQrExportDialog by remember { mutableStateOf(initialOpenRuleQrExport) }
     var showCustomSubLocationDialog by remember { mutableStateOf(false) }
     var businessHoursStationNumber by remember { mutableStateOf<Int?>(null) }
     var expandSubLocationStations by remember { mutableStateOf(false) }
@@ -166,18 +152,23 @@ fun RulesSettingsScreen(
         val fromIdx = localRules.indexOfFirst { "$STATION_RULE_KEY_PREFIX${it.stationNumber}" == fromKey }
         val toIdx = localRules.indexOfFirst { "$STATION_RULE_KEY_PREFIX${it.stationNumber}" == toKey }
         if (fromIdx != -1 && toIdx != -1 && fromIdx != toIdx) {
+            val anchorIdx = listState.firstVisibleItemIndex
+            val anchorOffset = listState.firstVisibleItemScrollOffset
             localRules = localRules.toMutableList().apply {
                 add(toIdx, removeAt(fromIdx))
+            }
+            if (from.index == anchorIdx || to.index == anchorIdx) {
+                listState.requestScrollToItem(anchorIdx, anchorOffset)
             }
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
 
-    val actionIconBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color(0xFF1C1C1E).copy(alpha = 0.055f)
-    val verticalSepColor = if (isDark) Color(0xFF545458).copy(alpha = 0.55f) else Color(0xFF3C3C43).copy(alpha = 0.12f)
+    val actionIconBg = SettingsBadgePalette.pillSurface(isDark)
+    val verticalSepColor = SettingsBadgePalette.subtleBorder(isDark)
 
     SettingsSubPageScaffold(
-        title = SettingsSubPage.RULES.title,
+        title = SettingsSubPage.STATION_MANAGEMENT.title,
         onBack = onBack,
         modifier = modifier
     ) { contentPadding ->
@@ -187,204 +178,10 @@ fun RulesSettingsScreen(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-        // 1. 自动识别（独立卡片：自动添加、已取自动标记、OCR 删原图、屏蔽误识别）
-        item(key = "auto_recognition_card") {
-            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-            val greenAccent = if (isDark) AppleGreenDark else AppleGreenLight
-            Column(modifier = Modifier.fillMaxWidth()) {
-                SettingsSectionHeader(title = "自动识别")
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .settingsRowClick {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleAutoAddNewStation(!settings.autoAddNewStation)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 11.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            AppleSettingsIconBadge(
-                                icon = AppIcons.Storefront,
-                                containerColor = blueAccent
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "自动添加新快递房",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        LiquidSwitch(
-                            checked = settings.autoAddNewStation,
-                            onCheckedChange = { enabled ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleAutoAddNewStation(enabled)
-                            }
-                        )
-                    }
-
-                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .settingsRowClick {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleAutoMarkPickedUpOnDoneNotification(!settings.autoMarkPickedUpOnDoneNotification)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 11.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            AppleSettingsIconBadge(
-                                icon = AppIcons.DoneAll,
-                                containerColor = greenAccent
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "收到已取通知自动标记已取",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        LiquidSwitch(
-                            checked = settings.autoMarkPickedUpOnDoneNotification,
-                            onCheckedChange = { enabled ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleAutoMarkPickedUpOnDoneNotification(enabled)
-                            }
-                        )
-                    }
-
-                    if (ScreenshotOcrHelper.isSupported) {
-                        AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsRowClick {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleAutoDeleteScreenshotAfterOcr(!settings.autoDeleteScreenshotAfterOcr)
-                                }
-                                .padding(horizontal = 16.dp, vertical = 11.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                AppleSettingsIconBadge(
-                                    icon = AppIcons.DeleteOutline,
-                                    containerColor = deleteRed
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "识别后自动删除原图",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            LiquidSwitch(
-                                checked = settings.autoDeleteScreenshotAfterOcr,
-                                onCheckedChange = { enabled ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleAutoDeleteScreenshotAfterOcr(enabled)
-                                }
-                            )
-                        }
-                    }
-
-                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .settingsRowClick {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showExcludedTokensDialog = true
-                            }
-                            .padding(horizontal = 16.dp, vertical = 11.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            AppleSettingsIconBadge(
-                                icon = AppIcons.Block,
-                                containerColor = statusAmber
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "屏蔽误识别内容",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (settings.excludedCodeTokens.isEmpty()) {
-                                    "未设置"
-                                } else {
-                                    "已设 ${settings.excludedCodeTokens.size} 项"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                softWrap = false,
-                                maxLines = 1
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = AppIcons.ArrowForwardIos,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(20.dp))
-            }
-        }
-
-        // 2. 快递房规则（独立工具条 + 下方无缝可拖拽快递房列表）
+        // 1. 快递房列表（独立工具条 + 下方无缝可拖拽快递房列表）
         item(key = "station_rules_header") {
             SettingsSectionHeader(
-                title = "快递房规则",
+                title = "快递房列表",
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -410,7 +207,6 @@ fun RulesSettingsScreen(
                             Text(
                                 text = "添加快递房",
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
@@ -439,7 +235,6 @@ fun RulesSettingsScreen(
                             Text(
                                 text = "重置",
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -453,6 +248,14 @@ fun RulesSettingsScreen(
         }
 
         item(key = "station_rules_top_panel") {
+            val rulesTopDividerAlphaState = animateFloatAsState(
+                targetValue = if (localRules.isNotEmpty() && !isDraggingAnyStation) 1f else 0f,
+                animationSpec = tween(
+                    durationMillis = if (isDraggingAnyStation) 90 else 180,
+                    easing = FastOutSlowInEasing
+                ),
+                label = "station_rules_top_divider_alpha"
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -461,8 +264,13 @@ fun RulesSettingsScreen(
                         isLast = localRules.isEmpty(),
                         isDragging = false
                     )
+                    .drawReorderHairlineDivider(
+                        alphaProvider = { rulesTopDividerAlphaState.value },
+                        startIndent = 16.dp,
+                        endIndent = 16.dp
+                    )
             ) {
-                    // 识别规则模拟测试 / 导出规则 / 导入规则三联发丝操作栏
+                    // 模拟测试 / 导出规则 / 导入规则三联发丝操作栏
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -490,7 +298,6 @@ fun RulesSettingsScreen(
                             Text(
                                 text = "模拟测试",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
@@ -527,7 +334,6 @@ fun RulesSettingsScreen(
                             Text(
                                 text = "导出规则",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
@@ -564,7 +370,6 @@ fun RulesSettingsScreen(
                             Text(
                                 text = "导入规则",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
@@ -595,15 +400,14 @@ fun RulesSettingsScreen(
                         ) {
                             Icon(
                                 imageVector = AppIcons.QrCode2,
-                                contentDescription = "生成规则二维码",
+                                contentDescription = "导出规则二维码",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "生成规则二维码",
+                                text = "导出规则二维码",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
@@ -632,15 +436,14 @@ fun RulesSettingsScreen(
                         ) {
                             Icon(
                                 imageVector = AppIcons.QrCodeScanner,
-                                contentDescription = "选图扫二维码导入",
+                                contentDescription = "导入规则二维码",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "二维码图片导入",
+                                text = "导入规则二维码",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
@@ -648,18 +451,6 @@ fun RulesSettingsScreen(
                                 maxLines = 1
                             )
                         }
-                    }
-
-                    val rulesTopDividerAlpha by animateFloatAsState(
-                        targetValue = if (!isDraggingAnyStation) 1f else 0f,
-                        animationSpec = tween(
-                            durationMillis = if (isDraggingAnyStation) 90 else 180,
-                            easing = FastOutSlowInEasing
-                        ),
-                        label = "station_rules_top_divider_alpha"
-                    )
-                    Box(modifier = Modifier.graphicsLayer { alpha = rulesTopDividerAlpha }) {
-                        AppleInsetDivider(startIndent = 16.dp, endIndent = 16.dp)
                     }
 
                     if (localRules.isEmpty()) {
@@ -681,7 +472,7 @@ fun RulesSettingsScreen(
             }
         }
 
-        // 各快递房规则直接作为 LazyColumn 子项，支持 Calvin-LL/Reorderable 零裁剪悬浮与边缘自动滚动
+        // 各快递房规则直接作为 LazyColumn 子项，使用零布局占位发丝线彻底消除拖拽高度差跳动
         if (localRules.isNotEmpty()) {
             itemsIndexed(
                 items = localRules,
@@ -693,7 +484,7 @@ fun RulesSettingsScreen(
                     key = itemKey
                 ) { isDragging ->
                     val accent = stationAccentColor(rule.stationNumber, isDark)
-                    val ruleDividerAlpha by animateFloatAsState(
+                    val ruleDividerAlphaState = animateFloatAsState(
                         targetValue = if (index < localRules.lastIndex && !isDragging && !isDraggingAnyStation) 1f else 0f,
                         animationSpec = tween(
                             durationMillis = if (isDragging || isDraggingAnyStation) 90 else 180,
@@ -702,7 +493,9 @@ fun RulesSettingsScreen(
                         label = "station_rule_divider_alpha"
                     )
 
-                    Column(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
                             .groupedReorderCardRow(
@@ -710,102 +503,95 @@ fun RulesSettingsScreen(
                                 isLast = index == localRules.lastIndex,
                                 isDragging = isDragging
                             )
+                            .drawReorderHairlineDivider(
+                                alphaProvider = { ruleDividerAlphaState.value },
+                                startIndent = 28.dp,
+                                endIndent = AppleCorners.SettingsRowPadding
+                            )
+                            .padding(AppleCorners.SettingsRowPadding)
                     ) {
+                        // 左侧色条与名称区绑定长按拖拽，右侧编辑/删除按钮独立无手势冲突
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 11.dp)
-                        ) {
-                            // 左侧色条与名称区绑定长按拖拽，右侧编辑/删除按钮独立无手势冲突
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .then(
-                                        if (localRules.size > 1) {
-                                            Modifier.longPressDraggableHandle(
-                                                onDragStarted = {
-                                                    isDraggingAnyStation = true
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                },
-                                                onDragStopped = {
-                                                    isDraggingAnyStation = false
-                                                    if (localRules != latestPersistedRules) {
-                                                        pendingRuleOrderIds = localRules.map { it.stationNumber }
-                                                        latestOnReorderStations(localRules)
-                                                    }
+                                .weight(1f)
+                                .then(
+                                    if (localRules.size > 1) {
+                                        Modifier.longPressDraggableHandle(
+                                            onDragStarted = {
+                                                isDraggingAnyStation = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onDragStopped = {
+                                                isDraggingAnyStation = false
+                                                if (localRules != latestPersistedRules) {
+                                                    pendingRuleOrderIds = localRules.map { it.stationNumber }
+                                                    latestOnReorderStations(localRules)
                                                 }
-                                            )
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(4.dp)
-                                        .height(16.dp)
-                                        .background(accent, AppleCorners.PillShape)
+                                            }
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = rule.displayName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(actionIconBg, CircleShape)
-                                        .clip(CircleShape)
-                                        .appleBounceClick(pressedScale = 0.90f) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            editingStationNumber = rule.stationNumber
-                                        }
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.Edit,
-                                        contentDescription = "编辑识别规则",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .background(deleteRed.copy(alpha = if (isDark) 0.16f else 0.10f), CircleShape)
-                                        .clip(CircleShape)
-                                        .appleBounceClick(pressedScale = 0.90f) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            isDraggingAnyStation = false
-                                            onDeleteStation(rule.stationNumber)
-                                        }
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.DeleteOutline,
-                                        contentDescription = "删除快递房",
-                                        tint = deleteRed,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .height(16.dp)
+                                    .background(accent, AppleCorners.PillShape)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = rule.displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        if (index < localRules.lastIndex) {
-                            Box(modifier = Modifier.graphicsLayer { alpha = ruleDividerAlpha }) {
-                                AppleInsetDivider(startIndent = 30.dp, endIndent = 16.dp)
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .background(actionIconBg, CircleShape)
+                                    .clip(CircleShape)
+                                    .appleBounceClick(pressedScale = 0.90f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        editingStationNumber = rule.stationNumber
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Edit,
+                                    contentDescription = "编辑识别规则",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .background(deleteRed.copy(alpha = if (isDark) 0.16f else 0.10f), CircleShape)
+                                    .clip(CircleShape)
+                                    .appleBounceClick(pressedScale = 0.90f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        isDraggingAnyStation = false
+                                        onDeleteStation(rule.stationNumber)
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.DeleteOutline,
+                                    contentDescription = "删除快递房",
+                                    tint = deleteRed,
+                                    modifier = Modifier.size(15.dp)
+                                )
                             }
                         }
                     }
@@ -820,11 +606,9 @@ fun RulesSettingsScreen(
             }
         }
 
-        // 二级位置显示（柜号 / 货架分区前缀：支持一键全开/全关与按快递房独立开关）
+        // 2. 柜号 / 分区（严禁挂载 animateItem()，根治收起「按快递房单独设置」回滚时上方文字叠压跳动 Bug）
         item(key = "sub_location_display_card") {
-            val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-            val greenAccent = if (isDark) AppleGreenDark else AppleGreenTextLight
-            val pillSurface = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF1C1C1E).copy(alpha = 0.055f)
+            val blueAccent = SettingsBadgePalette.blue(isDark)
             val allStationEntries = remember(settings.stationRules) {
                 buildList {
                     settings.stationRules.forEach { rule ->
@@ -839,13 +623,14 @@ fun RulesSettingsScreen(
             val totalStations = allStationEntries.size
             val allEnabled = totalStations > 0 && enabledCount == totalStations
             val allDisabled = enabledCount == 0
+            val subLocArrowRotation by animateFloatAsState(
+                targetValue = if (expandSubLocationStations) 90f else 0f,
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f),
+                label = "sub_loc_station_arrow_rotation"
+            )
 
-            Column(
-                modifier = Modifier
-                    .animateItem()
-                    .fillMaxWidth()
-            ) {
-                SettingsSectionHeader(title = "二级位置显示")
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SettingsSectionHeader(title = "柜号 / 分区")
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -854,16 +639,16 @@ fun RulesSettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(AppleCorners.SettingsRowPadding)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             AppleSettingsIconBadge(
-                                icon = AppIcons.Widgets,
-                                containerColor = blueAccent
+                                icon = AppIcons.Layers,
+                                containerColor = SettingsBadgePalette.teal(isDark)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "在取件码前显示柜号 / 分区",
+                                text = "取件码前显示柜号 / 分区",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -892,19 +677,19 @@ fun RulesSettingsScreen(
                         )
                     }
 
-                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
 
                     SettingsStandardActionRow(
                         icon = AppIcons.Tune,
-                        badgeColor = blueAccent,
-                        title = "自定义二级位置规则",
+                        badgeColor = SettingsBadgePalette.indigo(isDark),
+                        title = "自定义柜号 / 分区规则",
                         subtitle = null,
                         trailingText = if (settings.customSubLocationRules.isEmpty()) "未设置" else "已设 ${settings.customSubLocationRules.size} 条",
                         trailingColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         onClick = { showCustomSubLocationDialog = true }
                     )
 
-                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -915,7 +700,7 @@ fun RulesSettingsScreen(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 expandSubLocationStations = !expandSubLocationStations
                             }
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(AppleCorners.SettingsRowPadding)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -923,7 +708,7 @@ fun RulesSettingsScreen(
                         ) {
                             AppleSettingsIconBadge(
                                 icon = AppIcons.Storefront,
-                                containerColor = if (isDark) AppleOrangeDark else AppleOrangeLight
+                                containerColor = SettingsBadgePalette.orange(isDark)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
@@ -939,33 +724,37 @@ fun RulesSettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "已开 $enabledCount / $totalStations",
-                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 softWrap = false,
                                 maxLines = 1
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = AppIcons.ArrowForwardIos,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                contentDescription = if (expandSubLocationStations) "收起" else "展开",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f),
                                 modifier = Modifier
                                     .size(13.dp)
-                                    .graphicsLayer {
-                                        rotationZ = if (expandSubLocationStations) 90f else 0f
-                                    }
+                                    .graphicsLayer { rotationZ = subLocArrowRotation }
                             )
                         }
                     }
 
                     AnimatedVisibility(
                         visible = expandSubLocationStations,
-                        enter = expandVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-                        exit = shrinkVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(120))
+                        enter = expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = spring(dampingRatio = 0.88f, stiffness = 420f)
+                        ) + fadeIn(tween(160)),
+                        exit = fadeOut(tween(100)) + shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 460f)
+                        )
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            allStationEntries.forEachIndexed { _, (stationNum, displayName) ->
-                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                            allStationEntries.forEach { (stationNum, displayName) ->
+                                AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
                                 val checked = settings.isSubLocationEnabledForStation(stationNum)
                                 val accent = stationAccentColor(stationNum, isDark)
                                 Row(
@@ -977,7 +766,12 @@ fun RulesSettingsScreen(
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onSetSubLocationForStation(stationNum, !checked)
                                         }
-                                        .padding(start = AppleCorners.SettingsDividerIndent, end = 16.dp, top = 10.dp, bottom = 10.dp)
+                                        .padding(
+                                            start = AppleCorners.SettingsDividerIndent,
+                                            end = AppleCorners.SettingsRowPadding,
+                                            top = AppleCorners.SettingsRowPadding,
+                                            bottom = AppleCorners.SettingsRowPadding
+                                        )
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1011,54 +805,21 @@ fun RulesSettingsScreen(
                         }
                     }
 
-                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+                    AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = AppleCorners.SettingsRowPadding)
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .settingsRowClick {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onTogglePrioritizeSubLocationSort(!settings.prioritizeSubLocationSort)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            AppleSettingsIconBadge(
-                                icon = AppIcons.UnfoldLess,
-                                containerColor = if (isDark) AppleGreenDark else AppleGreenLight
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "优先按二级位置排序",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        LiquidSwitch(
-                            checked = settings.prioritizeSubLocationSort,
-                            onCheckedChange = { enabled ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onTogglePrioritizeSubLocationSort(enabled)
-                            }
-                        )
-                    }
+                    SettingsSwitchRow(
+                        icon = AppIcons.SwapHoriz,
+                        iconColor = SettingsBadgePalette.blue(isDark),
+                        title = "优先按柜号 / 分区排序",
+                        checked = settings.prioritizeSubLocationSort,
+                        showDivider = false,
+                        onCheckedChange = onTogglePrioritizeSubLocationSort
+                    )
                 }
 
-                SettingsSectionFooter(text = "首页卡片、桌面组件与代取分享长图将同步遵循上述开关")
+                SettingsSectionFooter(text = "首页、桌面组件与分享长图同步生效")
             }
         }
-
-        // 6. 检查更新（iOS Inset Grouped 双渠道合并分组）
-
         }
     }
 
@@ -1217,15 +978,6 @@ fun RulesSettingsScreen(
                 smsTokenBuilderInitialText = ""
                 onFeedbackMessage("已应用词块规则")
             }
-        )
-    }
-
-    if (showExcludedTokensDialog) {
-        ExcludedCodeTokensDialog(
-            excludedTokens = settings.excludedCodeTokens,
-            onAddToken = onAddExcludedCodeToken,
-            onRemoveToken = onRemoveExcludedCodeToken,
-            onDismiss = { showExcludedTokensDialog = false }
         )
     }
 

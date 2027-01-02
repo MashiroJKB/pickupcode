@@ -10,12 +10,16 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.graphics.PathFillType.Companion.EvenOdd
@@ -36,12 +40,16 @@ object AppIcons {
     val Favorite: ImageVector get() = Icons.Rounded.Favorite
     val Home: ImageVector get() = Icons.Rounded.Home
     val Info: ImageVector get() = Icons.Rounded.Info
+    val KeyboardArrowDown: ImageVector get() = Icons.Rounded.KeyboardArrowDown
     val Lock: ImageVector get() = Icons.Rounded.Lock
     val MoreVert: ImageVector get() = Icons.Rounded.MoreVert
+    val Notifications: ImageVector get() = Icons.Rounded.Notifications
+    val Person: ImageVector get() = Icons.Rounded.Person
     val PlayArrow: ImageVector get() = Icons.Rounded.PlayArrow
     val Search: ImageVector get() = Icons.Rounded.Search
     val Settings: ImageVector get() = Icons.Rounded.Settings
     val Share: ImageVector get() = Icons.Rounded.Share
+    val ShoppingCart: ImageVector get() = Icons.Rounded.ShoppingCart
     val KeyboardArrowLeft: ImageVector get() = Icons.AutoMirrored.Rounded.KeyboardArrowLeft
 
 
@@ -2825,5 +2833,28 @@ object AppIcons {
             return _undo!!
         }
     private var _undo: ImageVector? = null
+
+    val Label: ImageVector
+        get() {
+            if (_label != null) return _label!!
+            _label = materialIcon(name = "Rounded.Label") {
+                materialPath {
+                    moveTo(17.63f, 5.84f)
+                    curveTo(17.27f, 5.33f, 16.67f, 5.0f, 16.0f, 5.0f)
+                    lineTo(5.0f, 5.01f)
+                    curveTo(3.9f, 5.01f, 3.0f, 5.9f, 3.0f, 7.0f)
+                    verticalLineToRelative(10.0f)
+                    curveToRelative(0.0f, 1.1f, 0.9f, 1.99f, 2.0f, 1.99f)
+                    lineTo(16.0f, 19.0f)
+                    curveToRelative(0.67f, 0.0f, 1.27f, -0.33f, 1.63f, -0.84f)
+                    lineToRelative(3.96f, -5.58f)
+                    curveToRelative(0.25f, -0.35f, 0.25f, -0.81f, 0.0f, -1.16f)
+                    lineToRelative(-3.96f, -5.58f)
+                    close()
+                }
+            }
+            return _label!!
+        }
+    private var _label: ImageVector? = null
 
 }

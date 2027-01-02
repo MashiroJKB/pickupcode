@@ -34,7 +34,6 @@
     <a href="#why-pickupcode">Comparison</a> ·
     <a href="#key-features">Features</a> ·
     <a href="#installation--updates">Download</a> ·
-    <a href="#faq">FAQ</a> ·
     <a href="#development">Development</a> ·
     <a href="#credits">Credits</a> ·
     <a href="#star-history">Star History</a>
@@ -178,28 +177,7 @@ Only the lightweight build carries the `_lite` suffix; the standard APK has no e
 - **Requirement**: Android 10 (API 29) or higher.
 
 > [!TIP]
-> **Android 15+ Sideload Tip**: When granting SMS or Notification Access for the first time, open **App Info → ⋮ (top-right) → Allow restricted settings**. An interactive step-by-step guide is built into the app.
-
-## FAQ
-
-### Standard vs. `lite` — can I upgrade between them?
-
-- Choose **`lite` (~4.7 MB)** if you only rely on SMS/notifications, or **Standard (~35.5 MB)** if you also scan parcel screenshots offline.
-- Both editions share the same package ID and formal release keystore and can be installed directly over each other without losing data.
-
-### Granted SMS permission but messages are still missed?
-
-- **Xiaomi / HyperOS**: Also enable *App Info → Permissions → Other permissions → Service SMS → Always allow*.
-- **5G RCS / Carrier Service Messages**: Disable 5G/Service messages in your Messages app, or enable both *Notification Access* and *Listen to SMS App Notifications* under *Settings → Permissions*.
-
-### Missing a pickup SMS or false-positive OTP?
-
-- Add custom station keywords or ignored tokens under *Settings → Parsing & Rules*, and verify immediately with the built-in parser simulator.
-- For common carrier or station templates that aren't recognized yet, feel free to redact personal details and open an [Issue](https://github.com/MashiroJKB/pickupcode/issues) with a sample.
-
-### Background refresh pauses when the screen is locked?
-
-- Open *Settings → Permissions* to enable **Ignore Battery Optimizations** and **Allow Auto-Start**, and lock PickupCode in your Recents screen.
+> **Android 15+ Sideload Tip**: When granting SMS or Notification Access for the first time, open **App Info → ⋮ (top-right) → Allow restricted settings**. An interactive step-by-step guide is built into the app. For more troubleshooting guides, open **Settings → FAQ** inside the app.
 
 ## Development
 
@@ -229,6 +207,8 @@ See [PRD.md](PRD.md) for architecture details. Feedback, missed SMS templates, a
 - [compose-wheel-picker](https://github.com/zj565061763/compose-wheel-picker) (MIT) for wheel picker controls
 - [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji) (MIT) as the source for the derived New Year sparkles and fireworks flat vector drawables
 - [miuix](https://github.com/compose-miuix-ui/miuix) (Apache-2.0) for overlay dialog and pull-to-dismiss interaction references
+- [android-snowfall](https://github.com/JetradarMobile/android-snowfall) (Apache-2.0) for parallax snowfall and spring petal drift/fade animation design inspiration
+- [Konfetti](https://github.com/DanielMartinus/Konfetti) (ISC) for Spring Festival damped firework burst physics inspiration
 - [takegai-fastcode](https://github.com/ranhou2/takegai-fastcode) (MIT) for multi-platform DeepLink route references and feature inspiration
 - [Obtainium](https://github.com/ImranR98/Obtainium) for open-source update tracking
 - [@beibianyang886](https://github.com/beibianyang886) for developing the open-source iOS app [PickupCodes](https://github.com/beibianyang886/pickup-codes)

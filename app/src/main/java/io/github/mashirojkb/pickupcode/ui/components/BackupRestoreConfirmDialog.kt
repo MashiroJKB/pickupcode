@@ -231,7 +231,7 @@ fun BackupRestoreConfirmDialog(
                         .background(panelBg, AppleCorners.PillShape)
                         .clip(AppleCorners.PillShape)
                         .appleBounceClick(enabled = !isRestoring, pressedScale = 0.96f) {
-                            onDismiss()
+                            dismiss()
                         }
                 ) {
                     Text(

@@ -34,7 +34,6 @@
     <a href="#为什么选择取件码">方案对比</a> ·
     <a href="#核心功能">核心功能</a> ·
     <a href="#安装与更新">安装与更新</a> ·
-    <a href="#常见问题">常见问题</a> ·
     <a href="#开发与贡献">开发与贡献</a> ·
     <a href="#致谢">致谢</a> ·
     <a href="#star-history">Star History</a>
@@ -186,28 +185,7 @@
 - **系统要求**：Android 10（API 29）及以上。
 
 > [!TIP]
-> **Android 15+ 侧载授权提示**：首次授予短信或通知权限时，系统可能会提示“受限制的设置”。前往系统「应用信息」右上角点击「**允许受限制的设置**」即可，App 内置了分步引导。
-
-## 常见问题
-
-### 标准版和 `lite` 轻量版怎么选？可以互相覆盖安装吗？
-
-- 日常只靠短信/App 通知收码、在意安装包体积，选 **约 4.7 MB `lite` 轻量版**即可。经常在拼多多/淘宝/微信里看到取件码截图需要本地识码，选 **标准版**。
-- 两个版本均采用统一正式签名与包名，**支持直接互相覆盖安装**，本地已保存的取件码、历史记录与快递房规则数据不会丢失。
-
-### 给了短信权限还是读不到短信怎么办？
-
-- **小米 / 澎湃 OS**：需额外前往系统「应用信息 → 权限管理 → 其他权限 → 通知类短信」设为「始终允许」。
-- **5G 消息 / 服务信息（网络短信）**：部分无发件人号码的网络短信不走系统传统短信库，可在系统短信设置中关闭「5G 消息 / 服务信息」，或在 App「设置 → 权限」开启「通知读取权限」与「监听系统短信通知」作为补盲。
-
-### 有快递短信没识别出来，或者误识别了验证码怎么办？
-
-- 可先在「设置 → 识别与规则」里自定义关键词或添加屏蔽词，并用内置的「模拟测试」验证。
-- 如果是常见驿站/快递公司的新模板，欢迎脱敏后去 [Issues](https://github.com/MashiroJKB/pickupcode/issues) 提交样例，后续版本会直接内置适配。
-
-### 锁屏或后台收到新短信时，小组件/实况通知没有自动刷新？
-
-- 国产 ROM 默认会限制后台自启与后台耗电。请在 App「设置 → 权限」中依次开启「**允许后台高耗电**」与「**允许自启动**」，并在多任务界面给应用加锁。
+> **Android 15+ 侧载授权提示**：首次授予短信或通知权限时，系统可能会提示“受限制的设置”。前往系统「应用信息」右上角点击「**允许受限制的设置**」即可，App 内置了分步引导。更多日常排查指南请直接在 App 内进入「**设置 → 常见问题**」搜索查看。
 
 ## 开发与贡献
 
@@ -237,6 +215,8 @@
 - [compose-wheel-picker](https://github.com/zj565061763/compose-wheel-picker)（MIT）提供滚轮选择器组件
 - [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji)（MIT）提供元旦跨年主题星芒与烟花扁平矢量素材来源
 - [miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）为同窗口弹窗与下拉交互动效提供设计参考
+- [android-snowfall](https://github.com/JetradarMobile/android-snowfall)（Apache-2.0）为冬日飘雪与春日花瓣景深飘落及渐隐动效提供实现思路参考
+- [Konfetti](https://github.com/DanielMartinus/Konfetti)（ISC）为春节远景烟花阻尼扩散与粒子消散物理提供实现思路参考
 - [取件快码 · takegai-fastcode](https://github.com/ranhou2/takegai-fastcode)（MIT）为多平台 DeepLink 路由整理与部分交互思路提供启发
 - [Obtainium](https://github.com/ImranR98/Obtainium) 提供便捷的开源应用自动更新支持
 - [@beibianyang886](https://github.com/beibianyang886) 开发开源 iOS 版 [取件通 · PickupCodes](https://github.com/beibianyang886/pickup-codes)，并感谢对本项目的支持与交流

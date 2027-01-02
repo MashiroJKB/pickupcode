@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -31,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -73,12 +76,25 @@ import androidx.compose.ui.zIndex
  */
 @Immutable
 class AppleContinuousCornerShape(
-    val cornerRadius: Dp
-) : Shape {
+    val topStartRadius: Dp,
+    val topEndRadius: Dp = topStartRadius,
+    val bottomEndRadius: Dp = topStartRadius,
+    val bottomStartRadius: Dp = topStartRadius
+) : CornerBasedShape(
+    topStart = CornerSize(topStartRadius),
+    topEnd = CornerSize(topEndRadius),
+    bottomEnd = CornerSize(bottomEndRadius),
+    bottomStart = CornerSize(bottomStartRadius)
+) {
+    val cornerRadius: Dp get() = topStartRadius
+
     override fun createOutline(
         size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density
+        topStart: Float,
+        topEnd: Float,
+        bottomEnd: Float,
+        bottomStart: Float,
+        layoutDirection: LayoutDirection
     ): Outline {
         val w = size.width
         val h = size.height
@@ -86,11 +102,12 @@ class AppleContinuousCornerShape(
             return Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, 0f, w, h))
         }
         val halfMin = minOf(w, h) * 0.5f
-        val rPx = with(density) { cornerRadius.toPx() }.coerceAtLeast(0f)
-        if (rPx <= 0.01f) {
+        val maxR = maxOf(topStart, topEnd, bottomEnd, bottomStart).coerceAtLeast(0f)
+        if (maxR <= 0.01f) {
             return Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, 0f, w, h))
         }
-        if (rPx >= halfMin * 0.99f) {
+        val isUniform = topStart == topEnd && topEnd == bottomEnd && bottomEnd == bottomStart
+        if (isUniform && maxR >= halfMin * 0.99f) {
             return Outline.Rounded(
                 RoundRect(
                     left = 0f,
@@ -101,79 +118,255 @@ class AppleContinuousCornerShape(
                 )
             )
         }
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val tl = if (isRtl) topEnd else topStart
+        val tr = if (isRtl) topStart else topEnd
+        val br = if (isRtl) bottomStart else bottomEnd
+        val bl = if (isRtl) bottomEnd else bottomStart
         val path = Path().apply {
-            addAppleContinuousRectPath(w = w, h = h, cornerRadiusPx = rPx)
+            addAppleContinuousRectPath(
+                w = w,
+                h = h,
+                topLeftRadiusPx = tl,
+                topRightRadiusPx = tr,
+                bottomRightRadiusPx = br,
+                bottomLeftRadiusPx = bl
+            )
         }
         return Outline.Generic(path)
     }
 
+    override fun copy(
+        topStart: CornerSize,
+        topEnd: CornerSize,
+        bottomEnd: CornerSize,
+        bottomStart: CornerSize
+    ): CornerBasedShape = AppleContinuousCornerShape(
+        topStartRadius = topStartRadius,
+        topEndRadius = topEndRadius,
+        bottomEndRadius = bottomEndRadius,
+        bottomStartRadius = bottomStartRadius
+    )
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        return other is AppleContinuousCornerShape && cornerRadius == other.cornerRadius
+        return other is AppleContinuousCornerShape &&
+            topStartRadius == other.topStartRadius &&
+            topEndRadius == other.topEndRadius &&
+            bottomEndRadius == other.bottomEndRadius &&
+            bottomStartRadius == other.bottomStartRadius
     }
 
-    override fun hashCode(): Int = cornerRadius.hashCode()
+    override fun hashCode(): Int {
+        var result = topStartRadius.hashCode()
+        result = 31 * result + topEndRadius.hashCode()
+        result = 31 * result + bottomEndRadius.hashCode()
+        result = 31 * result + bottomStartRadius.hashCode()
+        return result
+    }
 }
 
 /**
  * 在 Compose [Path] 上绘制严格对齐 iOS 原生连续曲率（CALayerCornerCurve.continuous）的圆角矩形路径
  */
 fun Path.addAppleContinuousRectPath(w: Float, h: Float, cornerRadiusPx: Float) {
+    addAppleContinuousRectPath(
+        w = w,
+        h = h,
+        topLeftRadiusPx = cornerRadiusPx,
+        topRightRadiusPx = cornerRadiusPx,
+        bottomRightRadiusPx = cornerRadiusPx,
+        bottomLeftRadiusPx = cornerRadiusPx
+    )
+}
+
+/**
+ * 在 Compose [Path] 上绘制支持四角独立半径的 Apple G2 连续曲率路径（供分组首行/末行卡片与拖拽浮卡共用）
+ */
+fun Path.addAppleContinuousRectPath(
+    w: Float,
+    h: Float,
+    topLeftRadiusPx: Float,
+    topRightRadiusPx: Float,
+    bottomRightRadiusPx: Float,
+    bottomLeftRadiusPx: Float
+) {
     val halfMin = minOf(w, h) * 0.5f
-    val r = cornerRadiusPx.coerceIn(0f, halfMin)
-    if (r <= 0.01f) {
+    val tl = topLeftRadiusPx.coerceIn(0f, halfMin)
+    val tr = topRightRadiusPx.coerceIn(0f, halfMin)
+    val br = bottomRightRadiusPx.coerceIn(0f, halfMin)
+    val bl = bottomLeftRadiusPx.coerceIn(0f, halfMin)
+    if (tl <= 0.01f && tr <= 0.01f && br <= 0.01f && bl <= 0.01f) {
         addRect(androidx.compose.ui.geometry.Rect(0f, 0f, w, h))
         return
     }
 
-    // Apple 原生连续圆角延伸系数 p = 1.52866483 * r；当延伸超过短边一半时平滑向标准圆弧收敛
     val maxContinuousR = halfMin / 1.52866483f
-    val smooth = if (r <= maxContinuousR) {
-        1f
-    } else {
-        ((halfMin - r) / (halfMin - maxContinuousR)).coerceIn(0f, 1f)
+    fun params(r: Float): FloatArray {
+        if (r <= 0.01f) return floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        val smooth = if (r <= maxContinuousR) {
+            1f
+        } else {
+            ((halfMin - r) / (halfMin - maxContinuousR)).coerceIn(0f, 1f)
+        }
+        fun l(a0: Float, a1: Float): Float = a0 + (a1 - a0) * smooth
+        val p = (l(1.00000000f, 1.52866483f) * r).coerceAtMost(halfMin)
+        return floatArrayOf(
+            p,
+            l(1.00000000f, 1.08849323f) * r,
+            l(1.00000000f, 0.86840689f) * r,
+            l(1.00000000f, 0.63149399f) * r,
+            l(0.00000000f, 0.07491176f) * r,
+            l(0.44771525f, 0.37282392f) * r,
+            l(0.00000000f, 0.16906013f) * r
+        )
     }
 
-    fun lerp(a0: Float, a1: Float): Float = a0 + (a1 - a0) * smooth
+    val cTL = params(tl)
+    val cTR = params(tr)
+    val cBR = params(br)
+    val cBL = params(bl)
 
-    val p = (lerp(1.00000000f, 1.52866483f) * r).coerceAtMost(halfMin)
-    val a = lerp(1.00000000f, 1.08849323f) * r
-    val b = lerp(1.00000000f, 0.86840689f) * r
-    val c = lerp(1.00000000f, 0.63149399f) * r
-    val d = lerp(0.00000000f, 0.07491176f) * r
-    val e = lerp(0.44771525f, 0.37282392f) * r
-    val f = lerp(0.00000000f, 0.16906013f) * r
+    moveTo(cTL[0], 0f)
+    lineTo(w - cTR[0], 0f)
 
-    moveTo(p, 0f)
-    lineTo(w - p, 0f)
+    // 右上角
+    if (tr > 0.01f) {
+        cubicTo(w - cTR[1], 0f, w - cTR[2], 0f, w - cTR[3], cTR[4])
+        cubicTo(w - cTR[5], cTR[6], w - cTR[6], cTR[5], w - cTR[4], cTR[3])
+        cubicTo(w, cTR[2], w, cTR[1], w, cTR[0])
+    } else {
+        lineTo(w, 0f)
+    }
 
-    // 右上角（3 段 G2 连续曲线）
-    cubicTo(w - a, 0f, w - b, 0f, w - c, d)
-    cubicTo(w - e, f, w - f, e, w - d, c)
-    cubicTo(w, b, w, a, w, p)
-
-    lineTo(w, h - p)
+    lineTo(w, h - cBR[0])
 
     // 右下角
-    cubicTo(w, h - a, w, h - b, w - d, h - c)
-    cubicTo(w - f, h - e, w - e, h - f, w - c, h - d)
-    cubicTo(w - b, h, w - a, h, w - p, h)
+    if (br > 0.01f) {
+        cubicTo(w, h - cBR[1], w, h - cBR[2], w - cBR[4], h - cBR[3])
+        cubicTo(w - cBR[6], h - cBR[5], w - cBR[5], h - cBR[6], w - cBR[3], h - cBR[4])
+        cubicTo(w - cBR[2], h, w - cBR[1], h, w - cBR[0], h)
+    } else {
+        lineTo(w, h)
+    }
 
-    lineTo(p, h)
+    lineTo(cBL[0], h)
 
     // 左下角
-    cubicTo(a, h, b, h, c, h - d)
-    cubicTo(e, h - f, f, h - e, d, h - c)
-    cubicTo(0f, h - b, 0f, h - a, 0f, h - p)
+    if (bl > 0.01f) {
+        cubicTo(cBL[1], h, cBL[2], h, cBL[3], h - cBL[4])
+        cubicTo(cBL[5], h - cBL[6], cBL[6], h - cBL[5], cBL[4], h - cBL[3])
+        cubicTo(0f, h - cBL[2], 0f, h - cBL[1], 0f, h - cBL[0])
+    } else {
+        lineTo(0f, h)
+    }
 
-    lineTo(0f, p)
+    lineTo(0f, cTL[0])
 
     // 左上角
-    cubicTo(0f, a, 0f, b, d, c)
-    cubicTo(f, e, e, f, c, d)
-    cubicTo(b, 0f, a, 0f, p, 0f)
+    if (tl > 0.01f) {
+        cubicTo(0f, cTL[1], 0f, cTL[2], cTL[4], cTL[3])
+        cubicTo(cTL[6], cTL[5], cTL[5], cTL[6], cTL[3], cTL[4])
+        cubicTo(cTL[2], 0f, cTL[1], 0f, cTL[0], 0f)
+    } else {
+        lineTo(0f, 0f)
+    }
 
     close()
+}
+
+private fun Path.addAppleContinuousOpenOutlinePath(
+    w: Float,
+    h: Float,
+    halfStroke: Float,
+    isFirst: Boolean,
+    isLast: Boolean,
+    topRadiusPx: Float,
+    bottomRadiusPx: Float
+) {
+    val iw = (w - halfStroke * 2f).coerceAtLeast(0f)
+    val ih = (h - halfStroke * 2f).coerceAtLeast(0f)
+    val halfMin = minOf(iw, ih) * 0.5f
+    val tr = (topRadiusPx - halfStroke).coerceIn(0f, halfMin)
+    val br = (bottomRadiusPx - halfStroke).coerceIn(0f, halfMin)
+    val maxContinuousR = halfMin / 1.52866483f
+
+    fun params(r: Float): FloatArray {
+        if (r <= 0.01f) return floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        val smooth = if (r <= maxContinuousR) 1f else ((halfMin - r) / (halfMin - maxContinuousR)).coerceIn(0f, 1f)
+        fun l(a0: Float, a1: Float): Float = a0 + (a1 - a0) * smooth
+        val p = (l(1.00000000f, 1.52866483f) * r).coerceAtMost(halfMin)
+        return floatArrayOf(
+            p,
+            l(1.00000000f, 1.08849323f) * r,
+            l(1.00000000f, 0.86840689f) * r,
+            l(1.00000000f, 0.63149399f) * r,
+            l(0.00000000f, 0.07491176f) * r,
+            l(0.44771525f, 0.37282392f) * r,
+            l(0.00000000f, 0.16906013f) * r
+        )
+    }
+
+    val l0 = halfStroke
+    val t0 = halfStroke
+    val r0 = w - halfStroke
+    val b0 = h - halfStroke
+
+    when {
+        isFirst && isLast -> {
+            val closed = Path().apply {
+                addAppleContinuousRectPath(
+                    w = iw,
+                    h = ih,
+                    topLeftRadiusPx = tr,
+                    topRightRadiusPx = tr,
+                    bottomRightRadiusPx = br,
+                    bottomLeftRadiusPx = br
+                )
+            }
+            addPath(closed, Offset(l0, t0))
+        }
+        isFirst -> {
+            val c = params(tr)
+            moveTo(l0, h)
+            lineTo(l0, t0 + c[0])
+            if (tr > 0.01f) {
+                cubicTo(l0, t0 + c[1], l0, t0 + c[2], l0 + c[4], t0 + c[3])
+                cubicTo(l0 + c[6], t0 + c[5], l0 + c[5], t0 + c[6], l0 + c[3], t0 + c[4])
+                cubicTo(l0 + c[2], t0, l0 + c[1], t0, l0 + c[0], t0)
+            }
+            lineTo(r0 - c[0], t0)
+            if (tr > 0.01f) {
+                cubicTo(r0 - c[1], t0, r0 - c[2], t0, r0 - c[3], t0 + c[4])
+                cubicTo(r0 - c[5], t0 + c[6], r0 - c[6], t0 + c[5], r0 - c[4], t0 + c[3])
+                cubicTo(r0, t0 + c[2], r0, t0 + c[1], r0, t0 + c[0])
+            }
+            lineTo(r0, h)
+        }
+        isLast -> {
+            val c = params(br)
+            moveTo(l0, 0f)
+            lineTo(l0, b0 - c[0])
+            if (br > 0.01f) {
+                cubicTo(l0, b0 - c[1], l0, b0 - c[2], l0 + c[4], b0 - c[3])
+                cubicTo(l0 + c[6], b0 - c[5], l0 + c[5], b0 - c[6], l0 + c[3], b0 - c[4])
+                cubicTo(l0 + c[2], b0, l0 + c[1], b0, l0 + c[0], b0)
+            }
+            lineTo(r0 - c[0], b0)
+            if (br > 0.01f) {
+                cubicTo(r0 - c[1], b0, r0 - c[2], b0, r0 - c[3], b0 - c[4])
+                cubicTo(r0 - c[5], b0 - c[6], r0 - c[6], b0 - c[5], r0 - c[4], b0 - c[3])
+                cubicTo(r0, b0 - c[2], r0, b0 - c[1], r0, b0 - c[0])
+            }
+            lineTo(r0, 0f)
+        }
+        else -> {
+            moveTo(l0, 0f)
+            lineTo(l0, h)
+            moveTo(r0, 0f)
+            lineTo(r0, h)
+        }
+    }
 }
 
 /**
@@ -249,23 +442,31 @@ fun buildAndroidAppleContinuousRectPath(
 }
 
 /**
- * Apple Concentric & Continuous Corners 圆角规范（全局统一单例缓存，零重组开销）
+ * Apple Concentric & Continuous Corners 圆角与等距边距规范（全局统一单例缓存，零重组开销）：
+ * 严格遵循 Apple 同心圆角公式 R_outer = R_inner + padding：
+ * - 设置页卡片外圆角 22dp = 图标连续圆角 8dp + 四边等距内边距 14dp
+ * - 分隔线起始缩进 56dp = 左内边距 14dp + 图标 30dp + 间距 12dp（与标题左缘像素对齐）
+ * - 胶囊按钮 / 徽章 / 开关轨道统一使用 PillShape（跑道圆）
  */
 object AppleCorners {
     val OuterCard = 22.dp
-    val SettingsCard = 18.dp
+    val SettingsCard = 22.dp
+    val SettingsRowPadding = 14.dp
+    val SettingsIconSize = 30.dp
+    val SettingsIconCorner = 8.dp
     val InnerCard = 12.dp
     val SmallElement = 8.dp
     val MicroElement = 7.dp
     val Pill = 999.dp
-    val SettingsDividerIndent = 58.dp
+    val SettingsDividerIndent = 56.dp
 
-    val OuterCardShape: Shape = AppleContinuousCornerShape(OuterCard)
-    val SettingsCardShape: Shape = AppleContinuousCornerShape(SettingsCard)
-    val InnerCardShape: Shape = AppleContinuousCornerShape(InnerCard)
-    val SmallElementShape: Shape = AppleContinuousCornerShape(SmallElement)
-    val MicroElementShape: Shape = AppleContinuousCornerShape(MicroElement)
-    val PillShape: Shape = RoundedCornerShape(Pill)
+    val OuterCardShape: CornerBasedShape = AppleContinuousCornerShape(OuterCard)
+    val SettingsCardShape: CornerBasedShape = AppleContinuousCornerShape(SettingsCard)
+    val SettingsIconShape: CornerBasedShape = AppleContinuousCornerShape(SettingsIconCorner)
+    val InnerCardShape: CornerBasedShape = AppleContinuousCornerShape(InnerCard)
+    val SmallElementShape: CornerBasedShape = AppleContinuousCornerShape(SmallElement)
+    val MicroElementShape: CornerBasedShape = AppleContinuousCornerShape(MicroElement)
+    val PillShape: CornerBasedShape = RoundedCornerShape(Pill)
 
     fun shapeFor(cornerRadius: Dp): Shape = when (cornerRadius) {
         OuterCard -> OuterCardShape
@@ -381,9 +582,9 @@ fun Modifier.groupedReorderCardRow(
 
     val restTopRadius = if (isFirst) cornerRadius else 0.dp
     val restBottomRadius = if (isLast) cornerRadius else 0.dp
-    val dragCornerRadius = 16.dp
+    val dragCornerRadius = 18.dp
     val targetElevation = if (isDark) 18.dp else 14.dp
-    val shadowShape = remember { RoundedCornerShape(16.dp) }
+    val shadowShape = remember { AppleCorners.SettingsCardShape }
 
     return this
         .graphicsLayer {
@@ -408,17 +609,13 @@ fun Modifier.groupedReorderCardRow(
             val br = lerpDp(restBottomRadius, dragCornerRadius, p).toPx().coerceIn(0f, maxR)
 
             val fillPath = Path().apply {
-                addRoundRect(
-                    RoundRect(
-                        left = 0f,
-                        top = 0f,
-                        right = w,
-                        bottom = h,
-                        topLeftCornerRadius = CornerRadius(tr, tr),
-                        topRightCornerRadius = CornerRadius(tr, tr),
-                        bottomRightCornerRadius = CornerRadius(br, br),
-                        bottomLeftCornerRadius = CornerRadius(br, br)
-                    )
+                addAppleContinuousRectPath(
+                    w = w,
+                    h = h,
+                    topLeftRadiusPx = tr,
+                    topRightRadiusPx = tr,
+                    bottomRightRadiusPx = br,
+                    bottomLeftRadiusPx = br
                 )
             }
             drawPath(
@@ -429,39 +626,15 @@ fun Modifier.groupedReorderCardRow(
             val restBorderAlpha = (1f - p).coerceIn(0f, 1f)
             if (restBorderAlpha > 0.01f) {
                 val restOutlinePath = Path().apply {
-                    if (isFirst && isLast) {
-                        addRoundRect(
-                            RoundRect(
-                                left = half,
-                                top = half,
-                                right = w - half,
-                                bottom = h - half,
-                                topLeftCornerRadius = CornerRadius(tr, tr),
-                                topRightCornerRadius = CornerRadius(tr, tr),
-                                bottomRightCornerRadius = CornerRadius(br, br),
-                                bottomLeftCornerRadius = CornerRadius(br, br)
-                            )
-                        )
-                    } else if (isFirst) {
-                        moveTo(half, h)
-                        lineTo(half, half + tr)
-                        quadraticTo(half, half, half + tr, half)
-                        lineTo(w - half - tr, half)
-                        quadraticTo(w - half, half, w - half, half + tr)
-                        lineTo(w - half, h)
-                    } else if (isLast) {
-                        moveTo(half, 0f)
-                        lineTo(half, h - half - br)
-                        quadraticTo(half, h - half, half + br, h - half)
-                        lineTo(w - half - br, h - half)
-                        quadraticTo(w - half, h - half, w - half, h - half - br)
-                        lineTo(w - half, 0f)
-                    } else {
-                        moveTo(half, 0f)
-                        lineTo(half, h)
-                        moveTo(w - half, 0f)
-                        lineTo(w - half, h)
-                    }
+                    addAppleContinuousOpenOutlinePath(
+                        w = w,
+                        h = h,
+                        halfStroke = half,
+                        isFirst = isFirst,
+                        isLast = isLast,
+                        topRadiusPx = tr,
+                        bottomRadiusPx = br
+                    )
                 }
                 drawPath(
                     path = restOutlinePath,
@@ -472,26 +645,137 @@ fun Modifier.groupedReorderCardRow(
 
             if (p > 0.01f) {
                 val fullFloatPath = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            left = half,
-                            top = half,
-                            right = w - half,
-                            bottom = h - half,
-                            topLeftCornerRadius = CornerRadius(tr, tr),
-                            topRightCornerRadius = CornerRadius(tr, tr),
-                            bottomRightCornerRadius = CornerRadius(br, br),
-                            bottomLeftCornerRadius = CornerRadius(br, br)
-                        )
+                    val innerW = (w - strokePx).coerceAtLeast(0f)
+                    val innerH = (h - strokePx).coerceAtLeast(0f)
+                    addAppleContinuousRectPath(
+                        w = innerW,
+                        h = innerH,
+                        topLeftRadiusPx = (tr - half).coerceAtLeast(0f),
+                        topRightRadiusPx = (tr - half).coerceAtLeast(0f),
+                        bottomRightRadiusPx = (br - half).coerceAtLeast(0f),
+                        bottomLeftRadiusPx = (br - half).coerceAtLeast(0f)
                     )
                 }
-                drawPath(
-                    path = fullFloatPath,
-                    color = dragHairlineBorder.copy(alpha = dragHairlineBorder.alpha * p),
-                    style = Stroke(width = strokePx)
-                )
+                translate(left = half, top = half) {
+                    drawPath(
+                        path = fullFloatPath,
+                        color = dragHairlineBorder.copy(alpha = dragHairlineBorder.alpha * p),
+                        style = Stroke(width = strokePx)
+                    )
+                }
             }
         }
+}
+
+/**
+ * 零布局占位的底部分隔发丝线（用于可拖拽排序列表行）：
+ * 所有行（含末行）测量高度 100% 恒定，避免拖拽换位引起行高/容器高度突变导致底部文字跳动。
+ */
+@Composable
+fun Modifier.drawReorderHairlineDivider(
+    alphaProvider: () -> Float,
+    startIndent: Dp = AppleCorners.SettingsDividerIndent,
+    endIndent: Dp = 16.dp
+): Modifier {
+    val isDark = isSystemInDarkTheme()
+    val baseColor = if (isDark) {
+        Color.White.copy(alpha = 0.085f)
+    } else {
+        Color(0xFF1C1C1E).copy(alpha = 0.085f)
+    }
+    return this.drawWithContent {
+        drawContent()
+        val a = alphaProvider().coerceIn(0f, 1f)
+        if (a > 0.01f) {
+            val strokePx = 0.55.dp.toPx()
+            val y = size.height - strokePx * 0.5f
+            val startX = startIndent.toPx().coerceIn(0f, size.width)
+            val endX = (size.width - endIndent.toPx()).coerceIn(startX, size.width)
+            drawLine(
+                color = baseColor.copy(alpha = baseColor.alpha * a),
+                start = Offset(startX, y),
+                end = Offset(endX, y),
+                strokeWidth = strokePx
+            )
+        }
+    }
+}
+
+/**
+ * LazyColumn 虚拟化分组卡片单行背景修饰符（与 liquidGlass 视觉完全一致，且闭合多行四角圆弧描边）。
+ */
+@Composable
+fun Modifier.groupedVirtualCardRow(
+    isFirst: Boolean,
+    isLast: Boolean,
+    cornerRadius: Dp = AppleCorners.SettingsCard
+): Modifier {
+    val isDark = isSystemInDarkTheme()
+    val fillColor = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    val borderColor = if (isDark) {
+        Color.White.copy(alpha = 0.085f)
+    } else {
+        Color(0xFF1C1C1E).copy(alpha = 0.055f)
+    }
+    val clipShape = remember(isFirst, isLast, cornerRadius) {
+        when {
+            isFirst && isLast -> AppleCorners.shapeFor(cornerRadius)
+            isFirst -> AppleContinuousCornerShape(
+                topStartRadius = cornerRadius,
+                topEndRadius = cornerRadius,
+                bottomEndRadius = 0.dp,
+                bottomStartRadius = 0.dp
+            )
+            isLast -> AppleContinuousCornerShape(
+                topStartRadius = 0.dp,
+                topEndRadius = 0.dp,
+                bottomEndRadius = cornerRadius,
+                bottomStartRadius = cornerRadius
+            )
+            else -> androidx.compose.ui.graphics.RectangleShape
+        }
+    }
+
+    return this
+        .drawBehind {
+            val strokePx = 0.6.dp.toPx()
+            val half = strokePx * 0.5f
+            val w = size.width
+            val h = size.height
+            val maxR = minOf(w, h) * 0.5f
+            val tr = if (isFirst) cornerRadius.toPx().coerceIn(0f, maxR) else 0f
+            val br = if (isLast) cornerRadius.toPx().coerceIn(0f, maxR) else 0f
+
+            val fillPath = Path().apply {
+                addAppleContinuousRectPath(
+                    w = w,
+                    h = h,
+                    topLeftRadiusPx = tr,
+                    topRightRadiusPx = tr,
+                    bottomRightRadiusPx = br,
+                    bottomLeftRadiusPx = br
+                )
+            }
+            drawPath(path = fillPath, color = fillColor)
+
+            val outlinePath = Path().apply {
+                addAppleContinuousOpenOutlinePath(
+                    w = w,
+                    h = h,
+                    halfStroke = half,
+                    isFirst = isFirst,
+                    isLast = isLast,
+                    topRadiusPx = tr,
+                    bottomRadiusPx = br
+                )
+            }
+            drawPath(
+                path = outlinePath,
+                color = borderColor,
+                style = Stroke(width = strokePx)
+            )
+        }
+        .clip(clipShape)
 }
 
 /**
@@ -629,14 +913,16 @@ fun Modifier.clipAppleIconSquircle(): Modifier = this
  */
 @Composable
 fun LiquidGlassBackdrop(
-    newYearThemeEnabled: Boolean = false,
+    seasonalThemeType: io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeType =
+        io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeType.NONE,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
+    val seasonalPalette = io.github.mashirojkb.pickupcode.ui.components.SeasonalThemeRegistry.paletteOf(seasonalThemeType)
     val baseBg = when {
-        newYearThemeEnabled && isDark -> Color(0xFF0D1322)
-        newYearThemeEnabled -> Color(0xFFF7F4EE)
+        seasonalPalette != null && isDark -> seasonalPalette.darkBackground
+        seasonalPalette != null -> seasonalPalette.lightBackground
         isDark -> Color(0xFF000000)
         else -> Color(0xFFF2F2F7)
     }

@@ -142,8 +142,10 @@ import io.github.mashirojkb.pickupcode.ui.theme.AppleRedDark
 import io.github.mashirojkb.pickupcode.ui.theme.AppleRedLight
 import io.github.mashirojkb.pickupcode.ui.theme.LocalElderMode
 import io.github.mashirojkb.pickupcode.ui.theme.PickupCodeMonospaceStyle
+import io.github.mashirojkb.pickupcode.ui.theme.SettingsBadgePalette
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleContinuous
 import io.github.mashirojkb.pickupcode.ui.theme.clipAppleIconSquircle
+import io.github.mashirojkb.pickupcode.ui.theme.drawReorderHairlineDivider
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.scrollEdgeFade
 import io.github.mashirojkb.pickupcode.ui.theme.stationAccentColor
@@ -156,12 +158,14 @@ import kotlinx.coroutines.withContext
 enum class SettingsSubPage(
     val title: String
 ) {
-    APPEARANCE("外观与布局"),
-    SHORTCUTS_WIDGETS("快捷入口与组件"),
-    RULES("识别与规则"),
-    NOTIFICATIONS("通知"),
-    PERMISSIONS("权限"),
+    PERMISSIONS("权限与保活"),
+    RECOGNITION_SOURCES("识别与来源"),
+    STATION_MANAGEMENT("快递房管理"),
+    NOTIFICATIONS("提醒与通知"),
+    APPEARANCE("外观与首页"),
+    SHORTCUTS_WIDGETS("桌面与快捷"),
     DATA_BACKUP("数据与备份"),
+    FAQ("常见问题"),
     ABOUT_UPDATE("关于与更新")
 }
 
@@ -344,11 +348,9 @@ internal fun SettingsSectionFooter(
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)
+        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 10.dp)
     )
 }
 
@@ -360,8 +362,8 @@ internal fun AppleSettingsIconBadge(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(30.dp)
-            .clipAppleIconSquircle()
+            .size(AppleCorners.SettingsIconSize)
+            .clipAppleContinuous(AppleCorners.SettingsIconCorner)
             .background(containerColor)
     ) {
         Icon(
@@ -381,8 +383,8 @@ internal fun AppleSettingsIconBadge(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(30.dp)
-            .clipAppleIconSquircle()
+            .size(AppleCorners.SettingsIconSize)
+            .clipAppleContinuous(AppleCorners.SettingsIconCorner)
             .background(containerColor)
     ) {
         Icon(
@@ -400,10 +402,12 @@ internal fun SettingsActionRow(
     iconRes: Int? = null,
     iconColor: Color,
     title: String,
-    subtitle: String?,
-    trailingText: String?,
-    isExternalLink: Boolean,
-    showDivider: Boolean,
+    subtitle: String? = null,
+    trailingText: String? = null,
+    trailingColor: Color? = null,
+    trailingFontWeight: FontWeight? = null,
+    isExternalLink: Boolean = false,
+    showDivider: Boolean = false,
     onClick: () -> Unit
 ) {
     val elder = LocalElderMode.current
@@ -415,7 +419,10 @@ internal fun SettingsActionRow(
                 .fillMaxWidth()
                 .heightIn(min = if (elder.enabled) elder.minRowHeight else 0.dp)
                 .settingsRowClick(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = if (elder.enabled) 15.dp else 13.dp)
+                .padding(
+                    horizontal = AppleCorners.SettingsRowPadding,
+                    vertical = if (elder.enabled) 16.dp else AppleCorners.SettingsRowPadding
+                )
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -468,11 +475,13 @@ internal fun SettingsActionRow(
                     Text(
                         text = trailingText,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFeatureSettings = "tnum"
+                            fontFeatureSettings = "tnum",
+                            fontWeight = trailingFontWeight ?: MaterialTheme.typography.bodyMedium.fontWeight
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = trailingColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         softWrap = false,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
@@ -483,13 +492,88 @@ internal fun SettingsActionRow(
                         AppIcons.ArrowForwardIos
                     },
                     contentDescription = if (isExternalLink) "在默认浏览器打开 $title" else "打开 $title",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f),
                     modifier = Modifier.size(if (isExternalLink) 15.dp else 13.dp)
                 )
             }
         }
         if (showDivider) {
-            AppleInsetDivider(startIndent = AppleCorners.SettingsDividerIndent, endIndent = 16.dp)
+            AppleInsetDivider(
+                startIndent = AppleCorners.SettingsDividerIndent,
+                endIndent = AppleCorners.SettingsRowPadding
+            )
+        }
+    }
+}
+
+/**
+ * 全库设置页统一开关行组件：
+ * - 与 SettingsActionRow 保持 100% 相同的徽标尺寸、四边等距内边距（14dp）、按压下陷反馈与 LocalElderMode 缩放；
+ * - 严禁各二级页局部手写开关行造成字阶或长辈模式不同步。
+ */
+@Composable
+internal fun SettingsSwitchRow(
+    icon: ImageVector? = null,
+    iconColor: Color = Color.Unspecified,
+    title: String,
+    checked: Boolean,
+    showDivider: Boolean = false,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val elder = LocalElderMode.current
+    val dividerIndent = if (icon != null) AppleCorners.SettingsDividerIndent else AppleCorners.SettingsRowPadding
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (elder.enabled) elder.minRowHeight else 0.dp)
+                .settingsRowClick {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheckedChange(!checked)
+                }
+                .padding(
+                    horizontal = AppleCorners.SettingsRowPadding,
+                    vertical = if (elder.enabled) 16.dp else AppleCorners.SettingsRowPadding
+                )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                if (icon != null) {
+                    AppleSettingsIconBadge(
+                        icon = icon,
+                        containerColor = iconColor
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                }
+                Text(
+                    text = title,
+                    style = if (elder.enabled) {
+                        MaterialTheme.typography.titleSmall.copy(
+                            fontSize = elder.scaleTitle(15f),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        MaterialTheme.typography.titleSmall
+                    },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            LiquidSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange
+            )
+        }
+        if (showDivider) {
+            AppleInsetDivider(startIndent = dividerIndent, endIndent = AppleCorners.SettingsRowPadding)
         }
     }
 }
@@ -588,7 +672,8 @@ internal fun IdentitySwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val dividerAlpha by animateFloatAsState(
+    val elder = LocalElderMode.current
+    val dividerAlphaState = animateFloatAsState(
         targetValue = if (showDivider) 1f else 0f,
         animationSpec = tween(
             durationMillis = if (showDivider) 180 else 90,
@@ -597,48 +682,62 @@ internal fun IdentitySwitchRow(
         label = "identity_divider_alpha"
     )
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = if (elder.enabled) elder.minRowHeight else 0.dp)
+            .drawReorderHairlineDivider(
+                alphaProvider = { dividerAlphaState.value },
+                startIndent = AppleCorners.SettingsDividerIndent,
+                endIndent = AppleCorners.SettingsRowPadding
+            )
+    ) {
+        // 仅左侧图标与标题区域承载点击与长按拖拽排序，右侧开关区域彻底隔离，按住开关绝不触发排序
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .weight(1f)
+                .settingsRowClick {
+                    onCheckedChange(!checked)
+                }
+                .then(longPressDragModifier)
+                .padding(
+                    start = AppleCorners.SettingsRowPadding,
+                    end = 12.dp,
+                    top = if (elder.enabled) 16.dp else AppleCorners.SettingsRowPadding,
+                    bottom = if (elder.enabled) 16.dp else AppleCorners.SettingsRowPadding
+                )
         ) {
-            // 仅左侧图标与标题区域承载点击与长按拖拽排序，右侧开关区域彻底隔离，按住开关绝不触发排序
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .weight(1f)
-                    .settingsRowClick {
-                        onCheckedChange(!checked)
-                    }
-                    .then(longPressDragModifier)
-                    .padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 11.dp)
-            ) {
-                AppBrandIcon(
-                    type = type,
-                    size = 30.dp,
-                    useOriginalBrandIcons = useOriginalBrandIcons
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = type.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // 遵循 Apple HIG Toggles › Mobile：统一使用 iOS 系统绿原生开关，与左侧拖拽区域完全解耦
-            Box(modifier = Modifier.padding(end = 16.dp)) {
-                LiquidSwitch(
-                    checked = checked,
-                    onCheckedChange = onCheckedChange
-                )
-            }
+            AppBrandIcon(
+                type = type,
+                size = AppleCorners.SettingsIconSize,
+                useOriginalBrandIcons = useOriginalBrandIcons
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = type.title,
+                style = if (elder.enabled) {
+                    MaterialTheme.typography.titleSmall.copy(
+                        fontSize = elder.scaleTitle(15f),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    MaterialTheme.typography.titleSmall
+                },
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Box(modifier = Modifier.graphicsLayer { alpha = dividerAlpha }) {
-            AppleInsetDivider(startIndent = 58.dp, endIndent = 16.dp)
+
+        // 遵循 Apple HIG Toggles › Mobile：统一使用 iOS 系统绿原生开关，与左侧拖拽区域完全解耦
+        Box(modifier = Modifier.padding(end = AppleCorners.SettingsRowPadding)) {
+            LiquidSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange
+            )
         }
     }
 }
@@ -667,7 +766,10 @@ internal fun SettingsStandardActionRow(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
-            .padding(horizontal = 16.dp, vertical = if (elder.enabled) 14.dp else 12.dp)
+            .padding(
+                horizontal = AppleCorners.SettingsRowPadding,
+                vertical = if (elder.enabled) 16.dp else AppleCorners.SettingsRowPadding
+            )
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -713,17 +815,21 @@ internal fun SettingsStandardActionRow(
             if (!trailingText.isNullOrBlank()) {
                 Text(
                     text = trailingText,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFeatureSettings = "tnum",
+                        fontWeight = FontWeight.Medium
+                    ),
                     color = trailingColor,
                     softWrap = false,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Icon(
                 imageVector = AppIcons.ArrowForwardIos,
                 contentDescription = title,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.size(14.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f),
+                modifier = Modifier.size(13.dp)
             )
         }
     }

@@ -36,7 +36,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import io.github.mashirojkb.pickupcode.util.LocalizedText as Text
@@ -52,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -63,20 +61,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import io.github.mashirojkb.pickupcode.ui.components.CONTROL_POP_SPRING
-import io.github.mashirojkb.pickupcode.ui.components.LiquidSwitch
+import io.github.mashirojkb.pickupcode.ui.components.AppleSearchBar
 import io.github.mashirojkb.pickupcode.ui.components.appleBounceClick
 import io.github.mashirojkb.pickupcode.ui.components.materialFadeThrough
-import io.github.mashirojkb.pickupcode.ui.components.settingsRowClick
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleBlueLight
 import io.github.mashirojkb.pickupcode.ui.theme.AppleContinuousCornerShape
 import io.github.mashirojkb.pickupcode.ui.theme.AppleCorners
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleGreenTextLight
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeDark
-import io.github.mashirojkb.pickupcode.ui.theme.AppleOrangeTextLight
+import io.github.mashirojkb.pickupcode.ui.theme.SettingsBadgePalette
 import io.github.mashirojkb.pickupcode.ui.theme.liquidGlass
 import io.github.mashirojkb.pickupcode.ui.theme.scrollEdgeFade
 import io.github.mashirojkb.pickupcode.util.AppIconCategory
@@ -107,9 +97,9 @@ fun AppIconPickerScreen(
     val coroutineScope = rememberCoroutineScope()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val blueAccent = if (isDark) AppleBlueDark else AppleBlueLight
-    val greenAccent = if (isDark) AppleGreenDark else AppleGreenTextLight
-    val orangeAccent = if (isDark) AppleOrangeDark else AppleOrangeTextLight
+    val blueAccent = SettingsBadgePalette.blue(isDark)
+    val greenAccent = SettingsBadgePalette.statusGreenText(isDark)
+    val orangeAccent = SettingsBadgePalette.statusOrangeText(isDark)
 
     var previewStyle by rememberSaveable(activeStyle) { mutableStateOf(activeStyle) }
     var selectedCategory by rememberSaveable { mutableStateOf<AppIconCategory?>(null) }
@@ -142,8 +132,8 @@ fun AppIconPickerScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
         ) {
-            val circleBg = if (isDark) Color(0xFF1C1C1E) else Color.White
-            val circleBorder = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
+            val circleBg = MaterialTheme.colorScheme.surface
+            val circleBorder = SettingsBadgePalette.subtleBorder(isDark)
 
             Box(
                 contentAlignment = Alignment.Center,
@@ -174,8 +164,7 @@ fun AppIconPickerScreen(
                 Text(
                     text = "应用图标",
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 21.sp
+                        fontWeight = FontWeight.Bold
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
                     softWrap = false,
@@ -237,74 +226,18 @@ fun AppIconPickerScreen(
             }
         }
 
-        // 可选折叠搜索栏
+        // 可选折叠搜索栏（复用公共 AppleSearchBar）
         AnimatedVisibility(
             visible = showSearchBar,
             enter = expandVertically(tween(200)) + fadeIn(tween(180)),
             exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
         ) {
-            val searchShape = remember { AppleContinuousCornerShape(AppleCorners.InnerCard) }
-            val searchBg = if (isDark) Color(0xFF1C1C1E) else Color.White
-            val searchBorder = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .background(color = searchBg, shape = searchShape)
-                    .border(width = 0.75.dp, color = searchBorder, shape = searchShape)
-                    .clip(searchShape)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Icon(
-                    imageVector = AppIcons.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "搜索艺术家、风格或流派（如 梵高 / 极简 / 蓝）",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                            softWrap = false,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(blueAccent),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (searchQuery.isNotEmpty()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f))
-                            .appleBounceClick(pressedScale = 0.9f) {
-                                searchQuery = ""
-                            }
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Close,
-                            contentDescription = "清空搜索",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-            }
+            AppleSearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "搜索艺术家、风格或流派（如 梵高 / 极简 / 蓝）",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -412,51 +345,21 @@ fun AppIconPickerScreen(
                         topClearRatio = 0.08f
                     )
             ) {
-                // 每日随机轮换开关卡片（仅未搜索时展示于画廊顶部，滚动即自动让出全屏视野）
+                // 每日随机轮换开关卡片（复用统一 SettingsSwitchRow + SettingsBadgePalette.purple）
                 if (searchQuery.isBlank()) {
                     item(key = "daily_random_rotation_card") {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .liquidGlass(cornerRadius = AppleCorners.SettingsCard)
-                                .settingsRowClick {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleDailyRandom(!dailyRandomEnabled)
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                AppleSettingsIconBadge(
-                                    icon = AppIcons.Shuffle,
-                                    containerColor = Color(0xFF8E5AE8)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "每日随机轮换",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    softWrap = false,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(10.dp))
-
-                            LiquidSwitch(
+                            SettingsSwitchRow(
+                                icon = AppIcons.Shuffle,
+                                iconColor = SettingsBadgePalette.purple(isDark),
+                                title = "每日随机应用图标",
                                 checked = dailyRandomEnabled,
-                                onCheckedChange = { enabled ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleDailyRandom(enabled)
-                                }
+                                showDivider = false,
+                                onCheckedChange = onToggleDailyRandom
                             )
                         }
                     }
@@ -481,8 +384,7 @@ fun AppIconPickerScreen(
                                 Text(
                                     text = category.title,
                                     style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp
+                                        fontWeight = FontWeight.Bold
                                     ),
                                     color = MaterialTheme.colorScheme.onBackground,
                                     softWrap = false,
@@ -586,8 +488,7 @@ private fun AppIconLivePreviewCard(
                     Text(
                         text = previewStyle.displayName,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
+                            fontWeight = FontWeight.Bold
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         softWrap = false,
@@ -601,15 +502,14 @@ private fun AppIconLivePreviewCard(
                             modifier = Modifier
                                 .background(
                                     color = orangeAccent.copy(alpha = if (isDark) 0.22f else 0.13f),
-                                    shape = AppleContinuousCornerShape(AppleCorners.Pill)
+                                    shape = AppleCorners.PillShape
                                 )
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = "默认",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.sp
+                                    fontWeight = FontWeight.SemiBold
                                 ),
                                 color = orangeAccent,
                                 softWrap = false,
@@ -623,15 +523,14 @@ private fun AppIconLivePreviewCard(
                             modifier = Modifier
                                 .background(
                                     color = greenAccent.copy(alpha = if (isDark) 0.22f else 0.13f),
-                                    shape = AppleContinuousCornerShape(AppleCorners.Pill)
+                                    shape = AppleCorners.PillShape
                                 )
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = "使用中",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.sp
+                                    fontWeight = FontWeight.SemiBold
                                 ),
                                 color = greenAccent,
                                 softWrap = false,
@@ -645,7 +544,7 @@ private fun AppIconLivePreviewCard(
 
                 Text(
                     text = l10n(previewStyle.subtitle),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -674,10 +573,10 @@ private fun AppIconLivePreviewCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            val btnShape = remember { AppleContinuousCornerShape(AppleCorners.InnerCard) }
+            val btnShape = AppleCorners.InnerCardShape
             val primaryBg by animateColorAsState(
                 targetValue = if (isCurrentActive) {
-                    if (isDark) Color(0xFF2C2C2E) else Color(0xFFEEEEF3)
+                    SettingsBadgePalette.neutralSurface(isDark)
                 } else {
                     blueAccent
                 },
@@ -721,8 +620,7 @@ private fun AppIconLivePreviewCard(
                 Text(
                     text = if (isCurrentActive) "当前已启用" else "应用「${previewStyle.displayName}」",
                     style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
+                        fontWeight = FontWeight.SemiBold
                     ),
                     color = primaryContent,
                     softWrap = false,
@@ -732,7 +630,7 @@ private fun AppIconLivePreviewCard(
             }
 
             if (activeStyle != AppIconStyle.HARA) {
-                val secondaryBg = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+                val secondaryBg = SettingsBadgePalette.neutralSurface(isDark)
                 Row(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
@@ -774,12 +672,12 @@ private fun IconCategoryFilterPill(
     accentColor: Color,
     onClick: () -> Unit
 ) {
-    val pillShape = remember { AppleContinuousCornerShape(AppleCorners.Pill) }
+    val pillShape = AppleCorners.PillShape
     val bg by animateColorAsState(
         targetValue = if (selected) {
             accentColor
         } else {
-            if (isDark) Color(0xFF1C1C1E) else Color.White
+            MaterialTheme.colorScheme.surface
         },
         animationSpec = tween(180),
         label = "cat_pill_bg"
@@ -793,7 +691,7 @@ private fun IconCategoryFilterPill(
         targetValue = if (selected) {
             accentColor
         } else {
-            if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+            SettingsBadgePalette.subtleBorder(isDark)
         },
         animationSpec = tween(180),
         label = "cat_pill_border"
@@ -811,8 +709,7 @@ private fun IconCategoryFilterPill(
         Text(
             text = title,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 13.sp
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = fg,
             softWrap = false,
@@ -823,7 +720,7 @@ private fun IconCategoryFilterPill(
             text = count.toString(),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp
+                fontFeatureSettings = "tnum"
             ),
             color = if (selected) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
             softWrap = false,
@@ -843,13 +740,13 @@ private fun AppIconGalleryTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tileShape = remember { AppleContinuousCornerShape(AppleCorners.InnerCard) }
-    val previewGrayBorder = if (isDark) Color(0xFFAEAEB2) else Color(0xFF8E8E93)
+    val tileShape = AppleCorners.InnerCardShape
+    val previewGrayBorder = SettingsBadgePalette.gray(isDark)
     val bg by animateColorAsState(
         targetValue = when {
             isActive -> greenAccent.copy(alpha = if (isDark) 0.14f else 0.08f)
-            isPreviewed -> if (isDark) Color.White.copy(alpha = 0.13f) else Color(0xFF8E8E93).copy(alpha = 0.11f)
-            else -> if (isDark) Color(0xFF1C1C1E) else Color.White
+            isPreviewed -> SettingsBadgePalette.pillSurface(isDark)
+            else -> MaterialTheme.colorScheme.surface
         },
         animationSpec = tween(180),
         label = "tile_bg"
@@ -858,7 +755,7 @@ private fun AppIconGalleryTile(
         targetValue = when {
             isActive -> greenAccent.copy(alpha = 0.80f)
             isPreviewed -> previewGrayBorder
-            else -> if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+            else -> SettingsBadgePalette.subtleBorder(isDark)
         },
         animationSpec = tween(180),
         label = "tile_border"
@@ -890,9 +787,8 @@ private fun AppIconGalleryTile(
 
             Text(
                 text = style.displayName,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.5.sp
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,

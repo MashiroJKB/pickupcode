@@ -1,13 +1,36 @@
 package io.github.mashirojkb.pickupcode.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+
+/**
+ * 全库设置页语义徽标色表唯一真源（方案 A：经典 Apple 语义实心徽标 + 浅/深色成对映射）。
+ * 严禁在任意设置页面局部声明散装强调色或手写裸 Color(0xFF...)。
+ */
+object SettingsBadgePalette {
+    fun green(isDark: Boolean): Color = if (isDark) Color(0xFF30D158) else Color(0xFF34C759)
+    fun blue(isDark: Boolean): Color = if (isDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    fun orange(isDark: Boolean): Color = if (isDark) Color(0xFFFF9F0A) else Color(0xFFFF9500)
+    fun red(isDark: Boolean): Color = if (isDark) Color(0xFFFF453A) else Color(0xFFFF3B30)
+    fun purple(isDark: Boolean): Color = if (isDark) Color(0xFFBF5AF2) else Color(0xFFAF52DE)
+    fun teal(isDark: Boolean): Color = if (isDark) Color(0xFF64D2FF) else Color(0xFF32ADE6)
+    fun indigo(isDark: Boolean): Color = if (isDark) Color(0xFF5E5CE6) else Color(0xFF5856D6)
+    fun amber(isDark: Boolean): Color = if (isDark) Color(0xFFFFD60A) else Color(0xFFE5A000)
+    fun gray(isDark: Boolean): Color = if (isDark) Color(0xFF98989D) else Color(0xFF8E8E93)
+    fun pink(isDark: Boolean): Color = if (isDark) Color(0xFFFF375F) else Color(0xFFFF2D55)
+
+    // 高对比度文本状态绿/橙（用于浅/深色文字状态词）
+    fun statusGreenText(isDark: Boolean): Color = if (isDark) AppleGreenDark else AppleGreenTextLight
+    fun statusOrangeText(isDark: Boolean): Color = if (isDark) AppleOrangeDark else AppleOrangeTextLight
+    fun neutralSurface(isDark: Boolean): Color = if (isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    fun pillSurface(isDark: Boolean): Color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF1C1C1E).copy(alpha = 0.055f)
+    fun subtleBorder(isDark: Boolean): Color = if (isDark) Color.White.copy(alpha = 0.12f) else Color(0xFF1C1C1E).copy(alpha = 0.065f)
+}
 
 private val DarkColorScheme = darkColorScheme(
     primary = AppleBlueDark,
@@ -56,11 +79,11 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(AppleCorners.MicroElement),
-    small = RoundedCornerShape(AppleCorners.SmallElement),
-    medium = RoundedCornerShape(AppleCorners.InnerCard),
-    large = RoundedCornerShape(AppleCorners.OuterCard),
-    extraLarge = RoundedCornerShape(AppleCorners.OuterCard)
+    extraSmall = AppleCorners.MicroElementShape,
+    small = AppleCorners.SmallElementShape,
+    medium = AppleCorners.InnerCardShape,
+    large = AppleCorners.OuterCardShape,
+    extraLarge = AppleCorners.OuterCardShape
 )
 
 @Composable

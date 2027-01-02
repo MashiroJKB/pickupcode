@@ -864,9 +864,9 @@ fun PickupItemCard(
                             modifier = Modifier
                                 .background(
                                     color = accentColor.copy(alpha = if (isDark) 0.20f else 0.12f),
-                                    shape = RoundedCornerShape(7.dp)
+                                    shape = AppleCorners.MicroElementShape
                                 )
-                                .clip(RoundedCornerShape(7.dp))
+                                .clip(AppleCorners.MicroElementShape)
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
